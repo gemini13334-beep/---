@@ -8,6 +8,10 @@ var baseline := 0.01
 var last := -1.0
 var strength := 0.0
 var active := false
+var energy := 0.0
+var high := 0.0
+var beat_count := 0
+var beat_window := 0.0
 func _ready() -> void:
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
@@ -46,23 +50,32 @@ func load_song(path: String) -> void:
 	player.stream = stream
 	baseline = 0.01
 	last = -1.0
+	beat_count = 0
+	energy = 0.0
 	active = true
 	player.play()
 	status.text = path.get_file().left(48)
 func tick(dt: float, combat: bool) -> void:
 	strength = move_toward(strength, 0.0, dt * 3.5)
+	beat_window = maxf(0.0, beat_window - dt)
+	energy = move_toward(energy, 0.0, dt * 0.25)
+	high = move_toward(high, 0.0, dt * 3.0)
 	if not active:
 		return
 	if not player.playing:
 		active = false
 		return
-	player.stream_paused = not combat
-	if not combat or analyzer == null:
+	player.stream_paused = false
+	if analyzer == null:
 		return
 	var t := player.get_playback_position()
 	var bass := analyzer.get_magnitude_for_frequency_range(35, 180).length()
+	energy = lerpf(energy, clampf(bass / maxf(baseline * 2.0, 0.008), 0.0, 1.0), minf(dt * 2.0, 1.0))
+	high = clampf(analyzer.get_magnitude_for_frequency_range(2000, 8000).length() * 12.0, 0.0, 1.0)
 	baseline = lerpf(baseline, bass, minf(dt * 2.0, 1.0))
 	if bass > maxf(baseline * 1.65, 0.008) and t - last > 0.25:
 		last = t
 		strength = 1.0
+		beat_window = 0.12
+		beat_count += 1
 		beat.emit()
