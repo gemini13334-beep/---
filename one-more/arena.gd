@@ -764,22 +764,50 @@ var hero_preview_label: Label
 var centered_ui: Dictionary[Control,Vector2] = {}
 var ui_spare := Vector2.ZERO
 
+var pop_buttons: Array[WeakRef] = []
+var pop_ui_elapsed := 0.0
+
 func style_button(btn: Button) -> void:
-	for state in ["normal","hover","pressed","disabled"]:
+	pop_buttons.append(weakref(btn))
+	for state in ["normal","hover","pressed","disabled","focus"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#203442") if state == "normal" else Color("#365b68")
+		style.bg_color = Color("#19243b")
+		if state == "hover":
+			style.bg_color = Color("#30436a")
 		if state == "pressed":
-			style.bg_color = Color("#142a34")
+			style.bg_color = Color("#10192d")
 		if state == "disabled":
-			style.bg_color = Color("#273038")
-		style.border_color = Color("#476e7a") if state == "normal" else Color("#65d9c0")
+			style.bg_color = Color("#252938")
+		if state == "focus":
+			style.bg_color = Color.TRANSPARENT
+		style.border_color = Color("#687ca7") if state == "normal" else Color("#a5c9ff")
 		if state == "disabled":
-			style.border_color = Color("#38434c")
+			style.border_color = Color("#41475a")
 		style.set_border_width_all(1)
-		style.border_width_bottom = 2 if state == "pressed" else 4
-		style.set_corner_radius_all(14)
+		style.border_width_bottom = 3 if state == "normal" else 1
+		style.set_corner_radius_all(18)
+		style.content_margin_left = 12
+		style.content_margin_right = 12
 		btn.add_theme_stylebox_override(state,style)
-	btn.add_theme_color_override("font_color",Color("#edf8f5"))
+	btn.add_theme_color_override("font_color",Color("#f4f6ff"))
+
+func update_pop_ui(dt: float) -> void:
+	pop_ui_elapsed += dt
+	if pop_ui_elapsed < 0.1:
+		return
+	pop_ui_elapsed = 0.0
+	var accent := Color.from_hsv(chroma_hue, 0.55, 0.85 + rhythm_music.strength * 0.15) if rhythm_music.active else Color("#87a9e8")
+	for i in range(pop_buttons.size()-1,-1,-1):
+		var btn := pop_buttons[i].get_ref() as Button
+		if not is_instance_valid(btn):
+			pop_buttons.remove_at(i)
+			continue
+		if not btn.is_visible_in_tree() or btn.disabled:
+			continue
+		var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if normal != null:
+			normal.border_color = accent
+			normal.bg_color = Color("#151d32").lerp(accent, 0.12 + rhythm_music.strength * 0.06)
 
 func apply_hero_art() -> void:
 	if is_instance_valid(hero_visual):
@@ -2680,6 +2708,7 @@ func _process(dt: float) -> void:
 		biome_environment.fog_light_color = biome_environment.fog_light_color.lerp(base_ambient.darkened(0.30).lerp(accent.darkened(0.35), mix_amount * 0.55), minf(dt * 2.0, 1.0))
 	if is_instance_valid(music_hud):
 		music_hud.set("tint", Color.from_hsv(chroma_hue, 0.65, 1.0))
+	update_pop_ui(dt)
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:
