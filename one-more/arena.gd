@@ -796,6 +796,8 @@ func update_pop_ui(dt: float) -> void:
 	if pop_ui_elapsed < 0.1:
 		return
 	pop_ui_elapsed = 0.0
+	if is_instance_valid(hud_panel) and hud_panel.visible:
+		hud_panel.apply_music_theme(Color.from_hsv(chroma_hue, 0.55, 1.0, 1.0 if rhythm_music.active else 0.0), rhythm_music.strength)
 	var accent := Color.from_hsv(chroma_hue, 0.55, 0.85 + rhythm_music.strength * 0.15) if rhythm_music.active else Color("#87a9e8")
 	for i in range(pop_buttons.size()-1,-1,-1):
 		var btn := pop_buttons[i].get_ref() as Button
