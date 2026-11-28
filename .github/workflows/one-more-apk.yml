@@ -1,0 +1,32 @@
+name: ONE MORE Android APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/one-more-apk.yml'
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.4.1
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure export
+        run: |
+          mkdir -p ~/.config/godot ~/.local/share/godot/export_templates
+          if [ -d /root/.local/share/godot/export_templates ]; then cp -an /root/.local/share/godot/export_templates/. ~/.local/share/godot/export_templates/ || true; fi
+          printf '[android]\n' > ~/.config/godot/editor_settings-4.tres.tmp
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "${ANDROID_HOME:-/opt/android-sdk}" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.tres
+          sed -i 's@gradle_build/use_gradle_build=true@gradle_build/use_gradle_build=false@' one-more/export_presets.cfg
+      - name: Import
+        run: godot --headless --path one-more --editor --import
+      - name: Export test APK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/apk"
+          godot --headless --path one-more --export-debug Android "$GITHUB_WORKSPACE/apk/ONE-MORE-test.apk"
+          test -s "$GITHUB_WORKSPACE/apk/ONE-MORE-test.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONE-MORE-test-APK
+          path: apk/ONE-MORE-test.apk
+          if-no-files-found: error
