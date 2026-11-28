@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode diffuse_burley;
 
 uniform int biome = 0;
+uniform vec4 music_color : source_color = vec4(0.5, 0.8, 1.0, 1.0);
+uniform float music_mix : hint_range(0.0, 1.0) = 0.0;
+uniform float music_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D ground_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ground_detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 world_pos;
@@ -116,6 +119,10 @@ void fragment() {
 	float determinant = dot(dp_x,perpendicular_y);
 	vec3 gradient = sign(determinant) * (dFdx(relief)*perpendicular_y + dFdy(relief)*perpendicular_x);
 	NORMAL = normalize(max(abs(determinant),0.000001)*NORMAL - normal_strength*gradient);
-	ALBEDO = surface;
+	float luminance = dot(surface, vec3(0.2126, 0.7152, 0.0722));
+	vec3 vivid = max(vec3(0.0), mix(vec3(luminance), surface, 1.16));
+	vec3 chroma = vivid * mix(vec3(1.0), music_color.rgb * 0.8 + vec3(0.45), 0.65);
+	ALBEDO = mix(surface, chroma, music_mix * 0.7);
+	EMISSION += music_color.rgb * music_mix * music_pulse * (0.012 + path * 0.045);
 	ROUGHNESS = roughness;
 }
