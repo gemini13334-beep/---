@@ -1542,6 +1542,9 @@ func shot_tracer(from: Vector3, to: Vector3, shooter: Node3D = null, style := Sh
 	var form: int = profile[ShotStyles.SHAPE]
 	var core := Color(profile[ShotStyles.CORE])
 	var glow := Color(profile[ShotStyles.HALO])
+	if rhythm_music.active:
+		core = core.lerp(Color.from_hsv(chroma_hue, 0.42, 1.0), 0.48)
+		glow = glow.lerp(Color.from_hsv(fposmod(chroma_hue + 0.18, 1.0), 0.82, 1.0), 0.65)
 	coop.record_shot(from,to,shooter,style)
 	play_fx("shot")
 	if active_tracers >= 24:
@@ -1624,7 +1627,7 @@ func impact_sparks(pos: Vector3, tint: Color, count: int) -> void:
 	sparks.spread = 85.0
 	sparks.gravity = Vector3(0,-8,0)
 	sparks.initial_velocity_min = 2.0
-	sparks.initial_velocity_max = 5.0
+	sparks.initial_velocity_max = 5.0 + (rhythm_music.strength * 1.5 if rhythm_music.active else 0.0)
 	sparks.scale_amount_min = 0.5
 	sparks.scale_amount_max = 1.3
 	if spark_fade == null:
@@ -1636,6 +1639,8 @@ func impact_sparks(pos: Vector3, tint: Color, count: int) -> void:
 	mesh.size = Vector3(0.065,0.065,0.19)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if rhythm_music.active:
+		tint = tint.lerp(Color.from_hsv(fposmod(chroma_hue + 0.12, 1.0), 0.7, 1.0), 0.55)
 	mat.albedo_color = tint
 	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -2662,6 +2667,7 @@ func _process(dt: float) -> void:
 			hangar_light.light_color = hangar_light.light_color.lerp(Color.WHITE.lerp(accent, mix_amount * 0.6), minf(dt * 3.0, 1.0))
 		biome_environment.ambient_light_color = biome_environment.ambient_light_color.lerp(base_ambient.lerp(key, mix_amount * 0.5), minf(dt * 3.0, 1.0))
 		biome_environment.background_color = biome_environment.background_color.lerp(base_sky.lerp(accent.darkened(0.65), mix_amount * 0.6), minf(dt * 2.0, 1.0))
+		biome_environment.fog_light_color = biome_environment.fog_light_color.lerp(base_ambient.darkened(0.30).lerp(accent.darkened(0.35), mix_amount * 0.55), minf(dt * 2.0, 1.0))
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:
