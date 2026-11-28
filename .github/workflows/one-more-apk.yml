@@ -21,6 +21,8 @@ jobs:
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "${ANDROID_HOME:-/opt/android-sdk}" "$JAVA_PATH" "$HOME/debug.keystore" > ~/.config/godot/editor_settings-4.tres
           printf '\nkeystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"\n' "$HOME/debug.keystore" >> one-more/export_presets.cfg
           sed -i 's@gradle_build/use_gradle_build=true@gradle_build/use_gradle_build=false@' one-more/export_presets.cfg
+          sed -i '/^gradle_build\/min_sdk=/d; /^gradle_build\/target_sdk=/d' one-more/export_presets.cfg
+          sed -i 's@enabled=PackedStringArray("res://addons/one_more_bluetooth/plugin.cfg")@enabled=PackedStringArray()@' one-more/project.godot
       - name: Import
         run: godot --headless --path one-more --editor --import
       - name: Export test APK
