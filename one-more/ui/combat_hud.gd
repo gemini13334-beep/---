@@ -22,6 +22,7 @@ const DESIGN_SIZE := Vector2(720,1280)
 class Plate extends Control:
 	static var ember: GradientTexture2D
 	var border: Color
+	var music_accent := Color.TRANSPARENT
 	var cut: float
 	var light := 0.0
 	var flash := 0.0:
@@ -54,10 +55,10 @@ class Plate extends Control:
 
 	func _draw() -> void:
 		var shape := outline(0)
-		var bright := border.lightened(flash*0.34)
+		var bright := border.lerp(music_accent, music_accent.a * 0.65).lightened(flash*0.34)
 		var warm := border.r > border.b*1.25
 		draw_polygon(shape,PackedColorArray([
-			Color("#595660"),Color("#2c2a34"),Color("#171620"),Color("#302634"),
+			Color("#455478"),Color("#252e48"),Color("#171e32"),Color("#303c58"),
 			Color("#15111a"),Color("#2e2530"),Color("#100d16"),Color("#42404a")
 		]))
 		var inside := outline(5)
@@ -74,7 +75,7 @@ class Plate extends Control:
 		draw_line(shape[7],shape[0],Color(corner_light,0.77),2.0,true)
 		draw_line(shape[3],shape[4],Color(corner_light,0.48),1.8,true)
 		if size.x > 94 and size.y > 35:
-			var lower_glow := Color("#f7892e") if warm else Color("#a96743")
+			var lower_glow := bright
 			draw_line(Vector2(cut+3,1),Vector2(size.x*0.48,1),Color(corner_light,0.46),1.6,true)
 			var edge_start := Vector2(size.x*0.27,size.y-2)
 			var edge_end := Vector2(size.x*0.73,size.y-2)
@@ -862,3 +863,13 @@ func refresh() -> void:
 	refresh_abilities()
 	refresh_boss()
 	radar.queue_redraw()
+
+func apply_music_theme(accent: Color, pulse: float) -> void:
+	for panel in [score_panel, xp_frame, operator_frame, loadout_frame, stat_card, fusion_anchor]:
+		if is_instance_valid(panel):
+			panel.music_accent = accent
+			panel.queue_redraw()
+	if is_instance_valid(bottom_xp):
+		bottom_xp.modulate = Color.WHITE.lerp(accent, accent.a * 0.35)
+	if is_instance_valid(score_panel):
+		score_panel.music_accent = accent.lightened(pulse * 0.15)
