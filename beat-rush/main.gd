@@ -10,6 +10,11 @@ var targets: Array[MeshInstance3D] = []
 var lane := 0
 var score := 0
 var pulse := 0.0
+var beat_times: Array = []
+var beat_index := 0
+var bpm := 0.0
+var combo := 0
+var misses := 0
 func _ready():
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
@@ -80,6 +85,31 @@ func load_song(path: String):
 		target.queue_free()
 	targets.clear()
 	score = 0
+	combo = 0
+	misses = 0
+	beat_times.clear()
+	beat_index = 0
+	bpm = 0.0
+	if stream is AudioStreamWAV:
+		var wav := stream as AudioStreamWAV
+		var pcm := PackedFloat32Array()
+		var channels := 2 if wav.stereo else 1
+		var bytes := wav.data
+		if wav.format == AudioStreamWAV.FORMAT_16_BITS:
+			for i in range(0, bytes.size() - channels * 2 + 1, channels * 2):
+				var value := 0.0
+				for c in range(channels):
+					value += bytes.decode_s16(i + c * 2) / 32768.0
+				pcm.append(value / channels)
+		elif wav.format == AudioStreamWAV.FORMAT_8_BITS:
+			for i in range(0, bytes.size() - channels + 1, channels):
+				var value := 0.0
+				for c in range(channels):
+					value += bytes.decode_s8(i + c) / 128.0
+				pcm.append(value / channels)
+		var map := BeatMap.analyze(pcm, wav.mix_rate)
+		beat_times = map["beats"]
+		bpm = map["bpm"]
 	last_beat = -1.0
 	average = 0.01
 	player.stream = stream
@@ -88,10 +118,16 @@ func _process(delta: float):
 	ship.position.x = lerpf(ship.position.x, lane * 2.0, minf(delta * 14, 1))
 	if not player.playing:
 		return
-	var t := player.get_playback_position()
+	var t := maxf(0.0, player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency())
+	while beat_index < beat_times.size() and float(beat_times[beat_index]) <= t + 1.33:
+		var hit := float(beat_times[beat_index])
+		var target := cube(Vector3(randi_range(-2, 2) * 2, 0.5, (t - hit) * 18), Vector3(0.8, 1, 0.8), Color.MAGENTA)
+		target.set_meta("hit", hit)
+		targets.append(target)
+		beat_index += 1
 	var bass := analyzer.get_magnitude_for_frequency_range(35, 180).length()
 	average = lerpf(average, bass, minf(delta * 2, 1))
-	if bass > maxf(average * 1.65, 0.008) and t - last_beat > 0.22:
+	if beat_times.is_empty() and bass > maxf(average * 1.65, 0.008) and t - last_beat > 0.22:
 		last_beat = t
 		pulse = 1.0
 		targets.append(cube(Vector3(randi_range(-2, 2) * 2, 0.5, -24), Vector3(0.8, 1, 0.8), Color.MAGENTA))
@@ -99,10 +135,18 @@ func _process(delta: float):
 	ship.scale = Vector3.ONE * (1 + pulse * 0.2)
 	for j in range(targets.size() - 1, -1, -1):
 		var target := targets[j]
-		target.position.z += delta * 18
+		if target.has_meta("hit"):
+			target.position.z = (t - float(target.get_meta("hit"))) * 18
+		else:
+			target.position.z += delta * 18
 		if target.position.z >= 0:
 			if absf(target.position.x - ship.position.x) < 0.9:
-				score += 100
+				combo += 1
+				score += 100 + mini(combo, 20) * 10
+				pulse = 1.0
+			else:
+				combo = 0
+				misses += 1
 			target.queue_free()
 			targets.remove_at(j)
-	hud.text = "BEAT//RUSH   |   Очки: %d   |   %02d:%02d" % [score, int(t) / 60, int(t) % 60]
+	hud.text = "Очки: %d  |  Комбо: %d  |  Промахи: %d  |  BPM: %.0f" % [score, combo, misses, bpm]
