@@ -1728,6 +1728,8 @@ func attach_art(host: MeshInstance3D, asset: String) -> Node3D:
 	var art := packed.instantiate() as Node3D
 	if art != null:
 		host.add_child(art)
+		if ActorPose.GAIT.has(asset) or asset.begins_with("boss_"):
+			preload("res://music/pop_materials.gd").apply(art)
 		host.mesh = null
 		art.position.y = -0.5
 		var muzzle := art.find_child("ShotOrigin",true,false) as Node3D
@@ -2656,6 +2658,8 @@ func _process(dt: float) -> void:
 		world_light.light_color = world_light.light_color.lerp(base_key.lerp(key, mix_amount), minf(dt * 4.0, 1.0))
 		biome_rim.light_color = biome_rim.light_color.lerp(base_rim.lerp(accent, mix_amount), minf(dt * 4.0, 1.0))
 		biome_rim.light_energy = 0.42 + rhythm_music.strength * 0.28
+		if is_instance_valid(hangar_light):
+			hangar_light.light_color = hangar_light.light_color.lerp(Color.WHITE.lerp(accent, mix_amount * 0.6), minf(dt * 3.0, 1.0))
 		biome_environment.ambient_light_color = biome_environment.ambient_light_color.lerp(base_ambient.lerp(key, mix_amount * 0.5), minf(dt * 3.0, 1.0))
 		biome_environment.background_color = biome_environment.background_color.lerp(base_sky.lerp(accent.darkened(0.65), mix_amount * 0.6), minf(dt * 2.0, 1.0))
 	hud_elapsed += dt
