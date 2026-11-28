@@ -20,18 +20,24 @@ var confidence := 0
 var clock := 0.0
 var playlist := PackedStringArray()
 var track_index := 0
+var mood_energy := 0.0
+var mood_brightness := 0.0
+var mood_hue := 0.55
+var mood_time := 0.0
 var bands := PackedFloat32Array()
 func next_track() -> void:
 	if playlist.is_empty():
 		return
 	track_index = (track_index + 1) % playlist.size()
 	load_song(playlist[track_index])
+	save_playlist()
 func select_tracks(paths: PackedStringArray) -> void:
 	if paths.is_empty():
 		return
 	playlist = paths
 	track_index = 0
 	load_song(playlist[0])
+	save_playlist()
 func _ready() -> void:
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
@@ -49,6 +55,7 @@ func _ready() -> void:
 	picker.use_native_dialog = true
 	picker.filters = PackedStringArray(["*.mp3 ; MP3", "*.ogg ; OGG", "*.wav ; WAV"])
 	picker.files_selected.connect(select_tracks)
+	call_deferred("restore_playlist")
 func build_controls(parent: Control) -> void:
 	var button := Button.new()
 	button.text = "Выбрать песни / плейлист"
@@ -61,7 +68,7 @@ func build_controls(parent: Control) -> void:
 	var stop := Button.new()
 	stop.text = "Отключить музыку"
 	parent.add_child(stop)
-	stop.pressed.connect(func(): playlist.clear(); player.stop(); active = false; strength = 0.0; status.text = "Музыка отключена")
+	stop.pressed.connect(func(): playlist.clear(); player.stop(); active = false; strength = 0.0; status.text = "Музыка отключена"; save_playlist())
 	parent.add_child(status)
 	status.text = "Музыкальный режим выключен"
 func load_song(path: String) -> void:
@@ -75,6 +82,10 @@ func load_song(path: String) -> void:
 		return
 	song_title = path.get_file().get_basename()
 	song_hue = float(posmod(song_title.to_lower().hash(), 360)) / 360.0
+	mood_hue = song_hue
+	mood_time = 0.0
+	mood_energy = 0.0
+	mood_brightness = 0.0
 	player.stream = stream
 	baseline = 0.01
 	clock = 0.0
@@ -112,6 +123,12 @@ func tick(dt: float, combat: bool) -> void:
 	var bass := analyzer.get_magnitude_for_frequency_range(35, 180).length()
 	energy = lerpf(energy, clampf(bass / maxf(baseline * 2.0, 0.008), 0.0, 1.0), minf(dt * 2.0, 1.0))
 	high = clampf(analyzer.get_magnitude_for_frequency_range(2000, 8000).length() * 12.0, 0.0, 1.0)
+	mood_time += dt
+	mood_energy = lerpf(mood_energy, energy, minf(dt * 0.15, 1.0))
+	mood_brightness = lerpf(mood_brightness, high, minf(dt * 0.15, 1.0))
+	if mood_time > 5.0:
+		var target := fposmod(0.62 - mood_energy * 0.48 + mood_brightness * 0.22, 1.0)
+		mood_hue = fposmod(mood_hue + wrapf(target - mood_hue, -0.5, 0.5) * minf(dt * 0.08, 1.0), 1.0)
 	baseline = lerpf(baseline, bass, minf(dt * 2.0, 1.0))
 	if bass > maxf(baseline * 1.65, 0.008) and t - last > 0.25:
 		if last >= 0.0:
@@ -135,3 +152,22 @@ func timing_delay(base: float) -> float:
 	while target < clock + base - 0.08:
 		target += interval
 	return clampf(target - clock, base * 0.8, base * 1.3)
+
+func save_playlist() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("music", "tracks", playlist)
+	cfg.set_value("music", "index", track_index)
+	cfg.save("user://music_playlist.cfg")
+
+func restore_playlist() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://music_playlist.cfg") != OK:
+		return
+	var saved: PackedStringArray = cfg.get_value("music", "tracks", PackedStringArray())
+	for path in saved:
+		if FileAccess.file_exists(path):
+			playlist.append(path)
+	if playlist.is_empty():
+		return
+	track_index = clampi(int(cfg.get_value("music", "index", 0)), 0, playlist.size()-1)
+	load_song(playlist[track_index])
