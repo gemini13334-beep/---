@@ -2630,6 +2630,8 @@ func on_pop_beat() -> void:
 		return
 	var tint := Color.from_hsv(chroma_hue, 0.65, 1.0)
 	pop_visuals.emit_ring(grounded(hero.position, 0.12), tint)
+	if rhythm_music.beat_count % 4 == 0:
+		pop_visuals.emit_ring(grounded(hero.position, 0.18), Color.from_hsv(fposmod(chroma_hue + 0.25, 1.0), 0.55, 1.0))
 
 var chroma_hue := 0.55
 
@@ -2646,7 +2648,7 @@ func _process(dt: float) -> void:
 		var base_rim := Color(BIOME_RIM_LIGHT[biome])
 		var base_ambient := Color(BIOME_AMBIENT[biome])
 		var base_sky := Color(BIOME_SKY[biome])
-		var target_hue := fposmod(0.55 + rhythm_music.energy * 0.38 + rhythm_music.high * 0.22, 1.0)
+		var target_hue := fposmod(rhythm_music.song_hue + rhythm_music.energy * 0.18 + rhythm_music.high * 0.12, 1.0)
 		chroma_hue = fposmod(chroma_hue + wrapf(target_hue - chroma_hue, -0.5, 0.5) * minf(dt * 1.5, 1.0), 1.0)
 		var mix_amount := 0.65 if rhythm_music.active else 0.0
 		var key := Color.from_hsv(chroma_hue, 0.28, 1.0)
