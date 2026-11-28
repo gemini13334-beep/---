@@ -12,6 +12,10 @@ var energy := 0.0
 var high := 0.0
 var beat_count := 0
 var beat_window := 0.0
+var interval := 0.5
+var next_beat := -1.0
+var confidence := 0
+var clock := 0.0
 func _ready() -> void:
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
@@ -51,6 +55,8 @@ func load_song(path: String) -> void:
 	baseline = 0.01
 	last = -1.0
 	beat_count = 0
+	confidence = 0
+	next_beat = -1.0
 	energy = 0.0
 	active = true
 	player.play()
@@ -68,14 +74,31 @@ func tick(dt: float, combat: bool) -> void:
 	player.stream_paused = false
 	if analyzer == null:
 		return
-	var t := player.get_playback_position()
+	var t := maxf(0.0, player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency())
+	clock = t
 	var bass := analyzer.get_magnitude_for_frequency_range(35, 180).length()
 	energy = lerpf(energy, clampf(bass / maxf(baseline * 2.0, 0.008), 0.0, 1.0), minf(dt * 2.0, 1.0))
 	high = clampf(analyzer.get_magnitude_for_frequency_range(2000, 8000).length() * 12.0, 0.0, 1.0)
 	baseline = lerpf(baseline, bass, minf(dt * 2.0, 1.0))
 	if bass > maxf(baseline * 1.65, 0.008) and t - last > 0.25:
+		if last >= 0.0:
+			var gap := t - last
+			if gap >= 0.28 and gap <= 1.0:
+				interval = lerpf(interval, gap, 0.25)
+				confidence = mini(confidence + 1, 8)
+			else:
+				confidence = maxi(confidence - 1, 0)
 		last = t
+		next_beat = t + interval
 		strength = 1.0
 		beat_window = 0.12
 		beat_count += 1
 		beat.emit()
+
+func timing_delay(base: float) -> float:
+	if not active or confidence < 3 or next_beat < clock:
+		return base
+	var target := next_beat
+	while target < clock + base - 0.08:
+		target += interval
+	return clampf(target - clock, base * 0.8, base * 1.3)
