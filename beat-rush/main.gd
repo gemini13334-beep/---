@@ -10,6 +10,9 @@ var targets: Array[MeshInstance3D] = []
 var lane := 0
 var score := 0
 var pulse := 0.0
+var visual_time := 0.0
+var rails: Array[MeshInstance3D] = []
+var gates: Array[Node3D] = []
 var beat_times: Array = []
 var beat_index := 0
 var bpm := 0.0
@@ -30,7 +33,41 @@ func _ready():
 	var light := DirectionalLight3D.new()
 	add_child(light)
 	light.rotation_degrees = Vector3(-55, -25, 0)
-	ship = cube(Vector3(0, 0.6, 0), Vector3(0.8, 0.6, 1.4), Color.CYAN)
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.008, 0.012, 0.035)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.35, 0.48, 0.8)
+	env.ambient_light_energy = 0.65
+	world.environment = env
+	add_child(world)
+	ship = cube(Vector3(0, 0.6, 0), Vector3(0.55, 0.24, 1.65), Color(0.08, 0.8, 1.0))
+	for side in [-1, 1]:
+		var wing := cube(Vector3.ZERO, Vector3(0.65, 0.12, 0.95), Color(0.12, 0.22, 0.48))
+		wing.reparent(ship, false)
+		wing.position = Vector3(side * 0.48, -0.02, 0.22)
+		wing.rotation_degrees.y = side * 24
+		var engine := cube(Vector3.ZERO, Vector3(0.16, 0.14, 0.55), Color(0.2, 0.95, 1))
+		engine.reparent(ship, false)
+		engine.position = Vector3(side * 0.3, 0.02, 0.82)
+	var canopy := cube(Vector3.ZERO, Vector3(0.28, 0.19, 0.62), Color(0.6, 0.25, 1))
+	canopy.reparent(ship, false)
+	canopy.position = Vector3(0, 0.19, -0.15)
+	for i in range(6):
+		rails.append(cube(Vector3(i * 2 - 5, 0.02, -20), Vector3(0.035, 0.035, 60), Color(0.1, 0.65, 1)))
+	for i in range(12):
+		var gate := Node3D.new()
+		add_child(gate)
+		gate.position.z = -i * 5.0
+		for side in [-1, 1]:
+			var pillar := cube(Vector3.ZERO, Vector3(0.12, 3.8, 0.12), Color(0.55, 0.12, 0.95))
+			pillar.reparent(gate, false)
+			pillar.position = Vector3(side * 5.5, 1.9, 0)
+		var beam := cube(Vector3.ZERO, Vector3(11.1, 0.09, 0.09), Color(0.25, 0.3, 0.85))
+		beam.reparent(gate, false)
+		beam.position.y = 3.8
+		gates.append(gate)
 	for i in range(-2, 3):
 		cube(Vector3(i * 2, -0.15, -20), Vector3(1.9, 0.2, 60), Color(0.05, 0.08, 0.15))
 	var ui := CanvasLayer.new()
@@ -115,6 +152,16 @@ func load_song(path: String):
 	player.stream = stream
 	player.play()
 func _process(delta: float):
+	visual_time += delta
+	for gate in gates:
+		gate.position.z += delta * (18.0 if player.playing else 2.0)
+		if gate.position.z > 8.0:
+			gate.position.z -= 60.0
+	for rail in rails:
+		var material := rail.material_override as StandardMaterial3D
+		material.emission_energy_multiplier = 0.8 + pulse * 2.0
+	ship.rotation_degrees.z = clampf((ship.position.x - lane * 2.0) * 12.0, -25.0, 25.0)
+	ship.position.y = 0.6 + sin(visual_time * 4.0) * 0.035
 	ship.position.x = lerpf(ship.position.x, lane * 2.0, minf(delta * 14, 1))
 	if not player.playing:
 		return
