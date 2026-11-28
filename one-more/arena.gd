@@ -1990,8 +1990,12 @@ func build_hero_stage() -> void:
 
 var rhythm_music = preload("res://music/rhythm_player.gd").new()
 
+var pop_visuals = preload("res://music/pop_visuals.gd").new()
+
 func _ready() -> void:
 	add_child(rhythm_music)
+	add_child(pop_visuals)
+	rhythm_music.beat.connect(on_pop_beat)
 	sound = AudioStreamPlayer.new()
 	add_child(sound)
 	sound.volume_db = -12
@@ -2618,6 +2622,14 @@ func _physics_process(dt: float) -> void:
 var hud_elapsed := 0.0
 var fps_elapsed := 0.0
 var fps_label: Label
+
+func on_pop_beat() -> void:
+	if not running or choosing or hud_paused or not is_instance_valid(hero):
+		return
+	if float(advanced["particles"]) <= 0.0:
+		return
+	var tint := Color.from_hsv(chroma_hue, 0.65, 1.0)
+	pop_visuals.emit_ring(grounded(hero.position, 0.12), tint)
 
 var chroma_hue := 0.55
 
