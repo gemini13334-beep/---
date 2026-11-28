@@ -984,6 +984,8 @@ func build_settings(layer: CanvasLayer) -> void:
 		tab_style.content_margin_bottom = 8
 		settings_tabs.add_theme_stylebox_override(state,tab_style)
 	settings_panel.add_child(settings_tabs)
+	var music_page := settings_page("МУЗЫКА")
+	rhythm_music.build_controls(music_page)
 	var controls := settings_page("УПРАВЛЕНИЕ")
 	setting_slider(controls,"sensitivity","ЧУВСТВИТЕЛЬНОСТЬ",0.25,2.5,0.05)
 	setting_slider(controls,"deadzone","МЁРТВАЯ ЗОНА",0.0,0.35,0.01)
@@ -1986,7 +1988,10 @@ func build_hero_stage() -> void:
 	rim.omni_range = 6.0
 	hero_stage.add_child(rim)
 
+var rhythm_music = preload("res://music/rhythm_player.gd").new()
+
 func _ready() -> void:
+	add_child(rhythm_music)
 	sound = AudioStreamPlayer.new()
 	add_child(sound)
 	sound.volume_db = -12
@@ -2609,6 +2614,9 @@ var fps_elapsed := 0.0
 var fps_label: Label
 
 func _process(dt: float) -> void:
+	rhythm_music.tick(dt, running and not choosing and not hud_paused and not hud_fusing and not coop.live)
+	if is_instance_valid(world_light):
+		world_light.light_energy = BIOME_SUN_ENERGY[biome] * float(advanced["brightness"]) * (1.0 + rhythm_music.strength * 0.18)
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:
