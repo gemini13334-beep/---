@@ -1,0 +1,30 @@
+name: Build BEAT RUSH APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'beat-rush/**'
+      - '.github/workflows/beat-rush-build.yml'
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure export templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          cp -r /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/" || test -d "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+      - name: Import project
+        run: godot --headless --path beat-rush --editor --import
+      - name: Export Android
+        run: |
+          mkdir -p beat-rush/build
+          godot --headless --path beat-rush --export-debug Android build/BEAT-RUSH.apk
+          test -s beat-rush/build/BEAT-RUSH.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BEAT-RUSH-APK
+          path: beat-rush/build/BEAT-RUSH.apk
+          if-no-files-found: error
