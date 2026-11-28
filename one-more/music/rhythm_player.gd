@@ -18,6 +18,20 @@ var interval := 0.5
 var next_beat := -1.0
 var confidence := 0
 var clock := 0.0
+var playlist := PackedStringArray()
+var track_index := 0
+var bands := PackedFloat32Array()
+func next_track() -> void:
+	if playlist.is_empty():
+		return
+	track_index = (track_index + 1) % playlist.size()
+	load_song(playlist[track_index])
+func select_tracks(paths: PackedStringArray) -> void:
+	if paths.is_empty():
+		return
+	playlist = paths
+	track_index = 0
+	load_song(playlist[0])
 func _ready() -> void:
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
@@ -26,22 +40,28 @@ func _ready() -> void:
 	player.bus = "RhythmMusic"
 	player.volume_db = -12
 	add_child(player)
-	analyzer = AudioServer.get_bus_effect_instance(bus, 0)
+	analyzer = AudioServer.get_bus_effect_instance(bus, 0) as AudioEffectSpectrumAnalyzerInstance
+	bands.resize(24)
+	player.finished.connect(next_track)
 	add_child(picker)
 	picker.access = FileDialog.ACCESS_FILESYSTEM
-	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	picker.use_native_dialog = true
 	picker.filters = PackedStringArray(["*.mp3 ; MP3", "*.ogg ; OGG", "*.wav ; WAV"])
-	picker.file_selected.connect(load_song)
+	picker.files_selected.connect(select_tracks)
 func build_controls(parent: Control) -> void:
 	var button := Button.new()
-	button.text = "Выбрать музыку"
+	button.text = "Выбрать песни / плейлист"
 	parent.add_child(button)
 	button.pressed.connect(func(): picker.popup_centered_ratio(0.85))
+	var next := Button.new()
+	next.text = "Следующая песня"
+	parent.add_child(next)
+	next.pressed.connect(next_track)
 	var stop := Button.new()
 	stop.text = "Отключить музыку"
 	parent.add_child(stop)
-	stop.pressed.connect(func(): player.stop(); active = false; strength = 0.0; status.text = "Музыка отключена")
+	stop.pressed.connect(func(): playlist.clear(); player.stop(); active = false; strength = 0.0; status.text = "Музыка отключена")
 	parent.add_child(status)
 	status.text = "Музыкальный режим выключен"
 func load_song(path: String) -> void:
@@ -57,6 +77,10 @@ func load_song(path: String) -> void:
 	song_hue = float(posmod(song_title.to_lower().hash(), 360)) / 360.0
 	player.stream = stream
 	baseline = 0.01
+	clock = 0.0
+	strength = 0.0
+	beat_window = 0.0
+	bands.fill(0.0)
 	last = -1.0
 	beat_count = 0
 	confidence = 0
@@ -80,6 +104,11 @@ func tick(dt: float, combat: bool) -> void:
 		return
 	var t := maxf(0.0, player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency())
 	clock = t
+	for i in range(24):
+		var low := 40.0 * pow(300.0, float(i) / 24.0)
+		var upper := 40.0 * pow(300.0, float(i + 1) / 24.0)
+		var magnitude := analyzer.get_magnitude_for_frequency_range(low, upper).length()
+		bands[i] = lerpf(bands[i], clampf(sqrt(magnitude) * 2.5, 0.0, 1.0), minf(dt * 14.0, 1.0))
 	var bass := analyzer.get_magnitude_for_frequency_range(35, 180).length()
 	energy = lerpf(energy, clampf(bass / maxf(baseline * 2.0, 0.008), 0.0, 1.0), minf(dt * 2.0, 1.0))
 	high = clampf(analyzer.get_magnitude_for_frequency_range(2000, 8000).length() * 12.0, 0.0, 1.0)
