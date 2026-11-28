@@ -2619,6 +2619,8 @@ var hud_elapsed := 0.0
 var fps_elapsed := 0.0
 var fps_label: Label
 
+var chroma_hue := 0.55
+
 func _process(dt: float) -> void:
 	rhythm_music.tick(dt, running)
 	var music_gain := float(advanced["master"]) * float(advanced["music"]) if audio_enabled else 0.0
@@ -2628,6 +2630,20 @@ func _process(dt: float) -> void:
 		ambient_player.stream_paused = false
 	if is_instance_valid(world_light):
 		world_light.light_energy = BIOME_SUN_ENERGY[biome] * float(advanced["brightness"]) * (1.0 + rhythm_music.strength * 0.18)
+		var base_key := Color(BIOME_KEY_LIGHT[biome])
+		var base_rim := Color(BIOME_RIM_LIGHT[biome])
+		var base_ambient := Color(BIOME_AMBIENT[biome])
+		var base_sky := Color(BIOME_SKY[biome])
+		var target_hue := fposmod(0.55 + rhythm_music.energy * 0.38 + rhythm_music.high * 0.22, 1.0)
+		chroma_hue = fposmod(chroma_hue + wrapf(target_hue - chroma_hue, -0.5, 0.5) * minf(dt * 1.5, 1.0), 1.0)
+		var mix_amount := 0.65 if rhythm_music.active else 0.0
+		var key := Color.from_hsv(chroma_hue, 0.28, 1.0)
+		var accent := Color.from_hsv(fposmod(chroma_hue + 0.22, 1.0), 0.65, 1.0)
+		world_light.light_color = world_light.light_color.lerp(base_key.lerp(key, mix_amount), minf(dt * 4.0, 1.0))
+		biome_rim.light_color = biome_rim.light_color.lerp(base_rim.lerp(accent, mix_amount), minf(dt * 4.0, 1.0))
+		biome_rim.light_energy = 0.42 + rhythm_music.strength * 0.28
+		biome_environment.ambient_light_color = biome_environment.ambient_light_color.lerp(base_ambient.lerp(key, mix_amount * 0.5), minf(dt * 3.0, 1.0))
+		biome_environment.background_color = biome_environment.background_color.lerp(base_sky.lerp(accent.darkened(0.65), mix_amount * 0.6), minf(dt * 2.0, 1.0))
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:
