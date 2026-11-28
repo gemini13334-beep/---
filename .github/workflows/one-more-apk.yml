@@ -15,8 +15,11 @@ jobs:
         run: |
           mkdir -p ~/.config/godot ~/.local/share/godot/export_templates
           if [ -d /root/.local/share/godot/export_templates ]; then cp -an /root/.local/share/godot/export_templates/. ~/.local/share/godot/export_templates/ || true; fi
-          printf '[android]\n' > ~/.config/godot/editor_settings-4.tres.tmp
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "${ANDROID_HOME:-/opt/android-sdk}" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.tres
+          JAVA_PATH="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+          test -x "$JAVA_PATH/bin/java"
+          keytool -genkeypair -keystore "$HOME/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "${ANDROID_HOME:-/opt/android-sdk}" "$JAVA_PATH" "$HOME/debug.keystore" > ~/.config/godot/editor_settings-4.tres
+          printf '\nkeystore/debug="%s"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"\n' "$HOME/debug.keystore" >> one-more/export_presets.cfg
           sed -i 's@gradle_build/use_gradle_build=true@gradle_build/use_gradle_build=false@' one-more/export_presets.cfg
       - name: Import
         run: godot --headless --path one-more --editor --import
