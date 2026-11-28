@@ -1,0 +1,24 @@
+name: ONE MORE Tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'one-more/**'
+      - '.github/workflows/one-more-tests.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch GUT
+        run: |
+          git clone --depth 1 --branch v9.4.0 https://github.com/bitwes/Gut.git /tmp/gut
+          mkdir -p one-more/addons
+          cp -r /tmp/gut/addons/gut one-more/addons/
+      - name: Import project
+        run: godot --headless --path one-more --editor --import
+      - name: Music regression tests
+        run: godot --headless --path one-more -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
