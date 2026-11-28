@@ -2699,6 +2699,11 @@ func _process(dt: float) -> void:
 		chroma_hue = fposmod(chroma_hue + wrapf(target_hue - chroma_hue, -0.5, 0.5) * minf(dt * 1.5, 1.0), 1.0)
 		var mix_amount := 0.65 if rhythm_music.active else 0.0
 		var key := Color.from_hsv(chroma_hue, 0.28, 1.0)
+		if is_instance_valid(ground) and ground.material_override is ShaderMaterial:
+			var terrain_mat := ground.material_override as ShaderMaterial
+			terrain_mat.set_shader_parameter("music_color", Color.from_hsv(chroma_hue, 0.55, 1.0))
+			terrain_mat.set_shader_parameter("music_mix", mix_amount)
+			terrain_mat.set_shader_parameter("music_pulse", rhythm_music.strength if rhythm_music.active else 0.0)
 		var accent := Color.from_hsv(fposmod(chroma_hue + 0.22, 1.0), 0.65, 1.0)
 		world_light.light_color = world_light.light_color.lerp(base_key.lerp(key, mix_amount), minf(dt * 4.0, 1.0))
 		biome_rim.light_color = biome_rim.light_color.lerp(base_rim.lerp(accent, mix_amount), minf(dt * 4.0, 1.0))
