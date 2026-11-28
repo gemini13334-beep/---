@@ -13,9 +13,7 @@ func _process(dt: float) -> void:
 	if not visible:
 		return
 	for i in range(bars.size()):
-		var band := float(i) / 23.0
-		var value := lerpf(rhythm.energy, rhythm.high, band)
-		var target := clampf(value * (0.45 + 0.55 * absf(sin(i * 1.7 + rhythm.clock * 5.0))) + rhythm.strength * 0.22, 0.0, 1.0)
+		var target: float = rhythm.bands[i] if rhythm.bands.size() > i else 0.0
 		bars[i] = lerpf(bars[i], target, minf(dt * 12.0, 1.0))
 	queue_redraw()
 func _draw() -> void:
