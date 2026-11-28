@@ -2501,13 +2501,14 @@ func _physics_process(dt: float) -> void:
 	var stage := enemy_stage(level)
 	var enemy_speed_multiplier := 1.0+minf(0.65,stage*0.065)
 	var enemy_damage_multiplier := 1.0+0.16*sqrt(stage)
-	var rhythm_energy: float = rhythm_music.energy if rhythm_music.active and not coop.live else 0.0
+	var rhythm_energy: float = rhythm_music.energy if rhythm_music.active and (not coop.live or coop.hosting) else 0.0
 	spawn_timer -= dt * (1.0 + rhythm_energy * 0.35)
 	if spawn_timer <= 0 and enemies.size() < ENEMY_LIMIT:
 		spawn_timer = maxf(0.25,(1.1-elapsed/150.0)*pow(0.94,mini(stage,8)))
+		spawn_timer = rhythm_music.timing_delay(spawn_timer)
 		var center: Vector3 = coop.partner.position if hp <= 0 and coop.live_partner() != null else hero.position
 		spawn_enemy_wave(center,stage)
-	if elapsed >= 45 and not boss_spawned and (not rhythm_music.active or coop.live or rhythm_music.beat_window > 0.0 or elapsed >= 47.0):
+	if elapsed >= 45 and not boss_spawned and (not rhythm_music.active or rhythm_music.beat_window > 0.0 or elapsed >= 47.0):
 		boss_spawned = true
 		var boss_mesh := BoxMesh.new()
 		var boss := model(boss_mesh,Color("#a56bff"),Landscape.keep_inside(hero.position+Vector3(9,0,0),Landscape.PLAY_HALF))
@@ -2549,6 +2550,7 @@ func _physics_process(dt: float) -> void:
 	attack_timer -= dt * (1.0 + rhythm_energy * 0.25)
 	if nearest != null and attack_timer <= 0 and hp > 0:
 		attack_timer = maxf(0.15,0.7-power*0.08-(VEHICLE_FIRE[vehicle_kind] if vehicle_time > 0 else 0.0))
+		attack_timer = rhythm_music.timing_delay(attack_timer)
 		var impact := nearest.position
 		fire_visual(hero,impact+Vector3.UP*0.2)
 		if rhythm_music.active and not coop.live and rhythm_music.beat_window > 0.0:
