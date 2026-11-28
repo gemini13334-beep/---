@@ -8,6 +8,8 @@ var baseline := 0.01
 var last := -1.0
 var strength := 0.0
 var active := false
+var song_hue := 0.55
+var song_title := ""
 var energy := 0.0
 var high := 0.0
 var beat_count := 0
@@ -51,6 +53,8 @@ func load_song(path: String) -> void:
 	if stream == null:
 		status.text = "Не удалось открыть файл"
 		return
+	song_title = path.get_file().get_basename()
+	song_hue = float(posmod(song_title.to_lower().hash(), 360)) / 360.0
 	player.stream = stream
 	baseline = 0.01
 	last = -1.0
