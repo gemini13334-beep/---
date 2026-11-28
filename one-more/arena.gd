@@ -2070,6 +2070,15 @@ func _ready() -> void:
 	camera.look_at(Vector3.ZERO)
 	camera.current = true
 	var layer := CanvasLayer.new()
+	var music_layer := CanvasLayer.new()
+	music_layer.layer = 8
+	add_child(music_layer)
+	music_hud = preload("res://music/music_hud.gd").new()
+	music_hud.set("rhythm", rhythm_music)
+	music_layer.add_child(music_hud)
+	music_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	music_hud.position = Vector2(190, 8)
+	music_hud.size = Vector2(340, 60)
 	add_child(layer)
 	build_touch_stick(layer)
 	hud_panel = CombatHUD.new()
@@ -2640,6 +2649,7 @@ func on_pop_beat() -> void:
 	if rhythm_music.beat_count % 4 == 0:
 		pop_visuals.emit_ring(grounded(hero.position, 0.18), Color.from_hsv(fposmod(chroma_hue + 0.25, 1.0), 0.55, 1.0))
 
+var music_hud: Control
 var chroma_hue := 0.55
 
 func _process(dt: float) -> void:
@@ -2668,6 +2678,8 @@ func _process(dt: float) -> void:
 		biome_environment.ambient_light_color = biome_environment.ambient_light_color.lerp(base_ambient.lerp(key, mix_amount * 0.5), minf(dt * 3.0, 1.0))
 		biome_environment.background_color = biome_environment.background_color.lerp(base_sky.lerp(accent.darkened(0.65), mix_amount * 0.6), minf(dt * 2.0, 1.0))
 		biome_environment.fog_light_color = biome_environment.fog_light_color.lerp(base_ambient.darkened(0.30).lerp(accent.darkened(0.35), mix_amount * 0.55), minf(dt * 2.0, 1.0))
+	if is_instance_valid(music_hud):
+		music_hud.set("tint", Color.from_hsv(chroma_hue, 0.65, 1.0))
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:
