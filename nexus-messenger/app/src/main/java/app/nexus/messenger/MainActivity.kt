@@ -37,6 +37,9 @@ private val glass = RoundedCornerShape(24.dp)
 @Composable fun Nexus() {
  val activity = LocalContext.current as android.app.Activity
  val privacy = remember { NexusPrivacy(activity) }
+ val themePrefs = remember { activity.getSharedPreferences("nexus_appearance",0) }
+ var themeIndex by remember { mutableStateOf(themePrefs.getInt("theme",0).coerceIn(0,3)) }
+ val palettes = listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A))
  var secure by remember { mutableStateOf(privacy.blockScreenshots) }
  var screen by rememberSaveable { mutableStateOf(0) }
  var phone by rememberSaveable { mutableStateOf("") }
@@ -44,25 +47,31 @@ private val glass = RoundedCornerShape(24.dp)
  var contact by rememberSaveable { mutableStateOf("Алексей") }
  var search by rememberSaveable { mutableStateOf("") }
  var messages by rememberSaveable { mutableStateOf(arrayListOf("Привет! Готов посмотреть сборку?")) }
- fun back() { screen = if(screen==6 || screen==7 || screen==8) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
+ fun back() { screen = if(screen==6 || screen==7 || screen==8 || screen==9) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
  BackHandler(screen != 0) { back() }
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
  val opacity by animateFloatAsState(if(visible) 1f else 0f, tween(220), label="screenFade")
- Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF52799F),Color(0xFF173653),Color(0xFF091725)),radius=1100f))) {
+ Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it) },radius=1100f))) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) Glass("‹   Назад") { back() }
- Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
+ Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;screen=3} } }
  3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
- 5 -> { Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
+ 5 -> { Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
  6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка пока недоступны.",color=Color.LightGray) }
  7 -> { VaultScreen() }
  8 -> { GhostSettings() }
+ 9 -> { Text("Цветовая палитра",color=Color.White); listOf("Midnight Blue","AMOLED Black","Deep Purple","Emerald Glass").forEachIndexed { index,name ->
+ Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().clickable { themeIndex=index;themePrefs.edit().putInt("theme",index).apply() }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+ Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) { palettes[index].forEach { shade -> Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(shade))) }; Spacer(Modifier.width(12.dp)); Text(name,color=Color.White) }
+ RadioButton(selected=themeIndex==index,onClick={themeIndex=index;themePrefs.edit().putInt("theme",index).apply()})
+ }
+ } }
  }
  }
  }
