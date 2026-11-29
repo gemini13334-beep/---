@@ -48,7 +48,7 @@ private val glass = RoundedCornerShape(24.dp)
  var contact by rememberSaveable { mutableStateOf("Алексей") }
  var search by rememberSaveable { mutableStateOf("") }
  var messages by rememberSaveable { mutableStateOf(arrayListOf("Привет! Готов посмотреть сборку?")) }
- fun back() { screen = if(screen==6 || screen==7 || screen==8 || screen==9 || screen==10) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
+ fun back() { screen = if(screen==6 || screen==7 || screen==8 || screen==9 || screen==10 || screen==11) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
  BackHandler(screen != 0) { back() }
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
@@ -56,17 +56,18 @@ private val glass = RoundedCornerShape(24.dp)
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it).let { shade -> Color(shade.red*brightness,shade.green*brightness,shade.blue*brightness) } },radius=1100f))) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) Glass("‹   Назад") { back() }
- Text(listOf("Nexsus prime","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
+ Text(listOf("Nexsus prime","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;screen=3} } }
  3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
- 5 -> { Glass("PRIME COMMAND"){screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
+ 5 -> { Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
  6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка пока недоступны.",color=Color.LightGray) }
  7 -> { VaultScreen() }
  8 -> { GhostSettings() }
+ 11 -> { MemoryScreen(messages) }
  10 -> { PrimeCommand { target -> if(target==6){secure=true;privacy.blockScreenshots=true;privacy.applyWindowProtection(activity)};screen=target } }
  9 -> { Text("Яркость фона",color=Color.White); Slider(value=brightness,onValueChange={brightness=it;themePrefs.edit().putFloat("brightness",it).apply()},valueRange=0.35f..1f); Glass("Сбросить оформление"){themeIndex=0;brightness=1f;themePrefs.edit().putInt("theme",0).putFloat("brightness",1f).apply()}; Text("Цветовая палитра",color=Color.White); listOf("Midnight Blue","AMOLED Black","Deep Purple","Emerald Glass").forEachIndexed { index,name ->
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().clickable { themeIndex=index;themePrefs.edit().putInt("theme",index).apply() }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -189,7 +190,7 @@ private val glass = RoundedCornerShape(24.dp)
  var feedback by remember { mutableStateOf("") }
  Text("Локальный центр управления",color=Color.White)
  OutlinedTextField(query,{query=it},label={Text("Введите команду")},modifier=Modifier.fillMaxWidth())
- val commands = listOf("Включить защиту экрана" to 6,"Открыть приватные заметки" to 7,"Настроить Ghost Mode" to 8,"Изменить оформление" to 9)
+ val commands = listOf("Включить защиту экрана" to 6,"Открыть приватные заметки" to 7,"Настроить Ghost Mode" to 8,"Изменить оформление" to 9,"Найти сообщения" to 11)
  Glass("Выполнить") {
   val q=query.trim().lowercase(java.util.Locale.ROOT)
   val target=when {
@@ -197,6 +198,7 @@ private val glass = RoundedCornerShape(24.dp)
    q in listOf("открыть приватные заметки","открой хранилище","private vault")->7
    q in listOf("настроить ghost mode","ghost mode")->8
    q in listOf("изменить оформление","открой темы","темы")->9
+   q in listOf("найти сообщения","поиск сообщений","prime memory")->11
    else -> null
   }
   if(target!=null) navigate(target) else feedback="Команда не распознана. Выберите доступное действие ниже."
@@ -204,4 +206,14 @@ private val glass = RoundedCornerShape(24.dp)
  commands.forEach { (label,target) -> Glass(label){navigate(target)} }
  Text(feedback,color=Color.LightGray)
  Text("Офлайн-команды. ИИ и Telegram пока не подключены.",color=Color.LightGray)
+}
+
+@Composable private fun MemoryScreen(messages: List<String>) {
+ var query by remember { mutableStateOf("") }
+ val hits = remember(query,messages) { PrimeMemory.search(query,messages) }
+ Text("Поиск по локальным демонстрационным сообщениям",color=Color.LightGray)
+ OutlinedTextField(query,{query=it},label={Text("Что найти?")},modifier=Modifier.fillMaxWidth())
+ Text("Найдено: ${hits.size}",color=Color.White)
+ hits.forEach { hit -> Text(hit.text,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().padding(16.dp),color=Color.White) }
+ Text("Поиск по словам, без нейросети и передачи данных в интернет.",color=Color.LightGray)
 }
