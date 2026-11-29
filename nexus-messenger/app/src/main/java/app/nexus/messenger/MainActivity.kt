@@ -46,6 +46,8 @@ private val glass = RoundedCornerShape(24.dp)
  val palettes = listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A))
  var secure by remember { mutableStateOf(privacy.blockScreenshots) }
  var screen by rememberSaveable { mutableStateOf(0) }
+ var commandOrigin by rememberSaveable { mutableStateOf(2) }
+ var moduleOrigin by rememberSaveable { mutableStateOf(5) }
  var phone by remember { mutableStateOf("") }
  var message by remember { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
@@ -53,7 +55,7 @@ private val glass = RoundedCornerShape(24.dp)
  val chatMessages = remember { mutableStateMapOf<String,List<String>>() }
  val messages = chatMessages.values.flatten().takeLast(1000)
  val currentMessages = chatMessages[contact] ?: listOf("Демонстрационный чат")
- fun back() { screen = if(screen==6 || screen==7 || screen==8 || screen==9 || screen==10 || screen==11 || screen==12 || screen==13 || screen==14 || screen==15 || screen==16) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
+ fun back() { screen = when(screen) { 10 -> commandOrigin; in 6..9, in 11..16 -> moduleOrigin; 4 -> 3; 3,5 -> 2; else -> 0 } }
  BackHandler(screen != 0) { back() }
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
@@ -65,10 +67,10 @@ private val glass = RoundedCornerShape(24.dp)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Ваше пространство для общения",fontSize=22.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Подключение Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
- 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;message="";screen=3} } }
+ 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){commandOrigin=2;screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
- 4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
- 5 -> { Glass("PRIME FLOW"){screen=16}; Glass("PRIME AGENT"){screen=15}; Glass("PRIME NEXUS"){screen=14}; Glass("PRIME GUARDIAN"){screen=13}; Glass("PRIME RADAR"){screen=12}; Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
+ 4 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) { Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(0xFF527DAA),Color(0xFF263D55)))),contentAlignment=Alignment.Center){Text(contact.take(1),fontSize=36.sp,color=Color.White)}; Spacer(Modifier.height(16.dp)); Text(contact,fontSize=26.sp,color=Color.White,fontWeight=FontWeight.SemiBold); Text("Демонстрационный профиль",color=Color.LightGray) }; Glass("Открыть переписку"){screen=3}; Text("Данные Telegram пока недоступны",color=Color.LightGray) }
+ 5 -> { SideEffect { moduleOrigin=5 }; Glass("PRIME FLOW"){screen=16}; Glass("PRIME AGENT"){screen=15}; Glass("PRIME NEXUS"){screen=14}; Glass("PRIME GUARDIAN"){screen=13}; Glass("PRIME RADAR"){screen=12}; Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){commandOrigin=5;screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
  6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка доступны в Private Vault; общая блокировка приложения пока не реализована.",color=Color.LightGray) }
  7 -> { VaultScreen() }
  8 -> { GhostSettings() }
@@ -78,7 +80,7 @@ private val glass = RoundedCornerShape(24.dp)
  14 -> { NexusGraph(messages) }
  15 -> { AgentScreen(messages) }
  16 -> { FlowScreen(messages) }
- 10 -> { PrimeCommand { target -> if(target==6){secure=true;privacy.blockScreenshots=true;privacy.applyWindowProtection(activity)};screen=target } }
+ 10 -> { PrimeCommand { target -> moduleOrigin=10; if(target==6){secure=true;privacy.blockScreenshots=true;privacy.applyWindowProtection(activity)};screen=target } }
  9 -> { Text("Яркость фона",color=Color.White); Slider(value=brightness,onValueChange={brightness=it;themePrefs.edit().putFloat("brightness",it).apply()},valueRange=0.35f..1f); Glass("Сбросить оформление"){themeIndex=0;brightness=1f;themePrefs.edit().putInt("theme",0).putFloat("brightness",1f).apply()}; Text("Цветовая палитра",color=Color.White); listOf("Midnight Blue","AMOLED Black","Deep Purple","Emerald Glass").forEachIndexed { index,name ->
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().clickable { themeIndex=index;themePrefs.edit().putInt("theme",index).apply() }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
  Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) { palettes[index].forEach { shade -> Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(shade))) }; Spacer(Modifier.width(12.dp)); Text(name,color=Color.White) }
