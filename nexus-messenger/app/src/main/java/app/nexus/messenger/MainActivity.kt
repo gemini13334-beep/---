@@ -44,7 +44,7 @@ private val glass = RoundedCornerShape(24.dp)
  var contact by rememberSaveable { mutableStateOf("Алексей") }
  var search by rememberSaveable { mutableStateOf("") }
  var messages by rememberSaveable { mutableStateOf(arrayListOf("Привет! Готов посмотреть сборку?")) }
- fun back() { screen = if(screen==6) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
+ fun back() { screen = if(screen==6 || screen==7) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
  BackHandler(screen != 0) { back() }
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
@@ -52,15 +52,16 @@ private val glass = RoundedCornerShape(24.dp)
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF52799F),Color(0xFF173653),Color(0xFF091725)),radius=1100f))) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) Glass("‹   Назад") { back() }
- Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
+ Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;screen=3} } }
  3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
- 5 -> { Glass("NEXUS Privacy"){screen=6}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
+ 5 -> { Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
  6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка пока недоступны.",color=Color.LightGray) }
+ 7 -> { VaultScreen() }
  }
  }
  }
@@ -105,4 +106,22 @@ private val glass = RoundedCornerShape(24.dp)
   Spacer(Modifier.width(8.dp))
   Button(onClick=onSend,enabled=draft.isNotBlank(),contentPadding=PaddingValues(12.dp),shape=androidx.compose.foundation.shape.CircleShape){Text("➤",fontSize=20.sp)}
  }
+}
+
+@Composable private fun VaultScreen() {
+ val context = LocalContext.current
+ val vault = remember { PrivateVault(context.applicationContext) }
+ var note by remember { mutableStateOf("") }
+ var status by remember { mutableStateOf("Хранилище закрыто") }
+ var opened by remember { mutableStateOf(false) }
+ Text("Локальные заметки • AES-256-GCM",color=Color.White)
+ Text("Биометрическая защита пока не подключена.",color=Color.LightGray)
+ if(!opened) Glass("Открыть заметку") {
+  try { note=vault.read(); opened=true; status="Заметка открыта" } catch(e:Exception) { status="Не удалось прочитать хранилище" }
+ } else {
+  OutlinedTextField(note,{note=it},modifier=Modifier.fillMaxWidth(),label={Text("Приватная заметка")},minLines=5)
+  Glass("Сохранить и закрыть") { try { vault.save(note); note=""; opened=false; status="Заметка зашифрована и сохранена" } catch(e:Exception) { status="Ошибка сохранения" } }
+  Glass("Закрыть без сохранения") { note=""; opened=false; status="Хранилище закрыто" }
+ }
+ Text(status,color=Color.LightGray)
 }
