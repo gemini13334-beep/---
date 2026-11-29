@@ -22,7 +22,7 @@ class _PrimeHomeState extends State<PrimeHome> {
  @override Widget build(BuildContext context)=>background(shell('Nexsus prime',Column(children:[
  glass(TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск чатов',border:InputBorder.none))),
  const SizedBox(height:12),
- glass(ListTile(leading:const Icon(Icons.hub_outlined),title:const Text('PRIME COMMAND'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(shell('PRIME COMMAND',ListView(children:modules.map((m)=>glass(ListTile(title:Text(m),subtitle:Text(['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN'].contains(m)?'Локальный анализ':'Ожидает переноса'),onTap:['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN'].contains(m)?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(PrimeModulePage(module:m,messages:histories.values.expand((v)=>v).toList())))):null))).toList()))))))),
+ glass(ListTile(leading:const Icon(Icons.hub_outlined),title:const Text('PRIME COMMAND'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(shell('PRIME COMMAND',ListView(children:modules.map((m)=>glass(ListTile(title:Text(m),subtitle:Text(['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN','PRIME AGENT','PRIME FLOW'].contains(m)?'Локальный анализ':'Ожидает переноса'),onTap:['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN','PRIME AGENT','PRIME FLOW'].contains(m)?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(['PRIME AGENT','PRIME FLOW'].contains(m)?PrimeItemsPage(agent:m=='PRIME AGENT',messages:histories.values.expand((v)=>v).toList()):PrimeModulePage(module:m,messages:histories.values.expand((v)=>v).toList())))):null))).toList()))))))),
  const SizedBox(height:12),
  glass(ListTile(leading:const Icon(Icons.security),title:const Text('Конфиденциальность'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(const PrivacyPage()))))),
  const SizedBox(height:12),
@@ -94,4 +94,46 @@ class _PrimeModulePageState extends State<PrimeModulePage> {
  const Text('Локальные правила, без ИИ и сетевых запросов'),
  Expanded(child:ListView.builder(itemCount:results.length,itemBuilder:(_,i)=>Card(child:Padding(padding:const EdgeInsets.all(16),child:Text(results[i])))))
  ])))));
+}
+
+class PrimeItemsPage extends StatefulWidget {
+ final bool agent;
+ final List<String> messages;
+ const PrimeItemsPage({super.key,required this.agent,required this.messages});
+ @override State<PrimeItemsPage> createState()=>_PrimeItemsPageState();
+}
+class _PrimeItemsPageState extends State<PrimeItemsPage> {
+ static const channel=MethodChannel('nexsus/prime');
+ final input=TextEditingController();
+ List<String> items=[],done=[],suggestions=[];
+ bool busy=true;
+ String status='';
+ String get kind=>widget.agent?'tasks':'rules';
+ @override void initState(){super.initState();load();}
+ @override void dispose(){input.dispose();super.dispose();}
+ Future<List<String>> read(String key) async => await channel.invokeListMethod<String>('loadItems',{'kind':key})??[];
+ Future<void> load() async {
+  try {
+   final a=await read(kind);
+   final b=widget.agent?await read('done'):<String>[];
+   final s=widget.agent?await channel.invokeListMethod<String>('tasks',{'messages':widget.messages})??<String>[]:<String>[];
+   if(mounted)setState((){items=a;done=b;suggestions=s;busy=false;});
+  } catch(e){if(mounted)setState(()=>status='Хранилище недоступно');}
+ }
+ Future<void> save(String key,List<String> values) async {
+  setState(()=>busy=true);
+  try {
+   await channel.invokeMethod<bool>('saveItems',{'kind':key,'items':values});
+   if(mounted)setState((){if(key=='done'){done=values;}else{items=values;}status='Сохранено';});
+  } catch(e){if(mounted)setState(()=>status='Ошибка сохранения');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.transparent,appBar:AppBar(title:Text(widget.agent?'PRIME AGENT':'PRIME FLOW')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
+ TextField(controller:input,maxLength:120,decoration:InputDecoration(hintText:widget.agent?'Новая задача':'Ключевое слово')),
+ FilledButton(onPressed:busy?null:(){final value=input.text.trim();if(value.isNotEmpty&&!items.contains(value)&&items.length<500){save(kind,[...items,value]);input.clear();}},child:const Text('Добавить')),
+ Text(status),
+ if(widget.agent) ...suggestions.where((s)=>!items.contains(s)).map((s)=>ListTile(title:Text(s),trailing:IconButton(icon:const Icon(Icons.add),onPressed:busy||items.length>=500?null:()=>save(kind,[...items,s])))),
+ ...items.map((s)=>Card(child:ListTile(title:Text(s),leading:widget.agent?Checkbox(value:done.contains(s),onChanged:busy?null:(v)=>save('done',v==true?[...done,s]:done.where((x)=>x!=s).toList())):null,subtitle:widget.agent?null:Text(widget.messages.where((m)=>m.toLowerCase().contains(s.toLowerCase())).join('\n')),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:busy?null:()=>save(kind,items.where((x)=>x!=s).toList()))))),
+ const Text('Локальное хранение без дополнительного шифрования. Telegram не подключён.')
+ ])));
 }
