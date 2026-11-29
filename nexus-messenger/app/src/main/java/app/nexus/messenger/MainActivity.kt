@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   enableEdgeToEdge()
+  val current = display?.mode
+  val fastest = display?.supportedModes?.filter { it.physicalWidth == current?.physicalWidth && it.physicalHeight == current?.physicalHeight }?.maxByOrNull { it.refreshRate }
+  if (fastest != null) window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
   NexusPrivacy(this).applyWindowProtection(this)
   setContent { MaterialTheme(colorScheme = darkColorScheme()) { Nexus() } }
  }
@@ -46,7 +49,7 @@ private val glass = RoundedCornerShape(24.dp)
  var phone by remember { mutableStateOf("") }
  var message by remember { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
- var search by rememberSaveable { mutableStateOf("") }
+ var search by remember { mutableStateOf("") }
  val chatMessages = remember { mutableStateMapOf<String,List<String>>() }
  val messages = chatMessages.values.flatten().takeLast(1000)
  val currentMessages = chatMessages[contact] ?: listOf("Демонстрационный чат")
@@ -60,8 +63,8 @@ private val glass = RoundedCornerShape(24.dp)
  if(screen != 0) Glass("‹   Назад") { back() }
  Text(listOf("Nexsus prime","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
- 0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
- 1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
+ 0 -> { Spacer(Modifier.height(90.dp)); Text("Ваше пространство для общения",fontSize=22.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Подключение Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
+ 1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
