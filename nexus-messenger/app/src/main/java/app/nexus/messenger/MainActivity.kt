@@ -114,6 +114,21 @@ private val glass = RoundedCornerShape(24.dp)
  var note by remember { mutableStateOf("") }
  var status by remember { mutableStateOf("Хранилище закрыто") }
  var opened by remember { mutableStateOf(false) }
+ val activity = context as android.app.Activity
+ DisposableEffect(activity) {
+  activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+  val owner = activity as androidx.lifecycle.LifecycleOwner
+  val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+   if(event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+    note = ""; opened = false; status = "Хранилище автоматически закрыто"
+   }
+  }
+  owner.lifecycle.addObserver(observer)
+  onDispose {
+   owner.lifecycle.removeObserver(observer)
+   NexusPrivacy(activity).applyWindowProtection(activity)
+  }
+ }
  Text("Локальные заметки • AES-256-GCM",color=Color.White)
  Text("Биометрическая защита пока не подключена.",color=Color.LightGray)
  if(!opened) Glass("Открыть заметку") {
