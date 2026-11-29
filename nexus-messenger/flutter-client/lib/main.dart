@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 void main() => runApp(const PrimeApp());
 class PrimeApp extends StatelessWidget {
@@ -23,6 +24,8 @@ class _PrimeHomeState extends State<PrimeHome> {
  const SizedBox(height:12),
  glass(ListTile(leading:const Icon(Icons.hub_outlined),title:const Text('PRIME COMMAND'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(shell('PRIME COMMAND',ListView(children:modules.map((m)=>glass(ListTile(title:Text(m),subtitle:const Text('Модуль Kotlin пока не подключён')))).toList()))))))),
  const SizedBox(height:12),
+ glass(ListTile(leading:const Icon(Icons.security),title:const Text('Конфиденциальность'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(const PrivacyPage()))))),
+ const SizedBox(height:12),
  const Text('Демонстрационный режим'),
  Expanded(child:ListView(children:chats.where((n)=>n.toLowerCase().contains(query.toLowerCase())).map((n)=>Padding(padding:const EdgeInsets.only(top:8),child:glass(ListTile(leading:CircleAvatar(child:Text(n[0])),title:Text(n),subtitle:const Text('Локальная переписка'),onTap:()=>openChat(n))))).toList()))
  ])));
@@ -37,4 +40,27 @@ class _ChatPageState extends State<ChatPage>{
  @override void dispose(){controller.dispose();super.dispose();}
  void send(){final text=controller.text.trim();if(text.isEmpty)return;setState((){widget.messages.add(text);controller.clear();});}
  @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.transparent,appBar:AppBar(title:Text(widget.name),backgroundColor:Colors.transparent),body:SafeArea(child:Column(children:[Expanded(child:ListView.builder(itemCount:widget.messages.length,itemBuilder:(_,i)=>Align(alignment:Alignment.centerRight,child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(widget.messages[i])))))),Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:TextField(controller:controller,maxLength:4000,decoration:const InputDecoration(hintText:'Сообщение',counterText:''))),IconButton(onPressed:send,icon:const Icon(Icons.send))]))])));
+}
+
+class PrivacyPage extends StatefulWidget {
+ const PrivacyPage({super.key});
+ @override State<PrivacyPage> createState()=>_PrivacyPageState();
+}
+class _PrivacyPageState extends State<PrivacyPage> {
+ static const channel=MethodChannel('nexsus/privacy');
+ bool? secure;
+ String status='Загрузка настроек';
+ bool busy=false;
+ @override void initState(){super.initState();load();}
+ Future<void> load() async {
+  try { final value=await channel.invokeMethod<bool>('getSecure'); if(mounted)setState((){secure=value;status='Системная защита Android';}); }
+  catch(e){if(mounted)setState(()=>status='Нативный модуль недоступен');}
+ }
+ Future<void> change(bool value) async {
+  setState(()=>busy=true);
+  try { await channel.invokeMethod<bool>('setSecure',{'enabled':value}); if(mounted)setState(()=>secure=value); }
+  catch(e){if(mounted)setState(()=>status='Не удалось изменить настройку');}
+  finally {if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.transparent,appBar:AppBar(title:const Text('Конфиденциальность'),backgroundColor:Colors.transparent),body:SafeArea(child:SwitchListTile(title:const Text('Защита экрана'),subtitle:Text(status),value:secure??false,onChanged:secure==null||busy?null:change)));
 }
