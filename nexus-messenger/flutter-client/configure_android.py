@@ -9,6 +9,9 @@ s = s.replace("<application", '<application android:allowBackup="false"')
 p.write_text(s)
 p = Path("android/app/src/main/kotlin/app/nexus/nexsus_prime/MainActivity.kt")
 p.write_text("""package app.nexus.nexsus_prime
+import app.nexus.messenger.PrimeMemory
+import app.nexus.messenger.PrimeRadar
+import app.nexus.messenger.PrimeGuardian
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +25,16 @@ class MainActivity : FlutterActivity() {
    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
   }
   applySecure(prefs.getBoolean("secure", false))
+  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nexsus/prime").setMethodCallHandler { call, result ->
+   val messages = call.argument<List<String>>("messages").orEmpty().takeLast(1000)
+   val query = call.argument<String>("query").orEmpty().take(8000)
+   when(call.method) {
+    "memory" -> result.success(PrimeMemory.search(query,messages).map { it.text })
+    "radar" -> result.success(PrimeRadar.scan(messages).map { it.reasons.joinToString(" • ") + ": " + it.message })
+    "guardian" -> result.success(PrimeGuardian.inspect(query).map { it.link + ": " + it.warnings.ifEmpty { listOf("Безопасность не подтверждена") }.joinToString("; ") })
+    else -> result.notImplemented()
+   }
+  }
   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nexsus/privacy").setMethodCallHandler { call, result ->
    when(call.method) {
     "getSecure" -> result.success(prefs.getBoolean("secure", false))
@@ -36,3 +49,10 @@ class MainActivity : FlutterActivity() {
  }
 }
 """)
+
+from shutil import copy2
+source = Path("../app/src/main/java/app/nexus/messenger")
+target = Path("android/app/src/main/kotlin/app/nexus/messenger")
+target.mkdir(parents=True, exist_ok=True)
+for name in ("PrimeMemory.kt", "PrimeRadar.kt", "PrimeGuardian.kt"):
+    copy2(source / name, target / name)
