@@ -39,6 +39,7 @@ private val glass = RoundedCornerShape(24.dp)
  val privacy = remember { NexusPrivacy(activity) }
  val themePrefs = remember { activity.getSharedPreferences("nexus_appearance",0) }
  var themeIndex by remember { mutableStateOf(themePrefs.getInt("theme",0).coerceIn(0,3)) }
+ var brightness by remember { mutableStateOf(themePrefs.getFloat("brightness",1f).coerceIn(0.35f,1f)) }
  val palettes = listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A))
  var secure by remember { mutableStateOf(privacy.blockScreenshots) }
  var screen by rememberSaveable { mutableStateOf(0) }
@@ -52,7 +53,7 @@ private val glass = RoundedCornerShape(24.dp)
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
  val opacity by animateFloatAsState(if(visible) 1f else 0f, tween(220), label="screenFade")
- Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it) },radius=1100f))) {
+ Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it).let { shade -> Color(shade.red*brightness,shade.green*brightness,shade.blue*brightness) } },radius=1100f))) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) Glass("‹   Назад") { back() }
  Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
@@ -66,7 +67,7 @@ private val glass = RoundedCornerShape(24.dp)
  6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка пока недоступны.",color=Color.LightGray) }
  7 -> { VaultScreen() }
  8 -> { GhostSettings() }
- 9 -> { Text("Цветовая палитра",color=Color.White); listOf("Midnight Blue","AMOLED Black","Deep Purple","Emerald Glass").forEachIndexed { index,name ->
+ 9 -> { Text("Яркость фона",color=Color.White); Slider(value=brightness,onValueChange={brightness=it;themePrefs.edit().putFloat("brightness",it).apply()},valueRange=0.35f..1f); Glass("Сбросить оформление"){themeIndex=0;brightness=1f;themePrefs.edit().putInt("theme",0).putFloat("brightness",1f).apply()}; Text("Цветовая палитра",color=Color.White); listOf("Midnight Blue","AMOLED Black","Deep Purple","Emerald Glass").forEachIndexed { index,name ->
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().clickable { themeIndex=index;themePrefs.edit().putInt("theme",index).apply() }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
  Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) { palettes[index].forEach { shade -> Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(shade))) }; Spacer(Modifier.width(12.dp)); Text(name,color=Color.White) }
  RadioButton(selected=themeIndex==index,onClick={themeIndex=index;themePrefs.edit().putInt("theme",index).apply()})
