@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
   val fastest = display?.supportedModes?.filter { it.physicalWidth == current?.physicalWidth && it.physicalHeight == current?.physicalHeight }?.maxByOrNull { it.refreshRate }
   if (fastest != null) window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
   NexusPrivacy(this).applyWindowProtection(this)
-  setContent { MaterialTheme(colorScheme = darkColorScheme()) { Nexus() } }
+  setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Color(0xFF9DCBFF),onPrimary=Color(0xFF102D49),surface=Color(0xFF14283C),onSurface=Color(0xFFE6EFF9),outline=Color(0xFF718DA9))) { Nexus() } }
  }
 }
 private val glass = RoundedCornerShape(24.dp)
@@ -67,7 +67,7 @@ private val glass = RoundedCornerShape(24.dp)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Ваше пространство для общения",fontSize=28.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Подключение Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
- 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;message="";screen=3} } }
+ 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index,chatMessages[name]?.lastOrNull()){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
  4 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) { Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(0xFF527DAA),Color(0xFF263D55)))),contentAlignment=Alignment.Center){Text(contact.take(1),fontSize=36.sp,color=Color.White)}; Spacer(Modifier.height(16.dp)); Text(contact,fontSize=26.sp,color=Color.White,fontWeight=FontWeight.SemiBold); Text("Демонстрационный профиль",color=Color.LightGray) }; Glass("Открыть переписку"){screen=3}; Text("Данные Telegram пока недоступны",color=Color.LightGray) }
  5 -> { SideEffect { moduleOrigin=5 }; Glass("PRIME FLOW"){screen=16}; Glass("PRIME AGENT"){screen=15}; Glass("PRIME NEXUS"){screen=14}; Glass("PRIME GUARDIAN"){screen=13}; Glass("PRIME RADAR"){screen=12}; Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){commandOrigin=5;screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
@@ -92,7 +92,7 @@ private val glass = RoundedCornerShape(24.dp)
  }
 }
 
-@Composable private fun ChatCard(name: String, index: Int, action: () -> Unit) {
+@Composable private fun ChatCard(name: String, index: Int, latest: String?, action: () -> Unit) {
  val colors = listOf(0xFF527DAA,0xFF987AAB,0xFF468F91,0xFFB18B65,0xFF6279B7)
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().clickable(onClick=action).padding(12.dp), verticalAlignment=Alignment.CenterVertically) {
  Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(colors[index]),Color(0xFF263D55)))),contentAlignment=Alignment.Center) {
@@ -102,11 +102,11 @@ private val glass = RoundedCornerShape(24.dp)
  Column(Modifier.weight(1f)) {
  Text(name,fontSize=17.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1)
  Spacer(Modifier.height(4.dp))
- Text(listOf("Привет! Как дела?","Отправила фотографии","Новый проект","Обновление готово","Обсуждение")[index],fontSize=13.sp,color=Color(0xFFB8CADC),maxLines=1)
+ Text(latest ?: listOf("Привет! Как дела?","Отправила фотографии","Новый проект","Обновление готово","Обсуждение")[index],fontSize=13.sp,color=Color(0xFFB8CADC),maxLines=1)
  }
  Column(horizontalAlignment=Alignment.End) {
- Text(listOf("12:48","11:20","10:05","Вчера","Вчера")[index],fontSize=11.sp,color=Color(0xFFB8CADC))
- if(index<2) Box(Modifier.padding(top=6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF447FC1)).padding(horizontal=8.dp,vertical=3.dp)){Text(if(index==0)"3" else "1",fontSize=12.sp,color=Color.White)}
+ Text(if(latest != null) "Локально" else listOf("12:48","11:20","10:05","Вчера","Вчера")[index],fontSize=11.sp,color=Color(0xFFB8CADC))
+ if(index<2 && latest == null) Box(Modifier.padding(top=6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF447FC1)).padding(horizontal=8.dp,vertical=3.dp)){Text(if(index==0)"3" else "1",fontSize=12.sp,color=Color.White)}
  }
  }
 }
