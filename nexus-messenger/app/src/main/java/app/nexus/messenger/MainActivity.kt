@@ -63,11 +63,11 @@ private val glass = RoundedCornerShape(24.dp)
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it).let { shade -> Color(shade.red*brightness,shade.green*brightness,shade.blue*brightness) } },radius=1100f))) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) TextButton(onClick={back()},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)) { Text("‹  Назад",color=Color(0xFFC3D9F2),fontSize=16.sp) }
- Text(listOf("Nexsus prime","Вход в Telegram","Telegram","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
+ Text(listOf("Nexsus prime","Вход в Telegram","Чаты","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Ваше пространство для общения",fontSize=28.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Подключение Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
- 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index,chatMessages[name]?.lastOrNull()){contact=name;message="";screen=3} } }
+ 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); if(search.isNotBlank() && listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").none { it.contains(search.trim(),ignoreCase=true) }) Text("Чаты не найдены",color=Color(0xFFB8CADC)); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index,chatMessages[name]?.lastOrNull()){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
  4 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) { Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(0xFF527DAA),Color(0xFF263D55)))),contentAlignment=Alignment.Center){Text(contact.take(1),fontSize=36.sp,color=Color.White)}; Spacer(Modifier.height(16.dp)); Text(contact,fontSize=26.sp,color=Color.White,fontWeight=FontWeight.SemiBold); Text("Демонстрационный профиль",color=Color.LightGray) }; Glass("Открыть переписку"){screen=3}; Text("Данные Telegram пока недоступны",color=Color.LightGray) }
  5 -> { SideEffect { moduleOrigin=5 }; Glass("PRIME FLOW"){screen=16}; Glass("PRIME AGENT"){screen=15}; Glass("PRIME NEXUS"){screen=14}; Glass("PRIME GUARDIAN"){screen=13}; Glass("PRIME RADAR"){screen=12}; Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){commandOrigin=5;screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
@@ -114,7 +114,7 @@ private val glass = RoundedCornerShape(24.dp)
 @Composable private fun ColumnScope.Conversation(contact: String, messages: List<String>, draft: String, onDraft: (String)->Unit, onProfile: ()->Unit, onSend: ()->Unit) {
  Glass(contact+"  •  Профиль"){onProfile()}
  val scroll = rememberScrollState()
- LaunchedEffect(messages.size) { scroll.animateScrollTo(scroll.maxValue) }
+ LaunchedEffect(contact, messages.lastOrNull(), messages.size) { scroll.animateScrollTo(scroll.maxValue) }
  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
  messages.forEachIndexed { index, item ->
   val outgoing = index != 0
@@ -232,7 +232,7 @@ private val glass = RoundedCornerShape(24.dp)
  var query by remember { mutableStateOf("") }
  val hits = remember(query,messages) { PrimeMemory.search(query,messages) }
  Text("Поиск по локальным демонстрационным сообщениям",color=Color.LightGray)
- OutlinedTextField(query,{query=it},label={Text("Что найти?")},modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(query,{query=it.take(500)},label={Text("Что найти?")},modifier=Modifier.fillMaxWidth())
  Text("Найдено: ${hits.size}",color=Color.White)
  hits.forEach { hit -> Text(hit.text,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().padding(16.dp),color=Color.White) }
  Text("Поиск по словам, без нейросети и передачи данных в интернет.",color=Color.LightGray)
@@ -256,7 +256,7 @@ private val glass = RoundedCornerShape(24.dp)
  var input by remember { mutableStateOf("") }
  val reports = remember(input) { PrimeGuardian.inspect(input) }
  Text("Проверка ссылок без сетевых запросов",color=Color.White)
- OutlinedTextField(input,{input=it},label={Text("Вставьте сообщение или ссылку")},modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(input,{input=it.take(8000)},label={Text("Вставьте сообщение или ссылку")},modifier=Modifier.fillMaxWidth())
  reports.forEach { report ->
   Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().padding(16.dp)) {
    Text(report.link,color=Color.White)
