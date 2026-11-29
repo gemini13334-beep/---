@@ -43,11 +43,13 @@ private val glass = RoundedCornerShape(24.dp)
  val palettes = listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A))
  var secure by remember { mutableStateOf(privacy.blockScreenshots) }
  var screen by rememberSaveable { mutableStateOf(0) }
- var phone by rememberSaveable { mutableStateOf("") }
- var message by rememberSaveable { mutableStateOf("") }
+ var phone by remember { mutableStateOf("") }
+ var message by remember { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
  var search by rememberSaveable { mutableStateOf("") }
- var messages by rememberSaveable { mutableStateOf(arrayListOf("Привет! Готов посмотреть сборку?")) }
+ val chatMessages = remember { mutableStateMapOf<String,List<String>>() }
+ val messages = chatMessages.values.flatten().takeLast(1000)
+ val currentMessages = chatMessages[contact] ?: listOf("Демонстрационный чат")
  fun back() { screen = if(screen==6 || screen==7 || screen==8 || screen==9 || screen==10 || screen==11 || screen==12 || screen==13 || screen==14 || screen==15 || screen==16) 5 else if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
  BackHandler(screen != 0) { back() }
  var visible by remember(screen) { mutableStateOf(false) }
@@ -60,11 +62,11 @@ private val glass = RoundedCornerShape(24.dp)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
- 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;screen=3} } }
- 3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
+ 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("PRIME COMMAND"){screen=10}; Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;message="";screen=3} } }
+ 3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
  5 -> { Glass("PRIME FLOW"){screen=16}; Glass("PRIME AGENT"){screen=15}; Glass("PRIME NEXUS"){screen=14}; Glass("PRIME GUARDIAN"){screen=13}; Glass("PRIME RADAR"){screen=12}; Glass("PRIME MEMORY"){screen=11}; Glass("PRIME COMMAND"){screen=10}; Glass("NEXUS Privacy"){screen=6}; Glass("Private Vault"){screen=7}; Glass("Ghost Mode"){screen=8}; Glass("NEXUS Themes"){screen=9}; listOf("Аккаунт","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("Nexsus prime 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
- 6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка пока недоступны.",color=Color.LightGray) }
+ 6 -> { Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text("Защита экрана",color=Color.White);Text("Запрет снимков и записи экрана средствами Android",color=Color.LightGray,fontSize=12.sp)}; Switch(checked=secure,onCheckedChange={secure=it;privacy.blockScreenshots=it;privacy.applyWindowProtection(activity)}) }; Text("Биометрия и автоблокировка доступны в Private Vault; общая блокировка приложения пока не реализована.",color=Color.LightGray) }
  7 -> { VaultScreen() }
  8 -> { GhostSettings() }
  11 -> { MemoryScreen(messages) }
@@ -120,7 +122,7 @@ private val glass = RoundedCornerShape(24.dp)
  }
  }
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
-  OutlinedTextField(draft,onDraft,placeholder={Text("Сообщение")},modifier=Modifier.weight(1f),maxLines=4,shape=glass)
+  OutlinedTextField(draft,{onDraft(it.take(4000))},placeholder={Text("Сообщение")},modifier=Modifier.weight(1f),maxLines=4,shape=glass)
   Spacer(Modifier.width(8.dp))
   Button(onClick=onSend,enabled=draft.isNotBlank(),contentPadding=PaddingValues(12.dp),shape=androidx.compose.foundation.shape.CircleShape){Text("➤",fontSize=20.sp)}
  }
@@ -133,16 +135,19 @@ private val glass = RoundedCornerShape(24.dp)
  var status by remember { mutableStateOf("Хранилище закрыто") }
  var opened by remember { mutableStateOf(false) }
  val activity = context as android.app.Activity
+ var pending by remember { mutableStateOf<android.os.CancellationSignal?>(null) }
  DisposableEffect(activity) {
   activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   val owner = activity as androidx.lifecycle.LifecycleOwner
   val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
    if(event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+    val signal=pending; pending=null; signal?.cancel()
     note = ""; opened = false; status = "Хранилище автоматически закрыто"
    }
   }
   owner.lifecycle.addObserver(observer)
   onDispose {
+   val signal=pending; pending=null; signal?.cancel()
    owner.lifecycle.removeObserver(observer)
    NexusPrivacy(activity).applyWindowProtection(activity)
   }
@@ -150,22 +155,27 @@ private val glass = RoundedCornerShape(24.dp)
  Text("Локальные заметки • AES-256-GCM",color=Color.White)
  Text("Для открытия требуется биометрия или системный PIN-код.",color=Color.LightGray)
  if(!opened) Glass("Открыть заметку") {
+  if(pending != null) return@Glass
   val manager = activity.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
   val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
   if(manager.canAuthenticate(authenticators) != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
    status="Настройте блокировку экрана в Android"
   } else {
+   val signal=android.os.CancellationSignal()
+   pending=signal
    android.hardware.biometrics.BiometricPrompt.Builder(activity)
     .setTitle("Private Vault")
     .setSubtitle("Подтвердите личность")
     .setAllowedAuthenticators(authenticators)
-    .build().authenticate(android.os.CancellationSignal(), activity.mainExecutor,
+    .build().authenticate(signal, activity.mainExecutor,
      object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+       if(pending !== signal) return
+       pending=null
        if (!(activity as androidx.lifecycle.LifecycleOwner).lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
        try { note=vault.read(); opened=true; status="Заметка открыта" } catch(e:Exception) { status="Не удалось прочитать хранилище" }
       }
-      override fun onAuthenticationError(errorCode:Int, errString:CharSequence) { status="Доступ не подтверждён" }
+      override fun onAuthenticationError(errorCode:Int, errString:CharSequence) { if(pending === signal) { pending=null; status="Доступ не подтверждён" } }
      })
   }
  } else {
