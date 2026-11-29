@@ -29,6 +29,9 @@ class MainActivity : FlutterActivity() {
    val messages = call.argument<List<String>>("messages").orEmpty().takeLast(1000)
    val query = call.argument<String>("query").orEmpty().take(8000)
    when(call.method) {
+    "loadItems" -> { val kind=call.argument<String>("kind"); if(kind in listOf("tasks","done","rules")) result.success(prefs.getStringSet("prime_"+kind,emptySet())?.toList().orEmpty()) else result.error("ARGUMENT","Invalid kind",null) }
+    "saveItems" -> { val kind=call.argument<String>("kind"); if(kind in listOf("tasks","done","rules")) { prefs.edit().putStringSet("prime_"+kind,call.argument<List<String>>("items").orEmpty().take(500).map { it.take(4000) }.toSet()).apply(); result.success(true) } else result.error("ARGUMENT","Invalid kind",null) }
+    "tasks" -> result.success(PrimeRadar.scan(messages).filter { it.reasons.any { reason -> reason == "Возможная задача" || reason == "Возможный срок" } }.map { it.message }.distinct())
     "memory" -> result.success(PrimeMemory.search(query,messages).map { it.text })
     "radar" -> result.success(PrimeRadar.scan(messages).map { it.reasons.joinToString(" • ") + ": " + it.message })
     "guardian" -> result.success(PrimeGuardian.inspect(query).map { it.link + ": " + it.warnings.ifEmpty { listOf("Безопасность не подтверждена") }.joinToString("; ") })
