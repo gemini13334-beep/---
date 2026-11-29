@@ -39,7 +39,7 @@ class PrivateVault(context: Context) {
     @Synchronized fun read(): String {
         if (!file.baseFile.exists()) return ""
         val data = file.readFully()
-        require(data.size > 29 && data[0].toInt() == 12)
+        require(data.size >= 29 && data[0].toInt() == 12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOfRange(1,13)))
         return cipher.doFinal(data.copyOfRange(13,data.size)).toString(Charsets.UTF_8)
