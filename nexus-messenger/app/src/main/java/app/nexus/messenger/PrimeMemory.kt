@@ -12,8 +12,8 @@ object PrimeMemory {
         if (terms.isEmpty()) return emptyList()
         return messages.mapNotNull { message ->
             val words = tokens(message)
-            val score = terms.sumOf { term ->
-                if (term in words) 3 else if (term.length >= 4 && words.any { it.startsWith(term) }) 1 else 0
+            val score = terms.fold(0) { total, term -> total +
+                (if (term in words) 3 else if (term.length >= 4 && words.any { it.startsWith(term) }) 1 else 0)
             }
             if (score > 0) Hit(message, score) else null
         }.sortedByDescending { it.score }.take(50)
