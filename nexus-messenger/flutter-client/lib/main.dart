@@ -22,7 +22,7 @@ class _PrimeHomeState extends State<PrimeHome> {
  @override Widget build(BuildContext context)=>background(shell('Nexsus prime',Column(children:[
  glass(TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Поиск чатов',border:InputBorder.none))),
  const SizedBox(height:12),
- glass(ListTile(leading:const Icon(Icons.hub_outlined),title:const Text('PRIME COMMAND'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(shell('PRIME COMMAND',ListView(children:modules.map((m)=>glass(ListTile(title:Text(m),subtitle:const Text('Модуль Kotlin пока не подключён')))).toList()))))))),
+ glass(ListTile(leading:const Icon(Icons.hub_outlined),title:const Text('PRIME COMMAND'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(shell('PRIME COMMAND',ListView(children:modules.map((m)=>glass(ListTile(title:Text(m),subtitle:Text(['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN'].contains(m)?'Локальный анализ':'Ожидает переноса'),onTap:['PRIME MEMORY','PRIME RADAR','PRIME GUARDIAN'].contains(m)?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(PrimeModulePage(module:m,messages:histories.values.expand((v)=>v).toList())))):null))).toList()))))))),
  const SizedBox(height:12),
  glass(ListTile(leading:const Icon(Icons.security),title:const Text('Конфиденциальность'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>background(const PrivacyPage()))))),
  const SizedBox(height:12),
@@ -63,4 +63,35 @@ class _PrivacyPageState extends State<PrivacyPage> {
   finally {if(mounted)setState(()=>busy=false);}
  }
  @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.transparent,appBar:AppBar(title:const Text('Конфиденциальность'),backgroundColor:Colors.transparent),body:SafeArea(child:SwitchListTile(title:const Text('Защита экрана'),subtitle:Text(status),value:secure??false,onChanged:secure==null||busy?null:change)));
+}
+
+class PrimeModulePage extends StatefulWidget {
+ final String module;
+ final List<String> messages;
+ const PrimeModulePage({super.key,required this.module,required this.messages});
+ @override State<PrimeModulePage> createState()=>_PrimeModulePageState();
+}
+class _PrimeModulePageState extends State<PrimeModulePage> {
+ static const channel=MethodChannel('nexsus/prime');
+ final query=TextEditingController();
+ List<String> results=[];
+ String status='Введите запрос';
+ bool busy=false;
+ @override void dispose(){query.dispose();super.dispose();}
+ Future<void> run() async {
+  setState((){busy=true;results=[];status='Обработка';});
+  final method={'PRIME MEMORY':'memory','PRIME RADAR':'radar','PRIME GUARDIAN':'guardian'}[widget.module]!;
+  try {
+   final values=await channel.invokeListMethod<String>(method,{'query':query.text,'messages':widget.messages});
+   if(mounted)setState((){results=values??[];status='Найдено: ${results.length}';});
+  } catch(e){if(mounted)setState(()=>status='Модуль недоступен');}
+  finally {if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.transparent,appBar:AppBar(title:Text(widget.module),backgroundColor:Colors.transparent),body:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
+ if(widget.module!='PRIME RADAR') TextField(controller:query,maxLength:8000,decoration:InputDecoration(hintText:widget.module=='PRIME GUARDIAN'?'Вставьте ссылку':'Поиск сообщений')),
+ FilledButton(onPressed:busy?null:run,child:const Text('Проверить')),
+ Text(status),
+ const Text('Локальные правила, без ИИ и сетевых запросов'),
+ Expanded(child:ListView.builder(itemCount:results.length,itemBuilder:(_,i)=>Card(child:Padding(padding:const EdgeInsets.all(16),child:Text(results[i])))))
+ ])))));
 }
