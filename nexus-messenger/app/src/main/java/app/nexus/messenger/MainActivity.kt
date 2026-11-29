@@ -44,14 +44,14 @@ private val glass = RoundedCornerShape(24.dp)
  LaunchedEffect(screen) { visible = true }
  val opacity by animateFloatAsState(if(visible) 1f else 0f, tween(220), label="screenFade")
  Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF52799F),Color(0xFF173653),Color(0xFF091725)),radius=1100f))) {
- Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+ Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) Glass("‹   Назад") { back() }
  Text(listOf("NEXUS Messenger","Вход в Telegram","Telegram","Переписка","Профиль","Настройки")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("Настройки"){screen=5}; Text("Все     Личные     Каналы     Боты",color=Color.White); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> ChatCard(name,index){contact=name;screen=3} } }
- 3 -> { Glass(contact+" • Профиль"){screen=4}; messages.forEach { Text(it,modifier=Modifier.clip(glass).liquidGlass().glassLighting().padding(14.dp),color=Color.White) }; OutlinedTextField(message,{message=it},label={Text("Сообщение")},modifier=Modifier.fillMaxWidth()); Glass("Отправить локально"){if(message.isNotBlank()){messages=ArrayList(messages+message);message=""}} }
+ 3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
  5 -> { listOf("Аккаунт","Конфиденциальность","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
  }
@@ -75,5 +75,27 @@ private val glass = RoundedCornerShape(24.dp)
  Text(listOf("12:48","11:20","10:05","Вчера","Вчера")[index],fontSize=11.sp,color=Color(0xFFB8CADC))
  if(index<2) Box(Modifier.padding(top=6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF447FC1)).padding(horizontal=8.dp,vertical=3.dp)){Text(if(index==0)"3" else "1",fontSize=12.sp,color=Color.White)}
  }
+ }
+}
+
+@Composable private fun ColumnScope.Conversation(contact: String, messages: List<String>, draft: String, onDraft: (String)->Unit, onProfile: ()->Unit, onSend: ()->Unit) {
+ Glass(contact+"  •  Профиль"){onProfile()}
+ val scroll = rememberScrollState()
+ LaunchedEffect(messages.size) { scroll.animateScrollTo(scroll.maxValue) }
+ Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+ messages.forEachIndexed { index, item ->
+  val outgoing = index != 0
+  Box(Modifier.fillMaxWidth(),contentAlignment=if(outgoing) Alignment.CenterEnd else Alignment.CenterStart) {
+   Column(Modifier.widthIn(max=280.dp).clip(glass).liquidGlass().glassLighting().then(if(outgoing) Modifier.background(Color(0x334A91D5)) else Modifier).padding(14.dp)) {
+    Text(item,color=Color.White,fontSize=16.sp)
+    Text(if(outgoing) "Локально" else "Демо",fontSize=10.sp,color=Color(0xFFB8CADC),modifier=Modifier.align(Alignment.End))
+   }
+  }
+ }
+ }
+ Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+  OutlinedTextField(draft,onDraft,placeholder={Text("Сообщение")},modifier=Modifier.weight(1f),maxLines=4,shape=glass)
+  Spacer(Modifier.width(8.dp))
+  Button(onClick=onSend,enabled=draft.isNotBlank(),contentPadding=PaddingValues(12.dp),shape=androidx.compose.foundation.shape.CircleShape){Text("➤",fontSize=20.sp)}
  }
 }
