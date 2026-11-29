@@ -37,6 +37,7 @@ private val glass = RoundedCornerShape(24.dp)
  var phone by rememberSaveable { mutableStateOf("") }
  var message by rememberSaveable { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
+ var search by rememberSaveable { mutableStateOf("") }
  var messages by rememberSaveable { mutableStateOf(arrayListOf("Привет! Готов посмотреть сборку?")) }
  fun back() { screen = if(screen==4) 3 else if(screen==3 || screen==5) 2 else 0 }
  BackHandler(screen != 0) { back() }
@@ -50,7 +51,7 @@ private val glass = RoundedCornerShape(24.dp)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Быстрый и удобный мессенджер",color=Color.White); Glass("Войти"){screen=1}; Glass("Посмотреть демо"){screen=2} }
  1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
- 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("Настройки"){screen=5}; Text("Все     Личные     Каналы     Боты",color=Color.White); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> ChatCard(name,index){contact=name;screen=3} } }
+ 2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Glass("Настройки"){screen=5}; OutlinedTextField(search,{search=it},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index){contact=name;screen=3} } }
  3 -> { Conversation(contact,messages,message,{message=it},{screen=4},{if(message.isNotBlank()){messages=ArrayList(messages+message.trim());message=""}}) }
  4 -> { Text(contact,fontSize=26.sp,color=Color.White); Glass("Написать"){screen=3}; Text("Демонстрационный профиль",color=Color.LightGray) }
  5 -> { listOf("Аккаунт","Конфиденциальность","Уведомления","Данные и память","Оформление","Язык: Русский").forEach { Text(it,modifier=Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(18.dp),color=Color.White) }; Text("NEXUS 0.1 • Неофициальный клиент • Прототип",color=Color.LightGray) }
