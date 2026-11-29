@@ -130,9 +130,26 @@ private val glass = RoundedCornerShape(24.dp)
   }
  }
  Text("Локальные заметки • AES-256-GCM",color=Color.White)
- Text("Биометрическая защита пока не подключена.",color=Color.LightGray)
+ Text("Для открытия требуется биометрия или системный PIN-код.",color=Color.LightGray)
  if(!opened) Glass("Открыть заметку") {
-  try { note=vault.read(); opened=true; status="Заметка открыта" } catch(e:Exception) { status="Не удалось прочитать хранилище" }
+  val manager = activity.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+  val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+  if(manager.canAuthenticate(authenticators) != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+   status="Настройте блокировку экрана в Android"
+  } else {
+   android.hardware.biometrics.BiometricPrompt.Builder(activity)
+    .setTitle("Private Vault")
+    .setSubtitle("Подтвердите личность")
+    .setAllowedAuthenticators(authenticators)
+    .build().authenticate(android.os.CancellationSignal(), activity.mainExecutor,
+     object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+      override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+       if (!(activity as androidx.lifecycle.LifecycleOwner).lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+       try { note=vault.read(); opened=true; status="Заметка открыта" } catch(e:Exception) { status="Не удалось прочитать хранилище" }
+      }
+      override fun onAuthenticationError(errorCode:Int, errString:CharSequence) { status="Доступ не подтверждён" }
+     })
+  }
  } else {
   OutlinedTextField(note,{note=it},modifier=Modifier.fillMaxWidth(),label={Text("Приватная заметка")},minLines=5)
   Glass("Сохранить и закрыть") { try { vault.save(note); note=""; opened=false; status="Заметка зашифрована и сохранена" } catch(e:Exception) { status="Ошибка сохранения" } }
