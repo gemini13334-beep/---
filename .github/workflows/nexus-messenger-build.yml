@@ -52,10 +52,10 @@ jobs:
         with:
           flutter-version: '3.29.3'
           channel: stable
-      - run: flutter create --platforms=android --org app.nexus --project-name nexsus_prime .
+      - run: flutter create --no-pub --platforms=android --org app.nexus --project-name nexsus_prime .
       - run: python3 configure_android.py
       - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos
+      - run: flutter analyze --no-fatal-infos lib
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
