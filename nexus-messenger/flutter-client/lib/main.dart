@@ -93,7 +93,7 @@ class _PrimeModulePageState extends State<PrimeModulePage> {
  Text(status),
  const Text('Локальные правила, без ИИ и сетевых запросов'),
  Expanded(child:ListView.builder(itemCount:results.length,itemBuilder:(_,i)=>Card(child:Padding(padding:const EdgeInsets.all(16),child:Text(results[i])))))
- ])))));
+ ]))));
 }
 
 class PrimeItemsPage extends StatefulWidget {
