@@ -13,7 +13,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -66,7 +69,7 @@ private val glass = RoundedCornerShape(24.dp)
  Text(listOf("Nexsus prime","Вход в Telegram","Чаты","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(90.dp)); Text("Ваше пространство для общения",fontSize=28.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Подключение Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
- 1 -> { Text("Введите номер телефона",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
+ 1 -> { Text("Подключение аккаунта",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Демонстрационные чаты",color=Color.LightGray); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); if(search.isNotBlank() && listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").none { it.contains(search.trim(),ignoreCase=true) }) Text("Чаты не найдены",color=Color(0xFFB8CADC)); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index,chatMessages[name]?.lastOrNull()){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=(currentMessages+message.trim()).takeLast(200);message=""}}) }
  4 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) { Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(0xFF527DAA),Color(0xFF263D55)))),contentAlignment=Alignment.Center){Text(contact.take(1),fontSize=36.sp,color=Color.White)}; Spacer(Modifier.height(16.dp)); Text(contact,fontSize=26.sp,color=Color.White,fontWeight=FontWeight.SemiBold); Text("Демонстрационный профиль",color=Color.LightGray) }; Glass("Открыть переписку"){screen=3}; Text("Данные Telegram пока недоступны",color=Color.LightGray) }
@@ -100,9 +103,9 @@ private val glass = RoundedCornerShape(24.dp)
  }
  Spacer(Modifier.width(12.dp))
  Column(Modifier.weight(1f)) {
- Text(name,fontSize=17.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1)
+ Text(name,fontSize=17.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
  Spacer(Modifier.height(4.dp))
- Text(latest ?: listOf("Привет! Как дела?","Отправила фотографии","Новый проект","Обновление готово","Обсуждение")[index],fontSize=13.sp,color=Color(0xFFB8CADC),maxLines=1)
+ Text(latest ?: listOf("Привет! Как дела?","Отправила фотографии","Новый проект","Обновление готово","Обсуждение")[index],fontSize=13.sp,color=Color(0xFFB8CADC),maxLines=1,overflow=TextOverflow.Ellipsis)
  }
  Column(horizontalAlignment=Alignment.End) {
  Text(if(latest != null) "Локально" else listOf("12:48","11:20","10:05","Вчера","Вчера")[index],fontSize=11.sp,color=Color(0xFFB8CADC))
@@ -113,10 +116,10 @@ private val glass = RoundedCornerShape(24.dp)
 
 @Composable private fun ColumnScope.Conversation(contact: String, messages: List<String>, draft: String, onDraft: (String)->Unit, onProfile: ()->Unit, onSend: ()->Unit) {
  Glass(contact+"  •  Профиль"){onProfile()}
- val scroll = rememberScrollState()
- LaunchedEffect(contact, messages.lastOrNull(), messages.size) { scroll.animateScrollTo(scroll.maxValue) }
- Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
- messages.forEachIndexed { index, item ->
+ val scroll = rememberLazyListState()
+ LaunchedEffect(contact, messages.lastOrNull(), messages.size) { if(messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex) }
+ LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+ itemsIndexed(messages) { index, item ->
   val outgoing = index != 0
   Box(Modifier.fillMaxWidth(),contentAlignment=if(outgoing) Alignment.CenterEnd else Alignment.CenterStart) {
    Column(Modifier.widthIn(max=280.dp).clip(glass).liquidGlass().glassLighting().then(if(outgoing) Modifier.background(Color(0x334A91D5)) else Modifier).padding(14.dp)) {
@@ -127,9 +130,9 @@ private val glass = RoundedCornerShape(24.dp)
  }
  }
  Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
-  OutlinedTextField(draft,{onDraft(it.take(4000))},placeholder={Text("Сообщение")},modifier=Modifier.weight(1f),maxLines=4,shape=glass)
+  OutlinedTextField(draft,{onDraft(it.take(4000))},placeholder={Text("Локальное сообщение")},modifier=Modifier.weight(1f),maxLines=4,shape=glass)
   Spacer(Modifier.width(8.dp))
-  Button(onClick=onSend,enabled=draft.isNotBlank(),contentPadding=PaddingValues(12.dp),shape=androidx.compose.foundation.shape.CircleShape){Text("➤",fontSize=20.sp)}
+  Button(onClick=onSend,enabled=draft.isNotBlank(),contentPadding=PaddingValues(12.dp),shape=androidx.compose.foundation.shape.CircleShape){Text("Отпр.",fontSize=13.sp)}
  }
 }
 
