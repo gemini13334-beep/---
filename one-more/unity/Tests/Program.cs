@@ -10,6 +10,23 @@ void Check(bool condition, string name)
     if (!condition) failures++;
 }
 
+Check(InterfaceRules.ClockSeconds(RunMode.Sprint, 0) == 60 &&
+    InterfaceRules.ClockSeconds(RunMode.Sprint, 59.4f) == 1 &&
+    InterfaceRules.ClockSeconds(RunMode.Sprint, 61f) == 0,
+    "Sprint HUD starts at 60 and never shows a negative countdown");
+Check(InterfaceRules.ClockSeconds(RunMode.Gate, 109.9f) == 11 &&
+    InterfaceRules.ClockSeconds(RunMode.Gate, 110f) == 10 &&
+    InterfaceRules.TimerWarning(RunMode.Gate, 10) && !InterfaceRules.TimerWarning(RunMode.Gate, 11),
+    "Gate countdown only warns in the final ten displayed seconds");
+Check(InterfaceRules.ClockSeconds(RunMode.Endless, 70.99f) == 70 &&
+    InterfaceRules.ClockSeconds(RunMode.Endless, float.NaN) == 0 &&
+    !InterfaceRules.TimerWarning(RunMode.Endless, 3),
+    "Endless HUD counts up and does not display a deadline warning");
+Check(InterfaceRules.ScrollHeight(760, 510) == 760 &&
+    InterfaceRules.ScrollHeight(730, 1167) == 1167 &&
+    InterfaceRules.ScrollHeight(0, 0) == 1,
+    "A short list fills its viewport and a long list can scroll to its last card");
+
 var catalog = JsonSerializer.Deserialize<Catalog>(
     File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog.json")),
     new JsonSerializerOptions { IncludeFields = true });

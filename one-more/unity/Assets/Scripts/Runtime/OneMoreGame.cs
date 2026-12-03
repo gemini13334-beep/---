@@ -121,26 +121,25 @@ namespace OneMore.UnityPort
             DrawHub(modelSpec);
         }
 
-        private void ShowHeroes(int start)
+        private void ShowHeroes(float position = 1f)
         {
             NewPage(true);
             Section("02  /  СОСТАВ", "Коллекция", $"Кредиты   {profile.Credits}     /     Героев   {profile.Owned.Count}");
-            for (int i = start; i < Math.Min(start + 5, catalog.heroes.Length); i++)
+            ScrollBody(251 + catalog.heroes.Length * 114, position);
+            for (int i = 0; i < catalog.heroes.Length; i++)
             {
                 var entry = catalog.heroes[i];
                 bool owned = profile.Owned.Contains(i);
                 bool selected = i == profile.Selected;
-                string state = selected ? "В АКТИВНОМ СОСТАВЕ" : owned ? "ДОСТУПЕН ДЛЯ ВЫБОРА" : $"ОТКРЫТЬ   {entry.cost} КР.";
-                var card = Row($"{i + 1:00}", entry.name, state, 237 + (i - start) * 114,
-                    () => Select(entry, start), selected);
-                card.interactable = owned || profile.Credits >= entry.cost;
+                string state = selected ? "В СОСТАВЕ" : owned ? "ВЫБРАТЬ" : $"ОТКРЫТЬ   {entry.cost} КР.";
+                var card = Row($"{i + 1:00}", entry.name, $"{state}   ·   ЗДОРОВЬЕ {entry.health:0}   ·   СИЛА {entry.power}",
+                    236 + i * 114, () => Select(entry, ScrollPosition()), selected);
+                card.interactable = !selected && (owned || profile.Credits >= entry.cost);
             }
-            if (catalog.heroes.Length > 5)
-                Button(start == 0 ? "Следующая страница  ›" : "‹  Предыдущая страница", 822, () => ShowHeroes(start == 0 ? 5 : 0));
             Back("В штаб", ShowMenu);
         }
 
-        private void Select(HeroSpec entry, int pageIndex)
+        private void Select(HeroSpec entry, float position)
         {
             int before = profile.Selected;
             profile.Selected = entry.id;
@@ -157,14 +156,15 @@ namespace OneMore.UnityPort
                     profile.Selected = before;
                 }
             }
-            ShowHeroes(pageIndex);
+            ShowHeroes(position);
         }
 
         private void ShowAwakening()
         {
             NewPage(true);
             Section("03  /  РАЗВИТИЕ", "Пробуждение", $"Уровень {profile.HunterLevel}   /   Свободные очки: {profile.Points}");
-            var meter = Top(page, "Опыт охотника", 0, 1, 237, 13, 36, 36);
+            ScrollBody(872);
+            var meter = Top(Content, "Опыт охотника", 0, 1, ContentY(237), 13, 36, 36);
             var fill = Meter(meter, Ion);
             SetMeter(fill, profile.HunterXp, profile.HunterLevel * 100);
             string[] attributes = { "Сила", "Живучесть", "Ловкость", "Чутьё", "Броня" };
@@ -193,6 +193,7 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             Section("03.1  /  РАЗВИТИЕ", "Задания", "Награды выдаются за завершённые цели");
+            ScrollBody(602);
             string[] names = { "Победить врагов", "Завершить забеги", "Набрать очки" };
             for (int i = 0; i < names.Length; i++)
             {
@@ -202,7 +203,7 @@ namespace OneMore.UnityPort
                 long tier = profile.QuestTiers[i] + 1;
                 bool ready = progress >= target && tier <= 1000;
                 var card = Row($"{i + 1:00}", names[i],
-                    $"{Math.Min(progress, target)} / {target}   ·   +{100 * tier} ОП   +{50 * tier} КР.", 237 + i * 118, () =>
+                    $"{Math.Min(progress, target)} / {target}   ·   {(ready ? "ЗАБРАТЬ" : "НАГРАДА")}: +{100 * tier} ОП   +{50 * tier} КР.", 237 + i * 118, () =>
                     {
                         profile.TryClaimQuest(quest, Save);
                         ShowQuests();
@@ -218,13 +219,14 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             Section("04  /  ИСПЫТАНИЯ", "Врата", $"Уровень охотника   {profile.HunterLevel}");
+            ScrollBody(239 + catalog.gateLevels.Length * 90);
             for (int i = 0; i < catalog.gateLevels.Length; i++)
             {
                 int rank = i;
                 bool open = profile.HunterLevel >= catalog.gateLevels[i];
                 var card = Row(GateNames[i], open ? "Войти во врата" : "Врата закрыты",
                     $"УРОВЕНЬ {catalog.gateLevels[i]}   ·   ПОБЕДЫ {profile.GateWins[i]}",
-                    226 + i * 90, () => StartRun(RunMode.Gate, rank), height: 80);
+                    237 + i * 90, () => StartRun(RunMode.Gate, rank), height: 80);
                 card.interactable = open;
             }
             Back("В штаб", ShowMenu);
@@ -234,6 +236,7 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             Section("05  /  СИСТЕМА", "Настройки", "Экран, звук и перенос профиля");
+            ScrollBody(585);
             Row("01", "Лимит кадров", $"{Application.targetFrameRate} КАДР/С   ·   НАЖМИ, ЧТОБЫ СМЕНИТЬ", 237, () =>
             {
                 int[] limits = { 30, 60, 90, 120, 144 };
@@ -273,6 +276,7 @@ namespace OneMore.UnityPort
                 return;
             }
             stanceScale = 1f;
+            hasMoved = false;
             Play("Idle");
             view.orthographicSize = 10.25f;
             Follow(true);
@@ -294,26 +298,26 @@ namespace OneMore.UnityPort
         {
             run.Paused = true;
             fusionPage = true;
-            DrawRecipes(0, "");
+            DrawRecipes("");
         }
 
-        private void DrawRecipes(int start, string message)
+        private void DrawRecipes(string message, float position = 1f)
         {
             NewPage(true);
             Section("ПОЛЕВАЯ ЛАБОРАТОРИЯ", "Синтез", $"Кредиты   {profile.Credits}");
-            Label(message, 212, 43, 21);
-            for (int i = start; i < Math.Min(start + 5, catalog.recipes.Length); i++)
+            ScrollBody(286 + catalog.recipes.Length * 110, position);
+            Label(message.Length > 0 ? message : "Выбери рецепт", 228, 37, 21);
+            for (int i = 0; i < catalog.recipes.Length; i++)
             {
                 var recipe = catalog.recipes[i];
                 string components = string.Join(" + ", Array.ConvertAll(recipe.ingredients, id => catalog.abilities[id].name));
-                Row($"{i + 1:00}", $"{recipe.name}   /   {recipe.cost} кр.", components, 269 + (i - start) * 105, () =>
+                Row($"{i + 1:00}", $"{recipe.name}   /   {recipe.cost} кр.", components, 274 + i * 110, () =>
                 {
                     bool bought = run.Loadout.Buy(recipe.id, profile, Save);
-                    DrawRecipes(start, bought ? "Новый ранг: " + run.Loadout.Rank(recipe.id) : "Нужны компоненты и кредиты");
-                }, height: 94);
+                    DrawRecipes(bought ? "Новый ранг: " + run.Loadout.Rank(recipe.id) :
+                        "Нужны компоненты и кредиты", ScrollPosition());
+                }, height: 96);
             }
-            Button(start == 0 ? "Следующая страница  ›" : "‹  Предыдущая страница", 810,
-                () => DrawRecipes(start == 0 ? 5 : 0, ""));
             Back("К забегу", Resume);
         }
 
@@ -323,7 +327,16 @@ namespace OneMore.UnityPort
             NewPage(true);
             Section("ЗАБЕГ ПРИОСТАНОВЛЕН", "Пауза", $"Очки   {run.Score}     /     Уровень   {run.Level}");
             Row("01", "Продолжить", "ВЕРНУТЬСЯ В ЗАБЕГ", 340, Resume, true);
-            Row("02", "Выйти в штаб", "ТЕКУЩИЙ ЗАБЕГ БУДЕТ ЗАВЕРШЁН", 460, ShowMenu);
+            Row("02", "Выйти в штаб", "ТЕКУЩИЙ ЗАБЕГ ПРЕРВЁТСЯ", 460, ConfirmLeaveRun);
+        }
+
+        private void ConfirmLeaveRun()
+        {
+            NewPage(true);
+            Section("ПАУЗА  /  ПОДТВЕРЖДЕНИЕ", "Прервать забег?", "Результат этого забега не будет записан");
+            Button("Остаться в забеге", 343, Resume, true);
+            Button("Выйти без результата", 435, ShowMenu);
+            Back("К паузе", Pause);
         }
 
         private void Resume()
@@ -359,6 +372,11 @@ namespace OneMore.UnityPort
                 else Pause();
             }
             FieldPoint direction = run.Paused || run.Choosing ? FieldPoint.Zero : Direction();
+            if (!hasMoved && direction.LengthSquared() > .01f)
+            {
+                hasMoved = true;
+                if (stickHint) stickHint.transform.parent.gameObject.SetActive(false);
+            }
             if (stick != null)
             {
                 stick.gameObject.SetActive(fingerId >= 0 && !run.Paused && !run.Choosing);
@@ -419,7 +437,8 @@ namespace OneMore.UnityPort
             {
                 var touch = Input.GetTouch(i);
                 var cursor = new FieldPoint(touch.position.x / Screen.width, touch.position.y / Screen.width);
-                if (touch.phase == TouchPhase.Began && fingerId < 0 && touch.position.y > Screen.height * .14f
+                if (touch.phase == TouchPhase.Began && fingerId < 0 && Screen.safeArea.Contains(touch.position)
+                    && touch.position.y > Screen.safeArea.yMin + Screen.dpi * .08f
                     && !OnCombatControls(touch.position)
                     && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(touch.fingerId)))
                 {
@@ -461,7 +480,7 @@ namespace OneMore.UnityPort
                 stickArt.SetPixels(colors);
                 stickArt.Apply(false, true);
             }
-            stick = TouchDisc("Джойстик", page, 176, .48f);
+            stick = TouchDisc("Джойстик", page, 176, .68f);
             knob = TouchDisc("Кнопка джойстика", stick, 70, .83f);
             stick.gameObject.SetActive(false);
         }

@@ -14,6 +14,7 @@ namespace OneMore.UnityPort
             NewPage(true);
             profileTransferOpen = true;
             Section("05.1  /  СИСТЕМА", "Сохранения", "Перенос и резервные копии профиля");
+            ScrollBody(645);
             Label(feedback, 229, 54, 22);
             awaitingDocument = AndroidProfileDocuments.IsPending();
             if (awaitingDocument)

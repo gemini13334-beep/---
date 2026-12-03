@@ -7,16 +7,23 @@ namespace OneMore.UnityPort
 {
     public sealed partial class OneMoreGame
     {
-        private static readonly Color Paper = new Color32(239, 249, 249, 255);
-        private static readonly Color Mist = new Color32(162, 190, 207, 255);
-        private static readonly Color Ion = new Color32(89, 241, 212, 255);
-        private static readonly Color Pulse = new Color32(199, 183, 255, 255);
-        private static readonly Color Warning = new Color32(255, 138, 150, 255);
-        private static readonly Color Void = new Color32(8, 15, 25, 255);
-        private static readonly Color SurfaceColor = new Color32(17, 33, 48, 248);
-        private static readonly Color Frame = new Color32(53, 89, 110, 255);
+        private static readonly Color Paper = new Color32(242, 248, 250, 255);
+        private static readonly Color Mist = new Color32(174, 193, 209, 255);
+        private static readonly Color Ion = new Color32(98, 235, 208, 255);
+        private static readonly Color Pulse = new Color32(198, 185, 255, 255);
+        private static readonly Color Warning = new Color32(255, 141, 156, 255);
+        private static readonly Color Void = new Color32(9, 15, 27, 255);
+        private static readonly Color SurfaceColor = new Color32(20, 33, 51, 255);
+        private static readonly Color Frame = new Color32(65, 92, 116, 255);
 
+        private static readonly Color Amber = new Color32(255, 210, 135, 255);
         private Texture2D signalBackdrop;
+        private Texture2D stationArt;
+        private ScrollRect menuScroll;
+        private RectTransform menuContent;
+        private float desiredContentHeight;
+        private Text stickHint;
+        private bool hasMoved;
         private Texture2D heroShade;
         private Text combatTime, combatScore, combatHealth, combatXp, notice;
         private RectTransform healthFill, xpFill, pauseControl, fusionControl;
@@ -34,16 +41,21 @@ namespace OneMore.UnityPort
             combatTime = combatScore = combatHealth = combatXp = notice = null;
             healthFill = xpFill = stick = knob = pauseControl = fusionControl = null;
             noticeUntil = 0;
+            stickHint = null;
+            menuContent = null;
+            menuScroll = null;
             profileTransferOpen = false;
             var canvasRoot = (RectTransform)canvas.transform;
             if (opaque)
             {
                 // Cover the world across the whole viewport, including the area behind system cutouts.
                 page = MakeRect(canvasRoot, "Экран", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                if (!signalBackdrop) signalBackdrop = MakeSignalTexture(false);
+                if (!stationArt) stationArt = Resources.Load<Texture2D>("OneMore/UI/signal-station");
+                if (!stationArt && !signalBackdrop) signalBackdrop = MakeSignalTexture(false);
                 var background = page.gameObject.AddComponent<RawImage>();
-                background.texture = signalBackdrop;
+                background.texture = stationArt ? stationArt : signalBackdrop;
                 background.raycastTarget = false;
+                Paint(Stretch(page, "Подложка для текста", 0, 0, 0, 0), new Color(0.035f, .059f, .106f, .38f));
             }
             RectTransform outer = opaque ? page : canvasRoot;
             page = MakeRect(outer, "Безопасная зона", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
@@ -74,7 +86,44 @@ namespace OneMore.UnityPort
             lastSafeArea = safe;
             lastScreenSize = size;
             safeApplied = true;
+            if (menuScroll) ResizeScroll();
         }
+
+        private void ScrollBody(float endY, float position = 1f)
+        {
+            // Decorational front/back controls stay fixed. Only the list is draggable.
+            var viewport = Stretch(page, "Область прокрутки", 0, 224, 0, 112);
+            Paint(viewport, Color.clear).raycastTarget = true;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            var body = MakeRect(viewport, "Список", new Vector2(0, 1), Vector2.one, Vector2.zero, Vector2.zero);
+            body.pivot = new Vector2(.5f, 1);
+            body.anchoredPosition = Vector2.zero;
+            scroll.viewport = viewport;
+            scroll.content = body;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.decelerationRate = .14f;
+            scroll.scrollSensitivity = 64f;
+            menuScroll = scroll;
+            menuContent = body;
+            desiredContentHeight = endY - 224;
+            Canvas.ForceUpdateCanvases();
+            ResizeScroll();
+            scroll.verticalNormalizedPosition = Mathf.Clamp01(position);
+        }
+
+        private void ResizeScroll()
+        {
+            if (!menuScroll || !menuContent) return;
+            menuContent.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,
+                InterfaceRules.ScrollHeight(menuScroll.viewport.rect.height, desiredContentHeight));
+        }
+
+        private float ScrollPosition() => menuScroll ? Mathf.Clamp01(menuScroll.verticalNormalizedPosition) : 1f;
+        private RectTransform Content => menuContent ? menuContent : page;
+        private float ContentY(float y) => menuContent ? y - 224 : y;
 
         private bool OnCombatControls(Vector2 screenPoint) =>
             (pauseControl && RectTransformUtility.RectangleContainsScreenPoint(pauseControl, screenPoint)) ||
@@ -131,7 +180,7 @@ namespace OneMore.UnityPort
             Section("ШТАБ   /   СИГНАЛ АКТИВЕН", "ONE MORE", "ПРОТОКОЛ ВОЗВРАТА");
             var record = Top(page, "Рекорд", 0, .5f, 226, 89, 36, 6);
             var credits = Top(page, "Кредиты", .5f, 1, 226, 89, 6, 36);
-            Metric(record, "РЕКОРД", profile.Best.ToString());
+            Metric(record, "РЕКОРД РЕЖИМА", (selectedMode == RunMode.Sprint ? profile.SprintBest : profile.Best).ToString());
             Metric(credits, "КРЕДИТЫ", profile.Credits.ToString());
             if (!string.IsNullOrEmpty(lastResult))
                 Caption(Top(page, "Последний результат", 0, 1, 331, 31, 36, 36), lastResult, 19, Paper);
@@ -143,22 +192,46 @@ namespace OneMore.UnityPort
 
             var mode = Top(dock, "Режим", 0, .5f, 66, 70, 18, 6);
             var map = Top(dock, "Арена", .5f, 1, 66, 70, 6, 18);
-            Control(mode, ModeName(selectedMode) + "   ›", () =>
-            {
-                selectedMode = selectedMode == RunMode.Endless ? RunMode.Sprint : RunMode.Endless;
-                DrawHub(selected);
-            }, kicker: "РЕЖИМ");
-            Control(map, catalog.biomes[biome].name + "   ›", () =>
-            {
-                biome = (biome + 1) % catalog.biomes.Length;
-                DrawHub(selected);
-            }, kicker: "АРЕНА");
+            Control(mode, ModeName(selectedMode) + "   ›", () => ShowModePicker(selected), kicker: "РЕЖИМ");
+            Control(map, catalog.biomes[biome].name + "   ›", () => ShowArenaPicker(selected), kicker: "АРЕНА");
 
             Control(Top(dock, "Начать забег", 0, 1, 151, 75, 18, 18), "Начать забег   ›", () => StartRun(selectedMode), true);
-            Control(Top(dock, "Герои", 0, .5f, 242, 64, 18, 6), "Герои", () => ShowHeroes(0));
+            Control(Top(dock, "Герои", 0, .5f, 242, 64, 18, 6), "Герои", () => ShowHeroes());
             Control(Top(dock, "Пробуждение", .5f, 1, 242, 64, 6, 18), "Пробуждение", ShowAwakening);
             Control(Top(dock, "Врата", 0, .5f, 320, 64, 18, 6), "Врата", ShowGates);
             Control(Top(dock, "Настройки", .5f, 1, 320, 64, 6, 18), "Настройки", ShowSettings);
+        }
+
+        private void ShowModePicker(HeroSpec selected)
+        {
+            NewPage(true);
+            Section("01.1  /  ВЫЛАЗКА", "Режим", "Выбери правила следующего забега");
+            Row("01", "Бесконечный", "ВЫЖИВАЙ КАК МОЖНО ДОЛЬШЕ", 242, () =>
+            {
+                selectedMode = RunMode.Endless;
+                DrawHub(selected);
+            }, selectedMode == RunMode.Endless);
+            Row("02", "60 секунд", "НАБЕРИ МАКСИМУМ ОЧКОВ ЗА МИНУТУ", 357, () =>
+            {
+                selectedMode = RunMode.Sprint;
+                DrawHub(selected);
+            }, selectedMode == RunMode.Sprint);
+            Back("В штаб", () => DrawHub(selected));
+        }
+
+        private void ShowArenaPicker(HeroSpec selected)
+        {
+            NewPage(true);
+            Section("01.2  /  ВЫЛАЗКА", "Арена", "Выбери локацию следующего забега");
+            ScrollBody(251 + catalog.biomes.Length * 107);
+            for (int i = 0; i < catalog.biomes.Length; i++)
+            {
+                int index = i;
+                bool active = i == biome;
+                Row($"{i + 1:00}", catalog.biomes[i].name, active ? "ВЫБРАНА" : "ВЫБРАТЬ АРЕНУ",
+                    240 + i * 107, () => { biome = index; DrawHub(selected); }, active, 94);
+            }
+            Back("В штаб", () => DrawHub(selected));
         }
 
         private static string ModeName(RunMode mode) =>
@@ -169,6 +242,8 @@ namespace OneMore.UnityPort
             var strip = Top(page, "Боевой HUD", 0, 1, 12, 162, 18, 18);
             Card(strip, true);
             combatTime = Caption(Top(strip, "Таймер", 0, .27f, 5, 52, 16, 5), "", 33, Ion, bold: true);
+            Caption(Top(strip, "Тип таймера", 0, .28f, 52, 16, 16, 2),
+                run.Mode == RunMode.Endless ? "ВРЕМЯ" : "ОСТАЛОСЬ", 14, Mist, bold: true);
             combatScore = Caption(Top(strip, "Счёт", .27f, .78f, 6, 49, 5, 6), "", 22, Paper);
             pauseControl = Top(strip, "Пауза", .78f, 1, 9, 52, 2, 9);
             Control(pauseControl, "Пауза", Pause, size: 20);
@@ -180,6 +255,13 @@ namespace OneMore.UnityPort
                 TextAnchor.MiddleCenter, true);
             fusionControl = Bottom(page, "Синтез", .63f, 1, 21, 76, 4, 18);
             Control(fusionControl, "Синтез   ›", ShowFusion, true);
+            if (!hasMoved)
+            {
+                var hint = Bottom(page, "Подсказка движения", 0, .59f, 23, 64, 18, 5);
+                Card(hint);
+                stickHint = Caption(Stretch(hint, "Текст подсказки", 13, 3, 10, 3),
+                    "Потяни, чтобы двигаться", 19, Mist);
+            }
         }
 
         private void ShowNotice(string message)
@@ -193,7 +275,8 @@ namespace OneMore.UnityPort
         {
             if (!combatTime || run == null) return;
             var loadout = run.Loadout;
-            int time = (int)run.Elapsed;
+            int time = InterfaceRules.ClockSeconds(run.Mode, run.Elapsed);
+            combatTime.color = InterfaceRules.TimerWarning(run.Mode, time) ? Amber : Ion;
             combatTime.text = $"{time / 60:00}:{time % 60:00}";
             combatScore.text = $"{run.Score} очк.    ×{run.Combo}";
             combatHealth.text = $"ЗДОРОВЬЕ  {Mathf.CeilToInt(loadout.Health)} / {loadout.Stats.health:0}";
@@ -212,7 +295,11 @@ namespace OneMore.UnityPort
             Metric(Top(page, "Очки", 0, 1, 235, 190, 36, 36), "ИТОГОВЫЙ СЧЁТ", finished.Score.ToString(), 72);
             Metric(Top(page, "Уровень", 0, .5f, 444, 110, 36, 7), "УРОВЕНЬ", finished.Level.ToString());
             Metric(Top(page, "Осколки", .5f, 1, 444, 110, 7, 36), "ОСКОЛКИ", finished.Collected.ToString());
-            Button("Повторить забег   ›", 620, () => StartRun(finished.Mode, finished.GateRank), true);
+            Metric(Top(page, "Побеждено", 0, .5f, 568, 102, 36, 7), "ПОБЕЖДЕНО", finished.Kills.ToString());
+            var duration = TimeSpan.FromSeconds(finished.Elapsed);
+            Metric(Top(page, "Длительность", .5f, 1, 568, 102, 7, 36), "ВРЕМЯ В ЗАБЕГЕ",
+                $"{(int)duration.TotalMinutes:00}:{duration.Seconds:00}");
+            Button("Повторить забег   ›", 699, () => StartRun(finished.Mode, finished.GateRank), true);
             Back("В штаб", ShowMenu);
         }
 
@@ -228,17 +315,17 @@ namespace OneMore.UnityPort
             Caption(Top(page, "Заголовок", 0, 1, 72, 90, 34, 34), title, 64, Paper, bold: true);
 
         private Text Label(string title, float y, float height, int size) =>
-            Caption(Top(page, "Сообщение", 0, 1, y, height, 38, 38), title, size, Mist);
+            Caption(Top(Content, "Сообщение", 0, 1, ContentY(y), height, 38, 38), title, size, Mist);
 
         private Button Button(string title, float y, Action action, bool primary = false) =>
-            Control(Top(page, title, 0, 1, y, 72, 36, 36), title, action, primary);
+            Control(Top(Content, title, 0, 1, ContentY(y), 72, 36, 36), title, action, primary);
 
         private void Back(string title, Action action) =>
             Control(Bottom(page, title, 0, 1, 24, 73, 36, 36), "‹   " + title, action);
 
         private Button Row(string tag, string title, string detail, float y, Action action, bool featured = false, float height = 100)
         {
-            var rect = Top(page, title, 0, 1, y, height, 36, 36);
+            var rect = Top(Content, title, 0, 1, ContentY(y), height, 36, 36);
             var button = Control(rect, null, action, accented: featured);
             var badge = MakeRect(rect, "Индекс", new Vector2(0, .5f), new Vector2(0, .5f),
                 new Vector2(13, -25), new Vector2(70, 25));
@@ -289,7 +376,11 @@ namespace OneMore.UnityPort
             Paint(Stretch(rect, "Контур", 0, 0, 0, 0), primary || accent ? Ion : Frame);
             var surface = Paint(Stretch(rect, "Поверхность", 2, 2, 2, 2), primary ? Ion : SurfaceColor);
             if (!primary)
+            {
                 Paint(Stretch(rect, "Маркер", 0, 9, 0, 9, .009f), accent ? Ion : Frame);
+                if (accent)
+                    Paint(Top(rect, "Индикатор", 1, 1, 0, 4, -26, 0), Ion);
+            }
             return surface;
         }
 

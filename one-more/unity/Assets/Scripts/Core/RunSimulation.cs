@@ -124,7 +124,8 @@ namespace OneMore.Core
         private void StepSlice(float dt, Vector2 direction)
         {
             Elapsed += dt;
-            if (Mode == RunMode.Sprint && Elapsed >= 60 || Mode == RunMode.Gate && Elapsed >= 120)
+            if ((Mode == RunMode.Sprint && Elapsed >= InterfaceRules.SprintSeconds) ||
+                (Mode == RunMode.Gate && Elapsed >= InterfaceRules.GateSeconds))
             {
                 Finished = true;
                 return;
