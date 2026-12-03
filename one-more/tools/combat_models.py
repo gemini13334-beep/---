@@ -31,6 +31,10 @@ def finish_texture(name, color, metal):
     scuffs *= np.maximum(0.0, np.sin(4 * wave - 2 * ridge) + 0.25)
     chips = rng.random(row.shape) > 0.992
     wear = np.clip(1.0 + cloudy + grain + metal * machining, 0.86, 1.12)
+    if name in {"Ripstop jumpsuit", "Woven uniform panels"}:
+        twill = np.sin(20 * wave + 28 * ridge) * np.sin(9 * wave - 14 * ridge)
+        ripstop = np.maximum(0, np.cos(wave * 12) - .85) + np.maximum(0, np.cos(ridge * 12) - .85)
+        wear += .038 * twill - .14 * ripstop
     rgb = np.asarray(color) * wear[..., None]
     rgb += (scuffs * 0.24 * metal + chips * 0.033)[..., None]
     rgb = np.clip(rgb, 0.0, 1.0)

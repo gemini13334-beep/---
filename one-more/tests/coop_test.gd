@@ -168,6 +168,15 @@ func run_tests() -> void:
 	exchange(host,guest,3)
 	check(guest.ranks.get(111) == 2 and is_equal_approx(guest.reach,host_reach+2.4) and guest.credits == guest_credits,
 		"The guest receives the second synthesis rank and the stacked range")
+	host.drop_fusion_cell(111,host.coop.partner.position)
+	var cell_id: int = host.fusion_cells.back().get_instance_id()
+	exchange(host,guest,3)
+	check(guest.coop.objects.has(cell_id) and guest.coop.objects[cell_id].get_meta("fusion_id") == 111,
+		"The guest sees the host-authoritative fusion cell")
+	host.update_fusion_cells(0.016)
+	exchange(host,guest,3)
+	check(not guest.coop.objects.has(cell_id) and guest.ranks.get(111) == 3 and guest.credits == guest_credits
+		and guest.coop.seen_fusion_drop == 1, "Collecting a cell updates both devices once without charging the guest")
 	host.level = 4
 	exchange(host,guest,3)
 	guest.update_hud()

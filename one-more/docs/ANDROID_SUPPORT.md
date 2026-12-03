@@ -9,3 +9,5 @@ Bluetooth uses Godot's Android plugin v2 and a secure RFCOMM connection between 
 The validation workflow compiles the AAR and runs Godot's host/guest tests with an in-memory transport. Physical devices are needed to verify pairing, permission dialogs, throughput and reconnect behavior over real Bluetooth. Both devices must run the same build for the current co-op protocol. APK export needs separate user authorization.
 
 Published previews use `com.onemore.arcade.preview.v<versionCode>`. Android installs them alongside the main app and older previews, preserving their separate profiles. Each preview uses the same profile format. The runner generates a debug signing key for each build.
+
+Use the manually dispatched `one-more-android.yml` workflow for both private build artifacts and published previews. It generates and imports the Blender assets and packages the Bluetooth plugin. The music picker requests `READ_MEDIA_AUDIO` when opened for local shared-storage files.

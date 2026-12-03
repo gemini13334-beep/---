@@ -60,7 +60,7 @@ func capture_shot_styles() -> void:
 	var target: Vector3 = arena.grounded(arena.hero.position+Vector3(5.2,0,-3.2),1.1)
 	var target_actor: MeshInstance3D = arena.create_coop_visual("enemy_armored",target)
 	arena.enemies.append(target_actor)
-	for id in [10,110,111,112]:
+	for id in [10,110,111,112,113,114,115,116,117,118,119]:
 		arena.ranks.clear()
 		arena.ranks[id] = 1
 		arena.update_hud()
@@ -68,6 +68,41 @@ func capture_shot_styles() -> void:
 		await shot("weapon-%d" % id,arena.hud_panel)
 		for frame in 5:
 			await process_frame
+	arena.finish_run()
+
+func capture_music_and_cells() -> void:
+	arena.set_biome(0)
+	arena.audio_enabled = true
+	arena.apply_settings()
+	arena.rhythm_music.select_tracks(PackedStringArray([arena.rhythm_music.BUILTIN_TRACK]))
+	for frame in 36:
+		await process_frame
+		if arena.rhythm_music.beat_count >= 2:
+			break
+	check_animation(arena.rhythm_music.active and arena.menu.music_display.visible and arena.rhythm_music.beat_count > 0,
+		"The soundtrack fixture must produce a measured beat in the hangar")
+	await shot("music-menu", arena.menu)
+	arena.choose_menu_action("music")
+	check_animation(arena.settings_tabs.get_current_tab_control().name == "МУЗЫКА",
+		"The highlighted music tab must be the one opened by the menu button")
+	await shot("settings-music", arena.settings_panel)
+	arena.close_settings()
+	arena.start(false)
+	arena.level = 20
+	arena.drop_fusion_cell(111,arena.hero.position + Vector3(1.7,0,-1.9))
+	arena.drop_fusion_cell(119,arena.hero.position + Vector3(-2.2,0,-1.1))
+	for frame in 12:
+		await process_frame
+	check_animation(arena.music_hud.visible and not arena.music_hud.get_global_rect().intersects(arena.hud_panel.clock.get_global_rect()),
+		"The music spectrum must leave the combat timer visible")
+	check_animation(arena.hero.scale.y > 1.0 and arena.hero.scale.y < 1.18, "Level 20 should retain a modest silhouette")
+	await shot("music-combat", arena.hud_panel)
+	arena.hero.position = arena.fusion_cells[0].position
+	arena.seat_actor(arena.hero)
+	arena.update_fusion_cells(0.016)
+	check_animation(arena.ranks.has(111), "The photographed cell must grant its synthesis")
+	await shot("fusion-cell-collected", arena.hud_panel)
+	arena.rhythm_music.stop_playlist()
 	arena.finish_run()
 
 func record_combat_motion() -> void:
@@ -365,6 +400,8 @@ func capture() -> void:
 	await shot("settings-video",arena.settings_panel)
 	arena.settings_tabs.current_tab = 2
 	await shot("settings-audio",arena.settings_panel)
+	check_animation(arena.settings_tabs.get_tab_title(1) == "ГРАФИКА" and arena.settings_tabs.get_tab_title(2) == "ЗВУК",
+		"Settings captures must match the selected tabs")
 	arena.select_hero(arena.DEFAULT_HERO)
 	for map_id in range(1, arena.BIOMES.size()):
 		arena.show_menu()
@@ -411,6 +448,7 @@ func capture() -> void:
 		arena.start()
 		await capture_outer_site()
 		arena.finish_run()
+	await capture_music_and_cells()
 	arena.audio_enabled = false
 	arena.apply_settings()
 	await create_timer(0.15).timeout

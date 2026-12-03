@@ -50,11 +50,14 @@ void fragment() {
 	if (biome == 0) {
 		vec3 slate = texture(ground_detail,turn * p * 0.29).rgb;
 		float moss = smoothstep(0.20, 0.62, broad * 0.60 + grains * 0.40);
-		surface = mix(surface * 0.68,surface * vec3(0.72,1.13,0.58) + vec3(0.011,0.029,0.009),moss);
-		surface = mix(surface,slate * vec3(1.18,1.14,1.11),path * 0.98);
+		vec3 litter = mix(vec3(0.74,0.68,0.58),vec3(0.95,1.02,0.71),moss);
+		surface = surface * litter + vec3(0.008,0.021,0.009) * moss;
+		float seams = smoothstep(0.2,0.69,grains * 0.59 + broad * 0.41);
+		vec3 trail_stone = slate * mix(vec3(0.83,0.85,0.86),vec3(1.05,1.02,0.92),seams);
+		surface = mix(surface,trail_stone,path * mix(0.69,0.98,seams));
 		float canopy = noise2(p * vec2(0.27, 0.44) + vec2(11.2, 7.1));
 		float sunlight = smoothstep(0.26, 0.70, canopy * 0.73 + broad * 0.27 + path * 0.10);
-		surface *= mix(vec3(0.63,0.73,0.81),vec3(1.29,1.16,1.02),sunlight);
+		surface *= mix(vec3(0.65,0.74,0.83),vec3(1.17,1.12,1.02),sunlight);
 		relief = dot(mix(soil,slate,path),vec3(0.21,0.72,0.07));
 	} else if (biome == 1) {
 		float center = p.x + p.y * 0.18;
@@ -64,12 +67,19 @@ void fragment() {
 		float shoulder = 1.0-smoothstep(0.12,0.46,abs(street-4.1)+grains*0.13);
 		float stripe = (1.0-smoothstep(0.055,0.12,street)) * step(0.47,fract((cross_street < abs(center) ? p.x : p.y)*0.24))
 			* smoothstep(0.25,0.57,grains);
+		float edge_paint = (1.0-smoothstep(0.045,0.10,abs(street-2.85))) * smoothstep(0.28,0.64,broad+grains*0.15);
+		float crossing = (1.0-smoothstep(1.9,2.4,abs(p.y-34.0))) * (1.0-smoothstep(2.0,2.9,abs(center)));
+		crossing *= step(0.57,fract(center * 1.65)) * smoothstep(0.15,0.74,grains);
 		vec4 asphalt = texture(ground_detail,p*0.37+warp*0.25);
 		vec3 pavement = surface*vec3(0.70,0.77,0.83);
 		float clean = road*mix(0.57,0.93,broad);
 		surface = mix(pavement,asphalt.rgb*vec3(0.65,0.72,0.78),clean);
 		surface = mix(surface,pavement*1.38+vec3(0.018,0.024,0.026),shoulder*0.67);
 		surface = mix(surface,vec3(0.50,0.34,0.11),stripe*0.74);
+		surface = mix(surface,vec3(0.42,0.45,0.44),max(edge_paint * 0.64,crossing * 0.79));
+		float oil = smoothstep(0.63,0.83,broad) * road * (0.50 + grains * 0.50);
+		surface *= 1.0 - oil * 0.31;
+		roughness = mix(0.87,0.60,oil);
 		relief = mix(relief,asphalt.a,clean*0.62);
 		normal_strength = 0.031;
 	} else if (biome == 2) {
@@ -77,10 +87,13 @@ void fragment() {
 		float dry_wash = abs(p.x+sin(p.y*0.072)*11.3+p.y*0.24+6.4);
 		float dust = smoothstep(0.29,0.63,wind*0.74+broad*0.26) * smoothstep(1.6,5.4,dry_wash);
 		vec4 dune = texture(ground_detail,turn*p*vec2(0.34,0.52)+warp*0.42);
-		vec3 rock = surface*vec3(0.84,0.75,0.70);
-		surface = mix(rock,dune.rgb*vec3(1.24,1.03,0.77),dust);
-		surface = mix(surface,rock*vec3(0.76,0.85,0.94),1.0-smoothstep(0.45,2.30,dry_wash+grains));
+		vec3 rock = surface * vec3(0.74,0.70,0.66);
+		float ripple = sin(p.y * 6.7 + sin(p.x * 0.38) * 1.73 + wind * 5.7);
+		vec3 fine_sand = dune.rgb * vec3(0.99,0.92,0.80) * (1.0 + ripple * 0.085 * wind);
+		surface = mix(rock,fine_sand,dust);
+		surface = mix(surface,rock*vec3(0.68,0.76,0.81),1.0-smoothstep(0.45,2.30,dry_wash+grains));
 		relief = mix(relief,dune.a,dust*0.75);
+		relief += ripple * dust * 0.023;
 		roughness = 0.92;
 		normal_strength = 0.035;
 	} else if (biome == 3) {
@@ -90,9 +103,11 @@ void fragment() {
 		float fracture = abs(shelf+sin(p.y*0.39)*0.32+grains*0.19);
 		float vein = 1.0-smoothstep(0.065,0.29,fracture);
 		vec4 snow = texture(ground_detail,turn*p*0.32+warp*0.38);
-		vec3 ice = surface*vec3(0.48,0.70,0.84);
-		surface = mix(ice,snow.rgb*vec3(0.79,0.91,0.97),drifts*0.94);
-		surface = mix(surface,vec3(0.025,0.082,0.12),vein*0.57);
+		vec3 ice = surface*vec3(0.49,0.65,0.74);
+		float under_ice = smoothstep(0.25,0.70,broad * 0.61 + wind * 0.39);
+		ice = mix(ice * vec3(0.65,0.82,0.99),ice * vec3(1.10,1.02,0.98),under_ice);
+		surface = mix(ice,snow.rgb*vec3(0.73,0.85,0.91),drifts*0.94);
+		surface = mix(surface,vec3(0.029,0.076,0.10),vein*0.59);
 		relief = mix(relief,snow.a,drifts*0.72);
 		roughness = mix(0.38,0.94,drifts);
 		normal_strength = 0.018;
@@ -105,10 +120,12 @@ void fragment() {
 		surface = mix(basalt.rgb*vec3(0.69,0.71,0.78),scorched,ash*0.49);
 		float seam = abs(sin(p.y*0.52+p.x*0.40)+sin(p.x*0.31-p.y*0.12)*0.51);
 		float local_heat = (1.0-smoothstep(0.018,0.071,seam))*(1.0-smoothstep(1.4,7.0,channel));
-		float glow = (1.0-smoothstep(0.28,0.76,channel))*(0.76+0.24*sin(p.y*1.2-TIME*0.9+grains));
+		float glow = (1.0-smoothstep(0.23,0.79,channel))*(0.74+0.26*sin(p.y*1.2-TIME*0.9+grains));
+		float current = 1.0-smoothstep(0.035,0.23,channel);
 		float bank = 1.0-smoothstep(0.65,2.1,channel);
 		surface = mix(surface,vec3(0.35,0.050,0.013),bank*0.52);
-		EMISSION = vec3(1.0,0.22,0.029)*(glow*0.83+local_heat*0.32+bank*0.10);
+		EMISSION = vec3(1.0,0.21,0.026)*(glow*0.65+local_heat*0.29+bank*0.092);
+		EMISSION += current * vec3(0.65,0.29,0.045) * (0.75 + 0.25 * sin(p.y * 2.4 - TIME * 1.3));
 		relief = mix(basalt.a,relief,ash*0.49);
 		normal_strength = 0.044;
 	}

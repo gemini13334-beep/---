@@ -51,6 +51,12 @@ The four detail materials below are 512 × 512 RGBA PNGs. RGB contains Poly Have
 | Rob Tuytel, [Snow 02](https://polyhaven.com/a/snow_02) | `fc54766c6b36ff298699115a619d440b` / `d2133b5c5a7fb3515ae538ceb4e25308` | `snow-drift.png` |
 | Amal Kumar, [Dark Rock](https://polyhaven.com/a/dark_rock) | `ee1bf662b14c31830e0683197f6a4c65` / `450c3113161c17e1ab5d53fd5ac1fcc1` | `volcanic-stone.png` |
 
+## Original audio and synthesis cells
+
+The 33-second stereo track «Сигнал Веги» ships in `assets/audio/vega-signal.ogg`. The original score and synthesis are in `tools/generate_vega_signal.py`. The packaged Vorbis file has SHA-256 `fd2a3793ab7b57c3ba6b12b124b3d87d79d13e99cb77eedc50cc8b925e7f4d92`.
+
+Two shared meshes in `assets/fusion/` make up each synthesis cell. Runtime materials use the colors of the corresponding synthesis.
+
 ## Third-party files used in the game
 
 The game ships selected files in `assets/vendor/` and loads them from the package. It requires no service, third-party addon, telemetry, or downloads at runtime. License texts are in `assets/vendor/licenses/`. `assets/vendor/SHA256SUMS` pins packaged assets and external Blender source data.

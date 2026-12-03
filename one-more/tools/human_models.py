@@ -102,6 +102,8 @@ def paint_set(key, hair, accent, uniform):
     return {
         "fabric": material("Ripstop jumpsuit", uniform, 0, .90),
         "elastic": material("Graphite webbing", (.036,.043,.048), 0, .78),
+        "lining": material("Woven uniform panels", tuple(c*.68 for c in uniform), 0, .94),
+        "leather": material("Scuffed boot leather", (.058,.049,.043), 0, .83),
         "armor": material("Matte composite inserts", (.108,.130,.148), .28, .63),
         "edge": material("Brushed buckles", (.36,.40,.42), .62, .32),
         "accent": material("Dyed scarf and ceramic accents", accent, .08, .64),
@@ -182,7 +184,7 @@ class Operator:
         w = self.width
         waist = .132 if self.ponytail else .147
         jacket = self.add("Hips",taper("Fitted field jacket and seat",[
-            (.798,.147*w,.108,0,.012),(.850,.171*w,.116,0,.017),(.917,.168*w,.111,0,.014),
+            (.825,.120*w,.087,0,.020),(.850,.156*w,.106,0,.017),(.883,.169*w,.111,0,.016),(.917,.168*w,.111,0,.014),
             (.965,.157*w,.109,0,.010),(1.014,(waist+.01)*w,.104,0,.009),
             (1.060,waist*w,.097,0,.011),(1.101,(waist+.006)*w,.099,0,.008),
             (1.151,.164*w,.111,0,.005),(1.218,.179*w,.127,0,.003),(1.290,.191*w,.123,0,.008),
@@ -190,6 +192,14 @@ class Operator:
             (1.410,.136*w,.078,0,.015),(1.435,.081*w,.058,0,.022),
         ],p["fabric"]))
         self.blend(jacket,"Torso",(0,0,1.061),(0,0,1),.073)
+        self.add("Torso",taper("Soft base-layer collar",[
+            (1.415,.071*w,.065,0,.011),(1.442,.077*w,.065,0,.010),
+            (1.466,.074*w,.063,0,.009),(1.480,.068*w,.060,0,.009),
+        ],p["lining"]))
+        self.add("Torso",strand("Stitched jacket placket",[
+            ((-.012,-.094,1.093),.008),((-.011,-.107,1.153),.009),
+            ((-.010,-.124,1.217),.010),((-.007,-.115,1.291),.008),((-.004,-.097,1.369),.007),
+        ],p["lining"]))
         self.add("Torso",taper("Folded scarf wrap",[
             (1.374,.097*w,.086,.007,-.009),(1.396,.107*w,.093,.005,-.010),
             (1.410,.093*w,.085,.002,-.003),(1.424,.104*w,.085,0,.001),
@@ -230,7 +240,8 @@ class Operator:
             elbow = (sign*.285*w,-.050,1.153)
             forearm_end = (wrist,-.255,1.179)
             arm = self.add("Upper"+side,sleeve("Folded fabric sleeve",shoulder_center,elbow,[
-                (-.12,.034,.046),(.08,.057,.066),(.24,.064,.061),(.53,.053,.055),(.74,.045,.048),
+                (-.17,.029,.035),(-.08,.044,.052),(.06,.059,.067),(.16,.064,.066),
+                (.24,.063,.062),(.40,.058,.058),(.53,.053,.055),(.74,.045,.048),
                 (.83,.048,.052),(.91,.044,.046),(1.00,.047,.047),(1.08,.041,.042),
             ],p["fabric"]))
             self.blend(arm,"Lower"+side,elbow,Vector(elbow)-Vector(shoulder_center),.065)
@@ -244,9 +255,9 @@ class Operator:
                 (-.10,.040,.039),(.13,.046,.042),(.32,.043,.038),(.58,.037,.035),(1.0,.029,.029),
             ],p["skin"]))
             self.add("Lower"+side,sleeve("Fabric gauntlet",elbow,forearm_end,[
-                (.60,.040,.037),(.69,.040,.037),(.90,.034,.034),(1.00,.034,.034),
-            ],p["elastic"]))
-            self.add("Hand"+side,lens("Gloved palm",(wrist,-.274,1.171),(.037,.048,.028),p["elastic"]))
+                (.63,.036,.034),(.69,.039,.037),(.90,.035,.034),(1.03,.030,.029),
+            ],p["lining"]))
+            self.add("Hand"+side,lens("Gloved palm",(wrist,-.273,1.171),(.034,.043,.023),p["elastic"]))
             self.add("Hand"+side,lens("Thumb grip",(wrist-sign*.026,-.274,1.158),(.014,.025,.016),p["elastic"],segments=10,rings=6))
             for i in range(4):
                 self.add("Hand"+side,lens("Curled finger",(wrist-.024+i*.0155,-.299,1.157+abs(i-1.7)*.003),(.008,.020,.013),p["elastic"],segments=10,rings=6))
@@ -256,7 +267,8 @@ class Operator:
                 (.318,.073,.077,knee,.020),(.375,.075,.071,knee,.012),(.413,.070,.074,knee,-.010),
                 (.448,.073,.075,knee,-.024),(.480,.074,.077,knee,-.021),(.519,.078,.084,knee,-.003),
                 (.571,.087,.091,knee,.010),(.654,.094*w,.102,hip,.014),(.754,.099*w,.106,hip,.024),
-                (.828,.101*w,.104,hip,.022),(.877,.093*w,.096,hip,.015),
+                (.807,.100*w,.104,hip,.022),(.836,.091*w,.100,hip*.97,.021),
+                (.865,.077*w,.089,hip*.92,.017),(.888,.054*w,.071,hip*.86,.019),
             ],p["fabric"]))
             self.blend(trousers,"Shin"+side,(0,0,.455),(0,0,-1),.068)
             if side == "R" or self.key == "fox":
@@ -270,7 +282,7 @@ class Operator:
                     ((center+sign*.086*w,-.041,z),.004),
                     ((center+sign*.075*w,-.035,z-.019),.0025),
                 ],p["elastic"]))
-            knee_pad = self.add("Thigh"+side,lens("Soft-shell knee reinforcement",(knee,-.082,.437),(.046,.026,.061),p["armor"]))
+            knee_pad = self.add("Thigh"+side,lens("Sewn fabric knee reinforcement",(knee,-.077,.440),(.057,.020,.071),p["lining"]))
             self.blend(knee_pad,"Shin"+side,(0,0,.455),(0,0,-1),.068)
             self.add("Foot"+side,taper("Boot traction sole",[
                 (.012,.053,.110,foot,-.039),(.021,.059,.118,foot,-.044),(.044,.060,.119,foot,-.045),(.050,.058,.114,foot,-.042),
@@ -278,7 +290,7 @@ class Operator:
             self.add("Foot"+side,taper("Leather boot upper",[
                 (.045,.058,.116,foot,-.043),(.069,.057,.115,foot,-.042),(.093,.054,.100,foot,-.029),
                 (.123,.049,.078,foot,-.012),(.163,.049,.061,foot,.006),(.182,.050,.058,foot,.010),
-            ],p["fabric"]))
+            ],p["leather"]))
             for z in (.107,.124,.142):
                 self.add("Foot"+side,strand("Boot lacing",[
                     ((foot-.021,-.092+(z-.107)*.50,z-.007),.0038),
@@ -431,7 +443,8 @@ class Operator:
             breath = sin(t)
             return {"Hips":(0,.06,-.032),"Torso":(.015+.028*breath,-.11+.030*breath,-.016*cos(t)),
                     "Head":(-.013-.019*breath,.025-.052*breath,.019*cos(t)),
-                    "UpperL":(-.09,.095,.07),"LowerL":(.44+.018*breath,0,-.04),
+                    "UpperL":(.08,.045,-.10),"LowerL":(-.12+.024*breath,.025,-.81),
+                    "HandL":(.06,0,.11),
                     "UpperR":(.012+.02*breath,0,-.02),"LowerR":(-.018*breath,0,0),
                     "Tail":(.047*breath,0,.045*cos(t))},(0,.006*breath,0)
 

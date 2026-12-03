@@ -6,6 +6,8 @@ const ActorPose = preload("res://actor_pose.gd")
 const CombatHUD = preload("res://ui/combat_hud.gd")
 const Landscape = preload("res://landscape.gd")
 const ShotStyles = preload("res://shot_styles.gd")
+const FusionCell = preload("res://fusion_cell.gd")
+const ArenaDressing = preload("res://arena_dressing.gd")
 var coop: CoopSession
 var hero: MeshInstance3D
 var camera: Camera3D
@@ -24,6 +26,10 @@ var finger := -1
 var origin := Vector2.ZERO
 var direction := Vector2.ZERO
 var gems: Array[MeshInstance3D] = []
+var fusion_cells: Array[MeshInstance3D] = []
+var fusion_rng := RandomNumberGenerator.new()
+var fusion_drop_serial := 0
+var last_fusion_drop := -1
 var crates: Array[MeshInstance3D] = []
 var xp := 0
 var combo := 0
@@ -52,6 +58,7 @@ const ENEMY_TYPES := [
 ]
 const ENEMY_FORMATIONS := [[2,1],[1,1],[0,2,1]]
 const ENEMY_LIMIT := 100
+const FUSION_CELL_LIMIT := 8
 const ABILITIES = [
 	["ФОРСАЖ","Быстрее стрельба",0],["РЫВОК","Быстрее движение",0],
 	["МАГНИТ","Подбор и лечение",0],["НОВА","Урон по области",1],
@@ -174,8 +181,14 @@ func buy_fusion(id: int) -> String:
 			ranks.erase(ingredient)
 		else:
 			ranks[ingredient] = count
+	apply_fusion_rank(id)
+	show_fusion_gain(id, hero.position)
+	update_hud()
+	return ""
+
+func apply_fusion_rank(id: int) -> void:
 	ranks[id] = int(ranks.get(id,0))+1
-	var stats: Dictionary = recipe["stats"]
+	var stats: Dictionary = FUSION_RECIPES[id]["stats"]
 	damage += int(stats.get("damage",0))
 	blast += int(stats.get("blast",0))
 	power += int(stats.get("power",0))
@@ -187,14 +200,15 @@ func buy_fusion(id: int) -> String:
 	var health_bonus := float(stats.get("health",0))
 	max_hp += health_bonus
 	hp = minf(max_hp,hp+health_bonus)
-	event_label.text = "%s · РАНГ %d" % [recipe["name"],ranks[id]]
+func show_fusion_gain(id: int, point: Vector3, from_cell := false) -> void:
+	event_label.text = "%s\n%sРАНГ %d" % [FUSION_RECIPES[id]["name"], "ЯЧЕЙКА · " if from_cell else "", ranks.get(id,1)]
 	play_fx("level")
 	var glow := Color(ShotStyles.STYLES[id][ShotStyles.HALO])
-	pulse(hero.position,3.0,glow)
+	pulse(point,3.0,glow)
+	if from_cell:
+		impact_sparks(point,glow,10)
 	if id == 112:
-		pulse(hero.position,1.6,Color(ShotStyles.STYLES[id][ShotStyles.CORE]))
-	update_hud()
-	return ""
+		pulse(point,1.6,Color(ShotStyles.STYLES[id][ShotStyles.CORE]))
 
 func roll_offers() -> void:
 	offers.clear()
@@ -335,6 +349,10 @@ func rebuild_scenery() -> void:
 		prop.hide()
 		prop.queue_free()
 	scenery.clear()
+	biome_fragments = ArenaDressing.new()
+	biome_fragments.configure(biome, GROUND_DETAILS[biome])
+	biome_fragments.set_density(graphics_preset_name())
+	add_child(biome_fragments)
 	var themes := [
 		["tree","forest","rock","ruin"],["city","ruin","city","rock"],
 		["desert","cactus","desert","rock"],["ice","ice_spire","ice_spire","ice"],["volcano","lava_vent","volcano","rock"],
@@ -367,6 +385,7 @@ func rebuild_scenery() -> void:
 	scenery.append(distant)
 	for prop in scenery:
 		mark_on_map(prop)
+	scenery.append(biome_fragments)
 	map_dirty = true
 	scenery_biome = biome
 
@@ -417,13 +436,17 @@ func place_forest_landmarks() -> void:
 func place_biome_entry() -> void:
 	var layouts := [
 		[],
-		[["ruin",-4.5,-3.2,1.05],["city",5.9,-3.0,1.34],["ruin",10.2,-9.2,2.05]],
+		[["ruin",-4.5,-3.2,1.05],["city",5.9,-3.0,1.34],["ruin",10.2,-9.2,2.05],
+		 ["road-barrier",3.9,-5.7,0.78],["road-barrier",-3.7,4.4,0.87]],
 		[["desert",-4.9,-6.0,1.8],["desert",5.6,-6.0,2.4],["cactus",4.6,7.3,1.28],
-		 ["desert",-7.0,6.6,2.4],["desert",12.5,-12.6,2.7]],
+		 ["desert",-7.0,6.6,2.4],["desert",12.5,-12.6,2.7],["ruin",-7.8,-9.2,1.56],
+		 ["rock",4.0,2.7,0.73],["rock",-4.7,0.9,0.65]],
 		[["ice_spire",5.5,-5.3,1.67],["ice",-6.7,-6.1,2.5],["ice_spire",-5.8,6.7,1.76],
-		 ["ice",7.2,5.4,2.3],["ice_spire",-11.8,-11.4,2.9]],
+		 ["ice",7.2,5.4,2.3],["ice_spire",-11.8,-11.4,2.9],["ice_spire",2.4,-5.8,0.77],
+		 ["ice",-5.2,1.0,0.87],["ice_spire",6.4,2.8,0.68]],
 		[["lava_vent",4.6,-6.3,1.7],["volcano",-5.5,-5.5,2.12],["lava_vent",-5.1,6.3,1.55],
-		 ["volcano",6.1,5.9,2.52],["volcano",-10.8,-11.4,2.75]],
+		 ["volcano",6.1,5.9,2.52],["volcano",-10.8,-11.4,2.75],["lava_vent",-3.5,-2.9,0.52],
+		 ["volcano",-2.85,4.5,0.65],["volcano",5.8,0.6,0.75]],
 	]
 	for item in layouts[biome]:
 		var size := float(item[3])
@@ -573,6 +596,19 @@ func grounded(position: Vector3,offset: float = 0.5) -> Vector3:
 func seat_actor(actor: Node3D) -> void:
 	actor.position = grounded(actor.position,0.5*actor.scale.y)
 
+func growth_scale(run_level: int) -> float:
+	return 1.0 + 0.22 * (1.0 - exp(-float(maxi(0, run_level - 1)) / 14.0))
+
+func update_hero_growth(dt: float) -> void:
+	if not running:
+		return
+	if not coop.live or coop.hosting:
+		var target := growth_scale(level)
+		if absf(hero.scale.y - target) > 0.0001:
+			hero.scale = Vector3.ONE * lerpf(hero.scale.y, target, 1.0 - exp(-3.2 * dt))
+			seat_actor(hero)
+	hero_shadow.position.y = -0.5 + 0.028 / hero.scale.y
+
 func planar_distance(a: Vector3,b: Vector3) -> float:
 	return Landscape.xz(a).distance_to(Landscape.xz(b))
 
@@ -616,12 +652,15 @@ func build_forest_understory() -> void:
 
 var biome_rim: DirectionalLight3D
 var biome_environment: Environment
-const BIOME_KEY_LIGHT = ["#ffe2a8","#dbeaff","#ffe0a6","#d9f3ff","#ffb58b"]
+var hangar_environment: Environment
+var biome_fragments: ArenaDressing
+const BIOME_KEY_LIGHT = ["#ffeac9","#d9e8ff","#ffe7cd","#dcf3ff","#ffd3ac"]
 const BIOME_SUN := [Vector2(-38,-38),Vector2(-43,39),Vector2(-55,-26),Vector2(-31,43),Vector2(-33,-59)]
-const BIOME_SUN_ENERGY := [1.38,1.23,1.52,1.32,1.12]
+const BIOME_SUN_ENERGY := [1.24,1.18,1.33,1.23,1.10]
 const BIOME_RIM_LIGHT = ["#80bfff","#83baff","#c2aaff","#75dfff","#ff6c48"]
 const BIOME_AMBIENT = ["#b9c8af","#aabbd4","#e3c9aa","#c8dcea","#b7a8b4"]
 const BIOME_SKY = ["#13242c","#172331","#3c3028","#203748","#321c28"]
+const BIOME_FOG = ["#637e74","#586879","#957b67","#7d9bac","#68474b"]
 
 func apply_biome_lighting() -> void:
 	if not is_instance_valid(biome_environment):
@@ -633,9 +672,13 @@ func apply_biome_lighting() -> void:
 	biome_rim.light_color = Color(BIOME_RIM_LIGHT[biome])
 	biome_environment.ambient_light_color = Color(BIOME_AMBIENT[biome])
 	biome_environment.background_color = Color(BIOME_SKY[biome])
-	biome_environment.fog_enabled = biome != 0
-	biome_environment.fog_light_color = Color(BIOME_AMBIENT[biome]).darkened(0.30)
-	biome_environment.fog_density = [0.0,0.0035,0.0055,0.0045,0.0035][biome]
+	biome_environment.fog_enabled = true
+	biome_environment.fog_light_color = Color(BIOME_FOG[biome])
+	biome_environment.fog_density = [0.0031,0.0043,0.0052,0.0059,0.0050][biome]
+	biome_environment.fog_sky_affect = 0.25
+	biome_environment.adjustment_enabled = true
+	biome_environment.adjustment_contrast = [1.06,1.06,1.045,1.04,1.06][biome]
+	biome_environment.adjustment_saturation = [0.95,0.92,0.89,0.93,0.96][biome]
 
 func cycle_biome() -> void:
 	set_biome((biome+1)%BIOMES.size())
@@ -791,14 +834,14 @@ func style_button(btn: Button) -> void:
 		btn.add_theme_stylebox_override(state,style)
 	btn.add_theme_color_override("font_color",Color("#f4f6ff"))
 
-func update_pop_ui(dt: float) -> void:
+func update_pop_ui(dt: float, intensity: float) -> void:
 	pop_ui_elapsed += dt
 	if pop_ui_elapsed < 0.1:
 		return
 	pop_ui_elapsed = 0.0
-	if is_instance_valid(hud_panel) and hud_panel.visible:
-		hud_panel.apply_music_theme(Color.from_hsv(chroma_hue, 0.55, 1.0, 1.0 if rhythm_music.active else 0.0), rhythm_music.strength)
-	var accent := Color.from_hsv(chroma_hue, 0.55, 0.85 + rhythm_music.strength * 0.15) if rhythm_music.active else Color("#87a9e8")
+	if is_instance_valid(hud_panel):
+		hud_panel.apply_music_theme(Color.from_hsv(chroma_hue, 0.55, 1.0, intensity), rhythm_music.strength * intensity)
+	var accent := Color("#87a9e8").lerp(Color.from_hsv(chroma_hue, 0.55, 0.85 + rhythm_music.strength * 0.15), intensity)
 	for i in range(pop_buttons.size()-1,-1,-1):
 		var btn := pop_buttons[i].get_ref() as Button
 		if not is_instance_valid(btn):
@@ -914,7 +957,7 @@ var fps_limit := 60
 var high_quality := true
 var audio_enabled := true
 
-const DEFAULT_ADVANCED = {"sensitivity":1.0,"deadzone":0.08,"camera_speed":10.0,"zoom":20.5,"master":1.0,"music":0.7,"effects":1.0,"particles":0.65,"brightness":1.0,"render_scale":1.0,"msaa":1.0,"stick_size":90.0,"stick_opacity":0.55,"vibration":0.0,"weapons":1.0,"enemies":1.0,"notifications":1.0,"vehicles":1.0}
+const DEFAULT_ADVANCED = {"sensitivity":1.0,"deadzone":0.08,"camera_speed":10.0,"zoom":20.5,"master":1.0,"music":0.7,"music_reactivity":0.7,"effects":1.0,"particles":0.65,"brightness":1.0,"render_scale":1.0,"msaa":1.0,"stick_size":90.0,"stick_opacity":0.55,"vibration":0.0,"weapons":1.0,"enemies":1.0,"notifications":1.0,"vehicles":1.0}
 var advanced: Dictionary = DEFAULT_ADVANCED.duplicate()
 var advanced_sliders: Dictionary = {}
 var settings_tabs: TabContainer
@@ -1008,14 +1051,12 @@ func build_settings(layer: CanvasLayer) -> void:
 		tab_style.border_width_bottom = 2
 		tab_style.corner_radius_top_left = 8
 		tab_style.corner_radius_top_right = 8
-		tab_style.content_margin_left = 16
-		tab_style.content_margin_right = 16
+		tab_style.content_margin_left = 9
+		tab_style.content_margin_right = 9
 		tab_style.content_margin_top = 8
 		tab_style.content_margin_bottom = 8
 		settings_tabs.add_theme_stylebox_override(state,tab_style)
 	settings_panel.add_child(settings_tabs)
-	var music_page := settings_page("МУЗЫКА")
-	rhythm_music.build_controls(music_page)
 	var controls := settings_page("УПРАВЛЕНИЕ")
 	setting_slider(controls,"sensitivity","ЧУВСТВИТЕЛЬНОСТЬ",0.25,2.5,0.05)
 	setting_slider(controls,"deadzone","МЁРТВАЯ ЗОНА",0.0,0.35,0.01)
@@ -1045,6 +1086,9 @@ func build_settings(layer: CanvasLayer) -> void:
 	setting_slider(audio,"notifications","УВЕДОМЛЕНИЯ",0.0,1.0,0.05)
 	setting_slider(audio,"vehicles","ТРАНСПОРТ",0.0,1.0,0.05)
 	audio_button.custom_minimum_size = Vector2(0,56)
+	var music_page := settings_page("МУЗЫКА")
+	rhythm_music.build_controls(music_page)
+	setting_slider(music_page,"music_reactivity","СВЕТ И ЭФФЕКТЫ В ТАКТ",0.0,1.0,0.05)
 	var reset := menu_button(settings_panel,"СБРОСИТЬ НАСТРОЙКИ",reset_settings)
 	reset.custom_minimum_size.y = 56
 	menu_button(settings_panel,"НАЗАД",close_settings)
@@ -1086,17 +1130,23 @@ func apply_settings() -> void:
 	var preset := graphics_preset_name()
 	if forest_understory != null:
 		forest_understory.set_density(preset)
+	if is_instance_valid(biome_fragments):
+		biome_fragments.set_density(preset)
+	biome_environment.glow_enabled = preset in ["HIGH","ULTRA"]
+	hangar_environment.glow_enabled = preset in ["HIGH","ULTRA"]
 	preset_button.text = "КАЧЕСТВО  ·  "+PRESET_LABELS[preset]
 	if running:
 		camera.size = float(advanced["zoom"])
 	apply_biome_lighting()
+	var music_gain := float(advanced["master"]) * float(advanced["music"]) if audio_enabled else 0.0
+	rhythm_music.set_gain(music_gain)
 	if is_instance_valid(ambient_player):
-		ambient_player.volume_db = -26.0+linear_to_db(maxf(0.0001,float(advanced["master"])*float(advanced["music"])))
-	if is_instance_valid(ambient_player):
-		if audio_enabled and float(advanced["master"])*float(advanced["music"]) > 0.0 and not ambient_player.playing:
+		ambient_player.volume_db = -26.0 + linear_to_db(maxf(0.0001, music_gain))
+		if music_gain > 0.0 and not ambient_player.playing:
 			ambient_player.play()
-		elif not audio_enabled or float(advanced["master"])*float(advanced["music"]) <= 0.0:
+		elif music_gain <= 0.0:
 			ambient_player.stop()
+		ambient_player.stream_paused = rhythm_music.reactive
 	if not audio_enabled:
 		for voice in fx_voices:
 			voice.stop()
@@ -1364,6 +1414,7 @@ func show_menu() -> void:
 	hud_panel.hide()
 	event_label.hide()
 	hero_stage.show()
+	camera.environment = hangar_environment
 	world_light.hide()
 	biome_rim.hide()
 	ground.hide()
@@ -1373,7 +1424,7 @@ func show_menu() -> void:
 		prop.hide()
 	hero.show()
 	hero_shadow.hide()
-	for actor in enemies + crates + gems:
+	for actor in enemies + crates + gems + fusion_cells:
 		actor.hide()
 	if is_instance_valid(vehicle):
 		vehicle.hide()
@@ -1433,6 +1484,9 @@ func choose_menu_action(action: String) -> void:
 		"heroes": show_collection()
 		"awakening": show_awakening()
 		"settings": show_settings()
+		"music":
+			show_settings()
+			settings_tabs.current_tab = settings_tabs.get_tab_count() - 1
 		"quests": show_quests()
 		"gates": show_gates()
 		"coop":
@@ -1572,7 +1626,7 @@ func shot_tracer(from: Vector3, to: Vector3, shooter: Node3D = null, style := Sh
 	var form: int = profile[ShotStyles.SHAPE]
 	var core := Color(profile[ShotStyles.CORE])
 	var glow := Color(profile[ShotStyles.HALO])
-	if rhythm_music.active:
+	if rhythm_music.reactive and float(advanced["music_reactivity"]) > 0.0:
 		core = core.lerp(Color.from_hsv(chroma_hue, 0.42, 1.0), 0.48)
 		glow = glow.lerp(Color.from_hsv(fposmod(chroma_hue + 0.18, 1.0), 0.82, 1.0), 0.65)
 	coop.record_shot(from,to,shooter,style)
@@ -1657,7 +1711,7 @@ func impact_sparks(pos: Vector3, tint: Color, count: int) -> void:
 	sparks.spread = 85.0
 	sparks.gravity = Vector3(0,-8,0)
 	sparks.initial_velocity_min = 2.0
-	sparks.initial_velocity_max = 5.0 + (rhythm_music.strength * 1.5 if rhythm_music.active else 0.0)
+	sparks.initial_velocity_max = 5.0 + (rhythm_music.strength * 1.5 * float(advanced["music_reactivity"]) if rhythm_music.reactive else 0.0)
 	sparks.scale_amount_min = 0.5
 	sparks.scale_amount_max = 1.3
 	if spark_fade == null:
@@ -1669,7 +1723,7 @@ func impact_sparks(pos: Vector3, tint: Color, count: int) -> void:
 	mesh.size = Vector3(0.065,0.065,0.19)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if rhythm_music.active:
+	if rhythm_music.reactive and float(advanced["music_reactivity"]) > 0.0:
 		tint = tint.lerp(Color.from_hsv(fposmod(chroma_hue + 0.12, 1.0), 0.7, 1.0), 0.55)
 	mat.albedo_color = tint
 	mat.vertex_color_use_as_albedo = true
@@ -1705,6 +1759,9 @@ func hit_enemy(enemy: MeshInstance3D, source: Node3D = null) -> void:
 	impact_sparks(enemy.position,Color("#bc8cff") if boss else Color("#ff9460"),24 if boss else 9)
 	pulse(enemy.position,3.2 if boss else 1.2,Color("#bc8cff") if boss else Color("#ff9460"))
 	drop_gem(enemy.position)
+	if fusion_rng.randf() < fusion_drop_chance(boss, enemy.get_meta("model_asset","") == "enemy_armored"):
+		var recipes := FUSION_RECIPES.keys()
+		drop_fusion_cell(int(recipes[fusion_rng.randi_range(0,recipes.size()-1)]),enemy.position)
 	if boss:
 		for i in range(8):
 			drop_gem(enemy.position+Vector3(randf_range(-2,2),0,randf_range(-2,2)))
@@ -1763,8 +1820,6 @@ func attach_art(host: MeshInstance3D, asset: String) -> Node3D:
 	var art := packed.instantiate() as Node3D
 	if art != null:
 		host.add_child(art)
-		if ActorPose.GAIT.has(asset) or asset.begins_with("boss_"):
-			preload("res://music/pop_materials.gd").apply(art)
 		host.mesh = null
 		art.position.y = -0.5
 		var muzzle := art.find_child("ShotOrigin",true,false) as Node3D
@@ -1869,9 +1924,61 @@ func make_gem(pos: Vector3) -> MeshInstance3D:
 	gem.set_meta("model_asset","gem")
 	return gem
 
+func fusion_drop_chance(boss: bool, armored: bool) -> float:
+	return 0.55 if boss else (0.08 if armored else 0.03)
+
+func fusion_cell_id(asset: String) -> int:
+	var suffix := asset.trim_prefix(FusionCell.PREFIX)
+	if asset.begins_with(FusionCell.PREFIX) and suffix.is_valid_int() and FUSION_RECIPES.has(suffix.to_int()):
+		return suffix.to_int()
+	return -1
+
+func make_fusion_cell(id: int, point: Vector3) -> MeshInstance3D:
+	var cell := FusionCell.new()
+	var colors: Array = ShotStyles.STYLES[id]
+	cell.configure(id, Color(colors[ShotStyles.HALO]), Color(colors[ShotStyles.CORE]))
+	add_child(cell)
+	cell.position = grounded(point, FusionCell.LIFT)
+	return cell
+
+func drop_fusion_cell(id: int, point: Vector3) -> void:
+	if fusion_cells.size() >= FUSION_CELL_LIMIT:
+		fusion_cells.pop_front().queue_free()
+	fusion_cells.append(make_fusion_cell(id, point))
+	pulse(point, 1.65, Color(ShotStyles.STYLES[id][ShotStyles.HALO]))
+
+func update_fusion_cells(dt: float) -> void:
+	for index in range(fusion_cells.size() - 1, -1, -1):
+		var cell := fusion_cells[index]
+		var collector := coop.target_for(cell.position)
+		if collector == hero and hp <= 0.0:
+			continue
+		var offset := collector.position - cell.position
+		offset.y = 0.0
+		var distance := offset.length()
+		if distance <= 0.8:
+			var id := int(cell.get_meta("fusion_id"))
+			fusion_cells.remove_at(index)
+			cell.queue_free()
+			var host_was_down := hp <= 0.0
+			for ingredient in FUSION_RECIPES[id]["ingredients"]:
+				apply_ability_stats(ingredient)
+			apply_fusion_rank(id)
+			if host_was_down:
+				hp = 0.0
+			fusion_drop_serial += 1
+			last_fusion_drop = id
+			show_fusion_gain(id, collector.position, true)
+			update_hud()
+		elif distance < magnet:
+			cell.position = grounded(cell.position + offset.limit_length(dt * 8.0), FusionCell.LIFT)
+
 func create_coop_visual(asset: String,pos: Vector3) -> MeshInstance3D:
 	if asset == "gem":
 		return make_gem(pos)
+	var cell_id := fusion_cell_id(asset)
+	if cell_id >= 0:
+		return make_fusion_cell(cell_id, pos)
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.9,0.9,0.9)
 	var color := Color("#d49b43") if asset == "crate" else Color("#ff7865")
@@ -1890,6 +1997,20 @@ func choose_upgrade(index: int) -> void:
 		return
 	var id := offers[index]
 	ranks[id] = int(ranks.get(id,0))+1
+	apply_ability_stats(id)
+	if ranks.has(0) and ranks.has(3) and not ranks.has(100):
+		ranks[100] = 1
+		blast += 2
+		event_label.text = "СВЯЗКА  ·  "+COMBINATIONS[100][0]
+	if ranks.has(1) and ranks.has(2) and not ranks.has(101):
+		ranks[101] = 1
+		magnet += 2
+		event_label.text = "СВЯЗКА  ·  "+COMBINATIONS[101][0]
+	choosing = false
+	upgrades.hide()
+	clear_touch()
+
+func apply_ability_stats(id: int) -> void:
 	match id:
 		0: power += 1
 		1: speed_bonus += 0.65
@@ -1924,19 +2045,6 @@ func choose_upgrade(index: int) -> void:
 			max_hp += 35
 			hp += 35
 			armor = minf(0.65,armor+0.1)
-	if ranks.has(0) and ranks.has(3) and not ranks.has(100):
-		ranks[100] = 1
-		blast += 2
-		event_label.text = "СВЯЗКА  ·  "+COMBINATIONS[100][0]
-	if ranks.has(1) and ranks.has(2) and not ranks.has(101):
-		ranks[101] = 1
-		magnet += 2
-		event_label.text = "СВЯЗКА  ·  "+COMBINATIONS[101][0]
-	choosing = false
-	upgrades.hide()
-	clear_touch()
-
-
 func model(mesh: Mesh, color: Color, pos: Vector3) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
 	n.mesh = mesh
@@ -1981,6 +2089,24 @@ func build_hero_stage() -> void:
 	copper.metallic = 0.65
 	copper.roughness = 0.45
 	stage_piece(rim_mesh,copper,Vector3(0,0.185,0)).scale.y = 0.22
+	var brushed := StandardMaterial3D.new()
+	brushed.albedo_color = Color("#28313b")
+	brushed.metallic = 0.48
+	brushed.roughness = 0.51
+	var track := BoxMesh.new()
+	track.size = Vector3(0.055,0.022,13.4)
+	for x in [-2.16,-2.02,2.02,2.16]:
+		stage_piece(track,brushed,Vector3(x,-0.05,-2.4))
+	var fixture := BoxMesh.new()
+	fixture.size = Vector3(0.052,1.68,0.04)
+	var amber := StandardMaterial3D.new()
+	amber.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	amber.albedo_color = Color("#db8c52")
+	amber.emission_enabled = true
+	amber.emission = Color("#db8c52")
+	amber.emission_energy_multiplier = 0.43
+	for x in [-2.26,2.26]:
+		stage_piece(fixture,amber,Vector3(x,1.15,-3.7)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var wall := BoxMesh.new()
 	wall.size = Vector3(21,7,0.5)
 	stage_piece(wall,stone,Vector3(0,3.0,-8.3))
@@ -2014,16 +2140,22 @@ func build_hero_stage() -> void:
 	hangar_light.position = Vector3(-2.5,3.65,3.35)
 	hangar_light.spot_range = 13.0
 	hangar_light.spot_angle = 42.0
-	hangar_light.light_color = Color("#ffdcaf")
-	hangar_light.light_energy = 4.8
+	hangar_light.light_color = HANGAR_KEY
+	hangar_light.light_energy = 3.2
 	hero_stage.add_child(hangar_light)
 	hangar_light.look_at(HANGAR_ORIGIN+Vector3(0,0.95,0))
 	var rim := OmniLight3D.new()
 	rim.position = Vector3(1.85,1.55,-1.65)
-	rim.light_color = Color("#e8683c")
-	rim.light_energy = 3.9
+	rim.light_color = Color("#eeb186")
+	rim.light_energy = 1.85
 	rim.omni_range = 6.0
 	hero_stage.add_child(rim)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(1.5, 2.45, 2.15)
+	fill.omni_range = 5.2
+	fill.light_energy = 0.65
+	fill.light_color = Color("#b5d3e8")
+	hero_stage.add_child(fill)
 
 var rhythm_music = preload("res://music/rhythm_player.gd").new()
 
@@ -2091,6 +2223,15 @@ func _ready() -> void:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#b5d3df")
 	env.environment.ambient_light_energy = 0.48
+	env.environment.glow_intensity = 0.28
+	env.environment.glow_hdr_threshold = 1.08
+	hangar_environment = env.environment.duplicate() as Environment
+	hangar_environment.background_color = Color("#151921")
+	hangar_environment.ambient_light_color = Color("#bbc9dd")
+	hangar_environment.ambient_light_energy = 0.43
+	hangar_environment.adjustment_enabled = true
+	hangar_environment.adjustment_contrast = 1.07
+	hangar_environment.adjustment_saturation = 0.91
 	add_child(env)
 	apply_biome_lighting()
 	camera = Camera3D.new()
@@ -2100,16 +2241,13 @@ func _ready() -> void:
 	camera.look_at(Vector3.ZERO)
 	camera.current = true
 	var layer := CanvasLayer.new()
-	var music_layer := CanvasLayer.new()
-	music_layer.layer = 8
-	add_child(music_layer)
-	music_hud = preload("res://music/music_hud.gd").new()
-	music_hud.set("rhythm", rhythm_music)
-	music_layer.add_child(music_hud)
-	music_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	music_hud.position = Vector2(190, 8)
-	music_hud.size = Vector2(340, 60)
 	add_child(layer)
+	music_hud = MusicHUD.new()
+	music_hud.rhythm = rhythm_music
+	layer.add_child(music_hud)
+	music_hud.position = Vector2(248, 72)
+	music_hud.size = Vector2(244, 34)
+	music_hud.hide()
 	build_touch_stick(layer)
 	hud_panel = CombatHUD.new()
 	layer.add_child(hud_panel)
@@ -2131,6 +2269,7 @@ func _ready() -> void:
 	layer.add_child(menu_scrim)
 	menu = HangarMenu.new()
 	layer.add_child(menu)
+	menu.music_display.rhythm = rhythm_music
 	menu.action_requested.connect(choose_menu_action)
 	menu.show_biome(BIOME_NAMES[biome])
 	result_label = menu.summary
@@ -2233,6 +2372,7 @@ func resize_interface(extent := Vector2.ZERO) -> void:
 	menu.fit_viewport(extent)
 	menu_scrim.size = extent
 	event_label.position.x = 248.0+ui_spare.x*0.5
+	music_hud.position.x = event_label.position.x
 	for panel in centered_ui:
 		panel.position = centered_ui[panel]+ui_spare*0.5
 	refresh_touch_stick()
@@ -2301,6 +2441,11 @@ func start(populate := true) -> void:
 	for gem in gems:
 		gem.queue_free()
 	gems.clear()
+	for cell in fusion_cells:
+		cell.queue_free()
+	fusion_cells.clear()
+	fusion_drop_serial = 0
+	last_fusion_drop = -1
 	for crate in crates:
 		crate.queue_free()
 	crates.clear()
@@ -2375,6 +2520,7 @@ func start(populate := true) -> void:
 	refresh_touch_stick()
 	menu_scrim.hide()
 	hero_stage.hide()
+	camera.environment = null
 	world_light.show()
 	biome_rim.show()
 	hero_shadow.show()
@@ -2551,14 +2697,16 @@ func _physics_process(dt: float) -> void:
 	var stage := enemy_stage(level)
 	var enemy_speed_multiplier := 1.0+minf(0.65,stage*0.065)
 	var enemy_damage_multiplier := 1.0+0.16*sqrt(stage)
-	var rhythm_energy: float = rhythm_music.energy if rhythm_music.active and (not coop.live or coop.hosting) else 0.0
+	var sync_to_music: bool = rhythm_music.reactive and not coop.live
+	var rhythm_energy: float = rhythm_music.energy if sync_to_music else 0.0
 	spawn_timer -= dt * (1.0 + rhythm_energy * 0.35)
 	if spawn_timer <= 0 and enemies.size() < ENEMY_LIMIT:
 		spawn_timer = maxf(0.25,(1.1-elapsed/150.0)*pow(0.94,mini(stage,8)))
-		spawn_timer = rhythm_music.timing_delay(spawn_timer)
+		if sync_to_music:
+			spawn_timer = rhythm_music.timing_delay(spawn_timer)
 		var center: Vector3 = coop.partner.position if hp <= 0 and coop.live_partner() != null else hero.position
 		spawn_enemy_wave(center,stage)
-	if elapsed >= 45 and not boss_spawned and (not rhythm_music.active or rhythm_music.beat_window > 0.0 or elapsed >= 47.0):
+	if elapsed >= 45 and not boss_spawned and (not sync_to_music or rhythm_music.beat_window > 0.0 or elapsed >= 47.0):
 		boss_spawned = true
 		var boss_mesh := BoxMesh.new()
 		var boss := model(boss_mesh,Color("#a56bff"),Landscape.keep_inside(hero.position+Vector3(9,0,0),Landscape.PLAY_HALF))
@@ -2600,10 +2748,11 @@ func _physics_process(dt: float) -> void:
 	attack_timer -= dt * (1.0 + rhythm_energy * 0.25)
 	if nearest != null and attack_timer <= 0 and hp > 0:
 		attack_timer = maxf(0.15,0.7-power*0.08-(VEHICLE_FIRE[vehicle_kind] if vehicle_time > 0 else 0.0))
-		attack_timer = rhythm_music.timing_delay(attack_timer)
+		if sync_to_music:
+			attack_timer = rhythm_music.timing_delay(attack_timer)
 		var impact := nearest.position
 		fire_visual(hero,impact+Vector3.UP*0.2)
-		if rhythm_music.active and not coop.live and rhythm_music.beat_window > 0.0:
+		if sync_to_music and rhythm_music.beat_window > 0.0:
 			pulse(impact, 1.4, Color("#75d9ff"))
 			award(10)
 		hit_enemy(nearest,hero)
@@ -2622,6 +2771,7 @@ func _physics_process(dt: float) -> void:
 			award(50)
 			crates.erase(crate)
 			crate.queue_free()
+	update_fusion_cells(dt)
 	for gem in gems.duplicate():
 		var offset: Vector3 = coop.target_for(gem.position).position-gem.position
 		offset.y = 0
@@ -2644,9 +2794,6 @@ func _physics_process(dt: float) -> void:
 			enemy_wave = 3
 			spawn_timer = minf(spawn_timer,0.6)
 		play_fx("level")
-		hero.scale = Vector3.ONE*(1.0+minf((level-1)*0.12,1.5))
-		seat_actor(hero)
-		hero_shadow.position.y = -0.5+0.028/hero.scale.y
 		choosing = true
 		if hud_fusing:
 			close_fusion()
@@ -2670,52 +2817,68 @@ var fps_elapsed := 0.0
 var fps_label: Label
 
 func on_pop_beat() -> void:
-	if not running or choosing or hud_paused or not is_instance_valid(hero):
+	if not running or choosing or hud_paused or hud_in_settings or hud_fusing or not is_instance_valid(hero):
 		return
-	if float(advanced["particles"]) <= 0.0:
+	var effects := float(advanced["music_reactivity"]) * float(advanced["particles"])
+	if effects <= 0.0:
 		return
-	var tint := Color.from_hsv(chroma_hue, 0.65, 1.0)
-	pop_visuals.emit_ring(grounded(hero.position, 0.12), tint)
-	if rhythm_music.beat_count % 4 == 0:
-		pop_visuals.emit_ring(grounded(hero.position, 0.18), Color.from_hsv(fposmod(chroma_hue + 0.25, 1.0), 0.55, 1.0))
+	var tint := Color.from_hsv(chroma_hue, 0.65, 1.0, effects)
+	pop_visuals.emit_ring(grounded(hero.position, 0.12), tint, biome)
+	if rhythm_music.beat_count % 4 == 0 and effects >= 0.32:
+		pop_visuals.emit_ring(grounded(hero.position, 0.18), Color.from_hsv(fposmod(chroma_hue + 0.25, 1.0), 0.55, 1.0, effects), biome)
 
-var music_hud: Control
+const MusicHUD = preload("res://music/music_hud.gd")
+const HANGAR_KEY := Color("#ffe8d6")
+var music_hud: MusicHUD
 var chroma_hue := 0.55
+var music_skin_active := false
 
 func _process(dt: float) -> void:
-	rhythm_music.tick(dt, running)
-	var music_gain := float(advanced["master"]) * float(advanced["music"]) if audio_enabled else 0.0
-	rhythm_music.player.volume_db = -6.0 + linear_to_db(maxf(0.0001, music_gain))
-	ambient_player.stream_paused = rhythm_music.active
-	if not rhythm_music.active:
-		ambient_player.stream_paused = false
-	if is_instance_valid(world_light):
-		world_light.light_energy = BIOME_SUN_ENERGY[biome] * float(advanced["brightness"]) * (1.0 + rhythm_music.strength * 0.18)
+	update_hero_growth(dt)
+	rhythm_music.tick(dt)
+	var music_active: bool = rhythm_music.reactive
+	var reactivity := float(advanced["music_reactivity"])
+	var apply_music_skin := music_active and reactivity > 0.0
+	ambient_player.stream_paused = music_active
+	music_hud.visible = music_active and running and not (choosing or hud_paused or hud_in_settings or hud_fusing)
+	menu.music_display.visible = music_active
+	if music_active:
+		music_hud.tint = Color.from_hsv(chroma_hue, 0.65, 1.0)
+		menu.music_display.tint = music_hud.tint
+	if apply_music_skin:
+		world_light.light_energy = BIOME_SUN_ENERGY[biome] * float(advanced["brightness"]) * (1.0 + rhythm_music.strength * 0.16 * reactivity)
 		var base_key := Color(BIOME_KEY_LIGHT[biome])
 		var base_rim := Color(BIOME_RIM_LIGHT[biome])
 		var base_ambient := Color(BIOME_AMBIENT[biome])
 		var base_sky := Color(BIOME_SKY[biome])
 		var target_hue := fposmod(rhythm_music.mood_hue + rhythm_music.energy * 0.18 + rhythm_music.high * 0.12, 1.0)
 		chroma_hue = fposmod(chroma_hue + wrapf(target_hue - chroma_hue, -0.5, 0.5) * minf(dt * 1.5, 1.0), 1.0)
-		var mix_amount := 0.65 if rhythm_music.active else 0.0
+		var mix_amount := 0.48 * reactivity
 		var key := Color.from_hsv(chroma_hue, 0.28, 1.0)
 		if is_instance_valid(ground) and ground.material_override is ShaderMaterial:
 			var terrain_mat := ground.material_override as ShaderMaterial
 			terrain_mat.set_shader_parameter("music_color", Color.from_hsv(chroma_hue, 0.55, 1.0))
 			terrain_mat.set_shader_parameter("music_mix", mix_amount)
-			terrain_mat.set_shader_parameter("music_pulse", rhythm_music.strength if rhythm_music.active else 0.0)
+			terrain_mat.set_shader_parameter("music_pulse", rhythm_music.strength)
 		var accent := Color.from_hsv(fposmod(chroma_hue + 0.22, 1.0), 0.65, 1.0)
 		world_light.light_color = world_light.light_color.lerp(base_key.lerp(key, mix_amount), minf(dt * 4.0, 1.0))
 		biome_rim.light_color = biome_rim.light_color.lerp(base_rim.lerp(accent, mix_amount), minf(dt * 4.0, 1.0))
-		biome_rim.light_energy = 0.42 + rhythm_music.strength * 0.28
+		biome_rim.light_energy = 0.42 + rhythm_music.strength * 0.28 * reactivity
 		if is_instance_valid(hangar_light):
-			hangar_light.light_color = hangar_light.light_color.lerp(Color.WHITE.lerp(accent, mix_amount * 0.6), minf(dt * 3.0, 1.0))
+			hangar_light.light_color = hangar_light.light_color.lerp(HANGAR_KEY.lerp(accent, mix_amount * 0.6), minf(dt * 3.0, 1.0))
 		biome_environment.ambient_light_color = biome_environment.ambient_light_color.lerp(base_ambient.lerp(key, mix_amount * 0.5), minf(dt * 3.0, 1.0))
 		biome_environment.background_color = biome_environment.background_color.lerp(base_sky.lerp(accent.darkened(0.65), mix_amount * 0.6), minf(dt * 2.0, 1.0))
-		biome_environment.fog_light_color = biome_environment.fog_light_color.lerp(base_ambient.darkened(0.30).lerp(accent.darkened(0.35), mix_amount * 0.55), minf(dt * 2.0, 1.0))
-	if is_instance_valid(music_hud):
-		music_hud.set("tint", Color.from_hsv(chroma_hue, 0.65, 1.0))
-	update_pop_ui(dt)
+		biome_environment.fog_light_color = biome_environment.fog_light_color.lerp(Color(BIOME_FOG[biome]).lerp(accent.darkened(0.35), mix_amount * 0.55), minf(dt * 2.0, 1.0))
+		update_pop_ui(dt, reactivity)
+	elif music_skin_active:
+		apply_biome_lighting()
+		biome_rim.light_energy = 0.42
+		hangar_light.light_color = HANGAR_KEY
+		if ground.material_override is ShaderMaterial:
+			ground.material_override.set_shader_parameter("music_mix", 0.0)
+			ground.material_override.set_shader_parameter("music_pulse", 0.0)
+		update_pop_ui(0.1, 0.0)
+	music_skin_active = apply_music_skin
 	hud_elapsed += dt
 	fps_elapsed += dt
 	if hud_elapsed >= 0.1:

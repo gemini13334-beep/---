@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Landscape = preload("res://landscape.gd")
+const MusicFixture = preload("res://tests/music_fixture.gd")
 
 var failures: Array[String] = []
 
@@ -51,9 +52,19 @@ func run_tests() -> void:
 	scene.apply_settings()
 	check(scene.selected == scene.DEFAULT_HERO and scene.owned.has(scene.DEFAULT_HERO),"New profile begins with Vega unlocked and selected")
 	check(scene.hero_stage.visible and scene.ground.mesh == null and scene.scenery.is_empty(),"The live menu starts without loading arena geometry")
+	check(scene.camera.environment == scene.hangar_environment and scene.hangar_environment.adjustment_enabled,
+		"The live hangar has its own color and light environment")
 	scene.start()
 	check(scene.running and scene.hp == scene.max_hp and scene.level == 1,"Start initializes run")
 	check(scene.crates.size() == Landscape.STARTING_CRATES,"Arena populated")
+	check(scene.camera.environment == null and scene.biome_environment.fog_enabled,
+		"The arena switches to its own atmosphere")
+	var fragments: MultiMesh = scene.biome_fragments.multimesh
+	var medium_count := fragments.visible_instance_count
+	scene.biome_fragments.set_density("LOW")
+	check(fragments.instance_count > medium_count and medium_count > fragments.visible_instance_count,
+		"Graphics presets scale the number of instanced ground details")
+	scene.biome_fragments.set_density(scene.graphics_preset_name())
 	var hud = scene.hud_panel
 	var portrait_phone := Vector2(720,1600)
 	scene.resize_interface(portrait_phone)
@@ -228,6 +239,9 @@ func run_tests() -> void:
 	check_fusion(scene)
 	check_enemy_escalation(scene)
 	check_shot_styles(scene)
+	check_fusion_cells(scene)
+	check_growth(scene)
+	check_music(scene)
 	scene.queue_free()
 	await process_frame
 	print("Gameplay tests: ",failures.size()," failures")
@@ -421,6 +435,75 @@ func check_enemy_escalation(scene) -> void:
 		"The second milestone switches to a pair of fast enemies with more health")
 	scene.start(false)
 	check(scene.level == 1 and scene.enemy_wave == 0 and scene.enemy_stage(scene.level) == 0,"A fresh run resets enemy difficulty")
+
+func check_fusion_cells(scene) -> void:
+	scene.start(false)
+	var enemy: MeshInstance3D = scene.create_coop_visual("enemy_armored", scene.hero.position + Vector3(3.0,0,0))
+	scene.enemies.append(enemy)
+	var rng: RandomNumberGenerator = scene.fusion_rng
+	rng.seed = 561
+	var before_roll := rng.state
+	while rng.randf() >= scene.fusion_drop_chance(false,true):
+		before_roll = rng.state
+	rng.state = before_roll
+	scene.hit_enemy(enemy)
+	check(scene.fusion_cells.size() == 1, "A successful random kill roll spawns a cell")
+	if scene.fusion_cells.is_empty():
+		return
+	var cell: MeshInstance3D = scene.fusion_cells[0]
+	var recipe := int(cell.get_meta("fusion_id"))
+	check(scene.FUSION_RECIPES.has(recipe) and cell.get_child_count() == 2, "The cell has a valid synthesis and a readable 3D model")
+	scene.start(false)
+	var wallet: int = scene.credits
+	var damage_before: int = scene.damage
+	for index in 2:
+		scene.drop_fusion_cell(110, scene.hero.position)
+		scene.update_fusion_cells(0.016)
+	check(scene.ranks.get(110) == 2 and scene.damage == damage_before + 10 and scene.credits == wallet
+		and not scene.ranks.has(10) and not scene.ranks.has(13) and scene.fusion_cells.is_empty(),
+		"Repeated cells grant full stacking syntheses without charging or adding loose ingredients")
+	scene.start(false)
+	check(scene.ranks.is_empty() and scene.fusion_cells.is_empty(), "A new run clears cells and synthesis ranks")
+
+func check_growth(scene) -> void:
+	scene.start(false)
+	scene.level = 20
+	var target: float = scene.growth_scale(scene.level)
+	var original: float = scene.hero.scale.y
+	scene.update_hero_growth(1.0 / 60.0)
+	check(target < 1.18 and scene.hero.scale.y > original and scene.hero.scale.y < original + 0.015,
+		"At level 20 growth is modest and starts with a smooth step")
+	for frame in 120:
+		scene.update_hero_growth(1.0 / 60.0)
+	check(absf(scene.hero.scale.y - target) < 0.001 and scene.growth_scale(1000) <= 1.22,
+		"Growth reaches the target gradually and remains capped through late play")
+
+func check_music(scene) -> void:
+	scene.show_menu()
+	scene.choose_menu_action("music")
+	check(scene.settings_panel.visible and scene.settings_tabs.get_tab_title(scene.settings_tabs.current_tab) == "МУЗЫКА",
+		"The hangar music button opens the music settings")
+	scene.audio_enabled = true
+	scene.apply_settings()
+	var first := MusicFixture.make_track("Первый тестовый трек")
+	var second := MusicFixture.make_track("Второй тестовый трек")
+	check(not first.is_empty() and not second.is_empty(), "Music fixture writes ordinary PCM WAV files")
+	var rhythm = scene.rhythm_music
+	rhythm.select_tracks(PackedStringArray([rhythm.BUILTIN_TRACK]))
+	check(rhythm.reactive and rhythm.song_title == "Сигнал Веги" and rhythm.player.stream.get_length() > 30.0,
+		"The packaged ONE MORE track plays without access to the user's files")
+	rhythm.select_tracks(PackedStringArray(["user://missing.wav",first,second]))
+	check(rhythm.reactive and rhythm.track_index == 1 and rhythm.player.playing, "Invalid entries do not stop the rest of the playlist")
+	rhythm.next_track()
+	check(rhythm.track_index == 2 and rhythm.song_title == second.get_file().get_basename(), "Next track updates the active song")
+	scene.audio_enabled = false
+	scene.apply_settings()
+	check(not rhythm.reactive and rhythm.player.stream_paused and rhythm.timing_delay(0.5) == 0.5,
+		"Master mute also pauses local music and its rhythm modifiers")
+	var saved := ConfigFile.new()
+	check(saved.load(rhythm.PLAYLIST_PATH) == OK and saved.get_value("music","index",0) == 2, "The current playlist position is saved")
+	rhythm.stop_playlist()
+	check(not rhythm.active and rhythm.player.stream == null and rhythm.playlist.is_empty(), "Stopping clears the playlist and releases the current song")
 
 
 func check_shot_styles(scene) -> void:

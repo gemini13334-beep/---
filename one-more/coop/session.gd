@@ -46,6 +46,7 @@ var devices: OptionButton
 var access_button: Button
 var settings_button: Button
 var host_choosing := false
+var seen_fusion_drop := 0
 var notice := ""
 var last_status := ""
 
@@ -251,6 +252,7 @@ func start_match(peer_hero: int) -> void:
 	clear_world()
 	live = true
 	host_choosing = false
+	seen_fusion_drop = 0
 	linking = false
 	frame_time = UPDATE_INTERVAL
 	silent_time = 0.0
@@ -353,6 +355,8 @@ func send_world() -> void:
 			bosses[str(enemy.get_instance_id())] = [enemy.get_meta("health",1),enemy.get_meta("max_health",1)]
 	for crate in arena.crates:
 		actors.append([crate.get_instance_id(),"crate",crate.position.x,crate.position.z,0,1,false])
+	for cell in arena.fusion_cells:
+		actors.append([cell.get_instance_id(),cell.get_meta("model_asset"),cell.position.x,cell.position.z,0,1,false])
 	var gems := 0
 	for gem in arena.gems:
 		if gems >= 160 or actors.size() >= 318:
@@ -371,6 +375,7 @@ func send_world() -> void:
 		"actors":actors,"shots":shot_events,"round":[arena.elapsed,arena.score,arena.level,arena.xp,arena.combo,arena.kills,arena.choosing],
 		"shot_actors":shot_actors,"hits":hit_events,
 		"hud":[arena.run_pickups,arena.damage,arena.reach,upgrade_levels,arena.magnet],"bosses":bosses,
+		"fusion_drop":[arena.fusion_drop_serial,arena.last_fusion_drop],
 	}):
 		shot_events.clear()
 		shot_actors.clear()
@@ -404,12 +409,23 @@ func apply_world(data: Dictionary) -> bool:
 	arena.kills = clampi(int(number(round_state[5])),0,1000000)
 	host_choosing = round_state[6] == true
 	apply_hud(data.get("hud"))
+	apply_fusion_drop(data.get("fusion_drop"))
 	# A defeated replica still exists until the actor list below is reconciled.
 	apply_hits(data.get("hits"))
 	sync_actors(actors)
 	apply_boss_health(data.get("bosses"))
 	play_shots(data.get("shots"),data.get("shot_actors"))
 	return true
+
+func apply_fusion_drop(drop: Variant) -> void:
+	if not drop is Array or drop.size() != 2:
+		return
+	var serial := clampi(int(number(drop[0])), 0, 1000000)
+	var id := int(number(drop[1]))
+	if serial <= seen_fusion_drop or not arena.FUSION_RECIPES.has(id):
+		return
+	seen_fusion_drop = serial
+	arena.show_fusion_gain(id, arena.hero.position, true)
 
 func apply_boss_health(bosses: Variant) -> void:
 	if not bosses is Dictionary or bosses.size() > 3:
@@ -482,7 +498,8 @@ func sync_actors(actors: Array) -> void:
 		if not row is Array or row.size() != 7 or not row[1] is String:
 			continue
 		var art: String = row[1]
-		if art not in ENEMY_ART and art not in ["crate","gem"] and art not in arena.VEHICLES:
+		var is_fusion: bool = arena.fusion_cell_id(art) >= 0
+		if not is_fusion and art not in ENEMY_ART and art not in ["crate","gem"] and art not in arena.VEHICLES:
 			continue
 		var id := int(clampf(number(row[0]),1,9007199254740991.0))
 		var y := 0.3 if art == "gem" else 0.5
@@ -511,6 +528,8 @@ func smooth_world(dt: float) -> void:
 		var pose: Vector4 = targets[actor]
 		var next: Vector3 = actor.position.lerp(Vector3(pose.x,pose.y,pose.z),blend)
 		var lift: float = 0.3 if actor.get_meta("model_asset","") == "gem" else 0.5*actor.scale.y
+		if actor.has_meta("fusion_id"):
+			lift = arena.FusionCell.LIFT
 		actor.position = arena.grounded(next,lift)
 		actor.rotation.y = lerp_angle(actor.rotation.y,pose.w,blend)
 	arena.follow_player_camera(dt)

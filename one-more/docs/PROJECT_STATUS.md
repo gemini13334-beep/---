@@ -42,4 +42,12 @@ The four human operators use separate walk and run clips selected according to m
 
 ## Ability synthesis
 
-The combat HUD opens synthesis for solo players and the Bluetooth host. The three recipes cost 300, 350, or 450 profile credits. Each spends one rank of every listed epic ability, retains the effects of those ranks inside the result, and adds its own bonus for the rest of the run. Choosing a recipe shows its ingredients and price before confirmation. A failed profile save leaves the wallet and upgrade ranks intact. A guest receives the host's fused ability state and keeps their own wallet.
+The combat HUD opens synthesis for solo players and the Bluetooth host. The ten recipes cost 300–490 credits. Each purchase spends one rank of every listed epic ability, retains their effects inside the result, and adds a bonus for the rest of the run. The same synthesis can gain multiple ranks. A failed save leaves the wallet and upgrade ranks intact.
+
+Ready-made cells have a 3% chance to drop from a regular enemy, 8% from an armored enemy, and 55% from a boss. They grant a random synthesis rank with its component effects and bonus. They appear as rotating crystals in the arena and have a cyan symbol on the minimap. In co-op the host rolls and awards the loot, and both devices receive the updated ranks and pickup cue.
+
+## Music and operator presentation
+
+The music page opens from the hangar or settings. Players can start the bundled «Сигнал Веги» track or select local MP3, OGG, and WAV files. The playlist and current track persist, and playback carries across the menu and arenas. The measured spectrum, terrain palette, lighting, and beat effects follow the track. The effects slider adjusts visual intensity, and solo timing bonuses stay local to solo play. Android requests audio-library permission when the player opens the file picker.
+
+Operators now grow gradually during a run with a maximum scale of 1.22×. The Blender models use revised cloth silhouettes, boot materials and idle poses. The capture workflow checks the imported rigs, the music spectrum, all ten synthesis tracers, and the loot pickup under the game renderer.

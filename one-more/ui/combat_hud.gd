@@ -155,6 +155,9 @@ class Radar extends Control:
 				draw_circle(p,4,Color("#79dcff"),true,-1,true)
 			"gem":
 				draw_circle(p,1.8,Color("#bd9bff"),true,-1,true)
+			"fusion":
+				draw_circle(p,5.5,Color("#87f4ef"),false,1,true)
+				draw_colored_polygon(PackedVector2Array([p+Vector2(0,-3),p+Vector2(3,0),p+Vector2(0,3),p+Vector2(-3,0)]),Color("#ddfff2"))
 			"crate":
 				draw_rect(Rect2(p-Vector2(2,2),Vector2(4,4)),Color("#c3a064"),false,1)
 			_:
@@ -178,7 +181,9 @@ class Radar extends Control:
 		if arena.coop.live and not arena.coop.hosting:
 			for actor in arena.coop.objects.values():
 				var asset := str(actor.get_meta("model_asset",""))
-				if asset in ["gem","crate"]:
+				if actor.has_meta("fusion_id"):
+					marker(actor,"fusion",focus,radius)
+				elif asset in ["gem","crate"]:
 					marker(actor,asset,focus,radius)
 				elif asset.begins_with("enemy") or asset.begins_with("boss_"):
 					marker(actor,"boss" if asset.begins_with("boss_") else "enemy",focus,radius)
@@ -189,6 +194,8 @@ class Radar extends Control:
 				marker(crate,"crate",focus,radius)
 			for i in mini(64,arena.gems.size()):
 				marker(arena.gems[i],"gem",focus,radius)
+			for cell in arena.fusion_cells:
+				marker(cell,"fusion",focus,radius)
 		if arena.coop.live and is_instance_valid(arena.coop.partner) and arena.coop.partner_hp > 0:
 			marker(arena.coop.partner,"peer",focus,radius)
 		var p := project_point(arena.hero.position,focus,radius)

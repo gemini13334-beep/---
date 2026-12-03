@@ -1,6 +1,10 @@
 # Polish priority
 Freeze new feature expansion until existing gameplay, menus, Awakening, quests and gates pass regression tests and visual review. Prioritize readable effects, layered audio, animation, lighting and real screenshots. Keep Android 14+ and high refresh options. Use verified free assets without account requirements. Do not claim device performance or visual quality without evidence.
 
+## ONE MORE 0.2.9 art pass
+
+The art review used the arranged lighting and industrial interiors of [PVKK](https://godotengine.org/showcase/planetenverteidigungskanonenkommandant/) and the terrain and atmosphere of [Road to Vostok](https://roadtovostok.com/) as independent references. ONE MORE uses its own hangar, five arena color treatments and geometry. The [Godot 4.4 renderer documentation](https://docs.godotengine.org/en/4.4/tutorials/rendering/renderers.html) guided the use of distance fog, adjustable instancing, and glow on higher presets in Compatibility.
+
 ## Release ledger — 2026-11-25
 Baseline: d86a9ed739500763ad35cba4349edf10b7734eed.
 Count: **27 confirmed substantive polish updates (20 required)**. The numbered 20th commit (12694526) adds regression tests only and is not counted under the substantive-change rule.

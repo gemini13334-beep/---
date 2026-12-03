@@ -3,6 +3,7 @@ render_mode diffuse_burley;
 
 uniform sampler2D stone_surface : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec4 tint : source_color = vec4(0.78, 0.76, 0.70, 1.0);
+uniform bool instance_variation = false;
 varying vec3 world_pos;
 varying vec3 world_normal;
 
@@ -19,6 +20,9 @@ void fragment() {
 	stone += texture(stone_surface, p.xz).rgb * weights.y;
 	stone += texture(stone_surface, p.xy).rgb * weights.z;
 	ALBEDO = stone * tint.rgb;
+	if (instance_variation) {
+		ALBEDO *= COLOR.rgb;
+	}
 	ROUGHNESS = 0.77;
 	SPECULAR = 0.24;
 }
