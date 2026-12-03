@@ -39,7 +39,11 @@ class MainActivity : ComponentActivity() {
 }
 private val glass = RoundedCornerShape(24.dp)
 @Composable fun Glass(label: String, action: () -> Unit) {
- Box(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().clickable(onClick=action).padding(18.dp)) { Text(label,color=Color.White,fontSize=17.sp) }
+ Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=action).heightIn(min=56.dp).padding(horizontal=18.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
+  Text(label,color=Color.White,fontSize=17.sp,modifier=Modifier.weight(1f))
+  Spacer(Modifier.width(12.dp))
+  Text("›",color=Color(0xFF9DCBFF),fontSize=24.sp)
+ }
 }
 @Composable fun Nexus() {
  val activity = LocalContext.current as android.app.Activity
@@ -52,7 +56,6 @@ private val glass = RoundedCornerShape(24.dp)
  var screen by rememberSaveable { mutableStateOf(0) }
  var commandOrigin by rememberSaveable { mutableStateOf(2) }
  var moduleOrigin by rememberSaveable { mutableStateOf(5) }
- var phone by remember { mutableStateOf("") }
  var message by remember { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
  var search by remember { mutableStateOf("") }
@@ -74,7 +77,7 @@ private val glass = RoundedCornerShape(24.dp)
  Text(listOf("Nexsus prime","Вход в Telegram","Чаты","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
  0 -> { Spacer(Modifier.height(36.dp)); Text("Ваше пространство для общения",fontSize=28.sp,fontWeight=FontWeight.Medium,color=Color.White); Text("Локальная демонстрация • Telegram не подключён",color=Color(0xFFB8CADC)); Glass("Статус подключения Telegram"){screen=1}; Glass("Посмотреть демо"){screen=2} }
- 1 -> { Text("Подключение аккаунта",color=Color.White); OutlinedTextField(phone,{phone=it},enabled=false,label={Text("Номер телефона")},modifier=Modifier.fillMaxWidth()); Text("Авторизация пока не подключена. Не вводите реальные данные.",color=Color.LightGray); Glass("Открыть демонстрацию"){screen=2} }
+ 1 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) { Text("Подключение аккаунта",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.SemiBold); Text("TDLib не подключена",color=Color(0xFF9DCBFF)); Text("Авторизация пока недоступна. Не вводите реальные данные.",color=Color(0xFFB8CADC)) }; Glass("Открыть демонстрацию"){screen=2} }
  2 -> { Text("Локальный режим · Telegram не подключён",color=Color(0xFFB8CADC),fontSize=13.sp); Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick={commandOrigin=2;screen=10},modifier=Modifier.weight(1f),shape=glass){Text("PRIME COMMAND",color=Color.White,fontSize=12.sp)}; OutlinedButton(onClick={screen=5},modifier=Modifier.weight(1f),shape=glass){Text("Настройки",color=Color.White)} }; OutlinedTextField(search,{search=it.take(120)},placeholder={Text("Поиск чатов")},singleLine=true,shape=glass,modifier=Modifier.fillMaxWidth()); if(search.isNotBlank() && listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").none { it.contains(search.trim(),ignoreCase=true) }) Text("Чаты не найдены",color=Color(0xFFB8CADC)); listOf("Алексей","Даша","Разработка игр","Проекты","Нейросети / AI").forEachIndexed { index, name -> if(name.contains(search.trim(),ignoreCase=true)) ChatCard(name,index,chatMessages[name]?.lastOrNull()){contact=name;message="";screen=3} } }
  3 -> { Conversation(contact,currentMessages,message,{message=it},{screen=4},{if(message.isNotBlank()){chatMessages[contact]=listOf("Демонстрационный чат")+(currentMessages.drop(1)+message.trim()).takeLast(199);message=""}}) }
  4 -> { Column(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) { Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(0xFF527DAA),Color(0xFF263D55)))),contentAlignment=Alignment.Center){Text(contact.take(1),fontSize=36.sp,color=Color.White)}; Spacer(Modifier.height(16.dp)); Text(contact,fontSize=26.sp,color=Color.White,fontWeight=FontWeight.SemiBold); Text("Демонстрационный профиль",color=Color.LightGray) }; Glass("Открыть переписку"){screen=3}; Text("Данные Telegram пока недоступны",color=Color.LightGray) }
@@ -102,7 +105,7 @@ private val glass = RoundedCornerShape(24.dp)
 
 @Composable private fun ChatCard(name: String, index: Int, latest: String?, action: () -> Unit) {
  val colors = listOf(0xFF527DAA,0xFF987AAB,0xFF468F91,0xFFB18B65,0xFF6279B7)
- Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().clickable(onClick=action).padding(12.dp), verticalAlignment=Alignment.CenterVertically) {
+ Row(Modifier.fillMaxWidth().clip(glass).liquidGlass().glassLighting().clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=action).heightIn(min=76.dp).padding(12.dp), verticalAlignment=Alignment.CenterVertically) {
  Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brush.linearGradient(listOf(Color(colors[index]),Color(0xFF263D55)))),contentAlignment=Alignment.Center) {
  Text(name.take(1),fontSize=23.sp,fontWeight=FontWeight.Bold,color=Color.White)
  }
