@@ -1,0 +1,367 @@
+using System;
+using OneMore.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace OneMore.UnityPort
+{
+    public sealed partial class OneMoreGame
+    {
+        private static readonly Color Paper = new Color32(239, 249, 249, 255);
+        private static readonly Color Mist = new Color32(162, 190, 207, 255);
+        private static readonly Color Ion = new Color32(89, 241, 212, 255);
+        private static readonly Color Pulse = new Color32(199, 183, 255, 255);
+        private static readonly Color Warning = new Color32(255, 138, 150, 255);
+        private static readonly Color Void = new Color32(8, 15, 25, 255);
+        private static readonly Color SurfaceColor = new Color32(17, 33, 48, 248);
+        private static readonly Color Frame = new Color32(53, 89, 110, 255);
+
+        private Texture2D signalBackdrop;
+        private Texture2D heroShade;
+        private Text combatTime, combatScore, combatHealth, combatXp, notice;
+        private RectTransform healthFill, xpFill, pauseControl, fusionControl;
+
+        private enum Pin { Top, Bottom }
+
+        private void NewPage(bool opaque)
+        {
+            var previous = opaqueRoot ? opaqueRoot : page;
+            if (previous)
+            {
+                previous.gameObject.SetActive(false);
+                Destroy(previous.gameObject);
+            }
+            combatTime = combatScore = combatHealth = combatXp = notice = null;
+            healthFill = xpFill = stick = knob = pauseControl = fusionControl = null;
+            noticeUntil = 0;
+            profileTransferOpen = false;
+            var canvasRoot = (RectTransform)canvas.transform;
+            if (opaque)
+            {
+                // Cover the world across the whole viewport, including the area behind system cutouts.
+                page = MakeRect(canvasRoot, "Экран", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                if (!signalBackdrop) signalBackdrop = MakeSignalTexture(false);
+                var background = page.gameObject.AddComponent<RawImage>();
+                background.texture = signalBackdrop;
+                background.raycastTarget = false;
+            }
+            RectTransform outer = opaque ? page : canvasRoot;
+            page = MakeRect(outer, "Безопасная зона", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            safeApplied = false;
+            UpdateSafeArea();
+            if (opaque)
+            {
+                // The next page destroys this full-screen container, not just its safe area.
+                opaqueRoot = outer;
+                Paint(Top(page, "Шкала сигнала", 0, 1, 0, 4), Ion);
+            }
+            else opaqueRoot = null;
+        }
+
+        private RectTransform opaqueRoot;
+        private Rect lastSafeArea;
+        private Vector2Int lastScreenSize;
+        private bool safeApplied;
+
+        private void UpdateSafeArea()
+        {
+            if (!page || Screen.width <= 0 || Screen.height <= 0) return;
+            Rect safe = Screen.safeArea;
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (safeApplied && safe == lastSafeArea && size == lastScreenSize) return;
+            page.anchorMin = new Vector2(safe.xMin / size.x, safe.yMin / size.y);
+            page.anchorMax = new Vector2(safe.xMax / size.x, safe.yMax / size.y);
+            lastSafeArea = safe;
+            lastScreenSize = size;
+            safeApplied = true;
+        }
+
+        private bool OnCombatControls(Vector2 screenPoint) =>
+            (pauseControl && RectTransformUtility.RectangleContainsScreenPoint(pauseControl, screenPoint)) ||
+            (fusionControl && RectTransformUtility.RectangleContainsScreenPoint(fusionControl, screenPoint));
+
+        private static Texture2D MakeSignalTexture(bool transparent)
+        {
+            const int w = 96, h = 192;
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                name = transparent ? "Hero vignette" : "Signal background",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = (float)x / (w - 1), v = (float)y / (h - 1);
+                if (transparent)
+                {
+                    float edge = Mathf.Max(Mathf.SmoothStep(.96f, 0f, Mathf.InverseLerp(.16f, .67f, v)),
+                        Mathf.SmoothStep(0f, .84f, Mathf.InverseLerp(.62f, 1f, v)));
+                    pixels[y * w + x] = new Color(0.03f, .055f, .09f, edge);
+                }
+                else
+                {
+                    float glow = Mathf.Max(0, 1f - Vector2.Distance(new Vector2(u, v), new Vector2(.9f, .88f)) * 1.32f);
+                    float grid = x % 8 == 0 || y % 8 == 0 ? .022f * v : 0;
+                    pixels[y * w + x] = new Color(.032f + glow * .05f + grid, .06f + glow * .095f + grid,
+                        .10f + glow * .13f + grid, 1);
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private void OnDestroy()
+        {
+            if (signalBackdrop) Destroy(signalBackdrop);
+            if (heroShade) Destroy(heroShade);
+            if (stickArt) Destroy(stickArt);
+        }
+
+        private void DrawHub(HeroSpec selected)
+        {
+            NewPage(false);
+            if (!heroShade) heroShade = MakeSignalTexture(true);
+            var shade = Stretch(page, "Виньетка", 0, 0, 0, 0).gameObject.AddComponent<RawImage>();
+            shade.texture = heroShade;
+            shade.raycastTarget = false;
+
+            Section("ШТАБ   /   СИГНАЛ АКТИВЕН", "ONE MORE", "ПРОТОКОЛ ВОЗВРАТА");
+            var record = Top(page, "Рекорд", 0, .5f, 226, 89, 36, 6);
+            var credits = Top(page, "Кредиты", .5f, 1, 226, 89, 6, 36);
+            Metric(record, "РЕКОРД", profile.Best.ToString());
+            Metric(credits, "КРЕДИТЫ", profile.Credits.ToString());
+            if (!string.IsNullOrEmpty(lastResult))
+                Caption(Top(page, "Последний результат", 0, 1, 331, 31, 36, 36), lastResult, 19, Paper);
+
+            // The hero stays a real model on the camera; the operation dock never covers the top half.
+            var dock = Bottom(page, "Операционный пульт", 0, 1, 20, 404, 28, 28);
+            Card(dock, true);
+            Caption(Top(dock, "Выбранный герой", 0, 1, 12, 42, 18, 18), selected.name, 28, Paper, bold: true);
+
+            var mode = Top(dock, "Режим", 0, .5f, 66, 70, 18, 6);
+            var map = Top(dock, "Арена", .5f, 1, 66, 70, 6, 18);
+            Control(mode, ModeName(selectedMode) + "   ›", () =>
+            {
+                selectedMode = selectedMode == RunMode.Endless ? RunMode.Sprint : RunMode.Endless;
+                DrawHub(selected);
+            }, kicker: "РЕЖИМ");
+            Control(map, catalog.biomes[biome].name + "   ›", () =>
+            {
+                biome = (biome + 1) % catalog.biomes.Length;
+                DrawHub(selected);
+            }, kicker: "АРЕНА");
+
+            Control(Top(dock, "Начать забег", 0, 1, 151, 75, 18, 18), "Начать забег   ›", () => StartRun(selectedMode), true);
+            Control(Top(dock, "Герои", 0, .5f, 242, 64, 18, 6), "Герои", () => ShowHeroes(0));
+            Control(Top(dock, "Пробуждение", .5f, 1, 242, 64, 6, 18), "Пробуждение", ShowAwakening);
+            Control(Top(dock, "Врата", 0, .5f, 320, 64, 18, 6), "Врата", ShowGates);
+            Control(Top(dock, "Настройки", .5f, 1, 320, 64, 6, 18), "Настройки", ShowSettings);
+        }
+
+        private static string ModeName(RunMode mode) =>
+            mode == RunMode.Endless ? "Бесконечный" : mode == RunMode.Gate ? "Врата" : "60 секунд";
+
+        private void DrawCombatHud()
+        {
+            var strip = Top(page, "Боевой HUD", 0, 1, 12, 162, 18, 18);
+            Card(strip, true);
+            combatTime = Caption(Top(strip, "Таймер", 0, .27f, 5, 52, 16, 5), "", 33, Ion, bold: true);
+            combatScore = Caption(Top(strip, "Счёт", .27f, .78f, 6, 49, 5, 6), "", 22, Paper);
+            pauseControl = Top(strip, "Пауза", .78f, 1, 9, 52, 2, 9);
+            Control(pauseControl, "Пауза", Pause, size: 20);
+            combatHealth = Caption(Top(strip, "Здоровье", 0, 1, 65, 26, 16, 16), "", 19, Paper);
+            healthFill = Meter(Top(strip, "Шкала здоровья", 0, 1, 92, 12, 16, 16), Ion);
+            combatXp = Caption(Top(strip, "Опыт", 0, 1, 111, 26, 16, 16), "", 18, Mist);
+            xpFill = Meter(Top(strip, "Шкала опыта", 0, 1, 138, 7, 16, 16), Pulse);
+            notice = Caption(Top(page, "Полученная ячейка", .08f, .92f, 185, 48), "", 21, Ion,
+                TextAnchor.MiddleCenter, true);
+            fusionControl = Bottom(page, "Синтез", .63f, 1, 21, 76, 4, 18);
+            Control(fusionControl, "Синтез   ›", ShowFusion, true);
+        }
+
+        private void ShowNotice(string message)
+        {
+            if (!notice) return;
+            notice.text = message;
+            noticeUntil = Time.unscaledTime + 2.7f;
+        }
+
+        private void RefreshHud()
+        {
+            if (!combatTime || run == null) return;
+            var loadout = run.Loadout;
+            int time = (int)run.Elapsed;
+            combatTime.text = $"{time / 60:00}:{time % 60:00}";
+            combatScore.text = $"{run.Score} очк.    ×{run.Combo}";
+            combatHealth.text = $"ЗДОРОВЬЕ  {Mathf.CeilToInt(loadout.Health)} / {loadout.Stats.health:0}";
+            combatXp.text = $"УР. {run.Level}    /    ОПЫТ {run.Experience}/{run.Level * 3}    /    ОСКОЛКИ {run.Collected}";
+            SetMeter(healthFill, loadout.Health, loadout.Stats.health);
+            healthFill.GetComponent<Graphic>().color = loadout.Health <= loadout.Stats.health * .25f ? Warning : Ion;
+            SetMeter(xpFill, run.Experience, run.Level * 3);
+            if (notice && Time.unscaledTime > noticeUntil && notice.text.Length != 0) notice.text = "";
+        }
+
+        private void ShowResults(RunSimulation finished, bool saved)
+        {
+            NewPage(true);
+            Section("СВОДКА  /  " + ModeName(finished.Mode), finished.Cleared ? "Врата пройдены" : "Забег окончен",
+                saved ? "Результат сохранён" : "Не удалось сохранить результат");
+            Metric(Top(page, "Очки", 0, 1, 235, 190, 36, 36), "ИТОГОВЫЙ СЧЁТ", finished.Score.ToString(), 72);
+            Metric(Top(page, "Уровень", 0, .5f, 444, 110, 36, 7), "УРОВЕНЬ", finished.Level.ToString());
+            Metric(Top(page, "Осколки", .5f, 1, 444, 110, 7, 36), "ОСКОЛКИ", finished.Collected.ToString());
+            Button("Повторить забег   ›", 620, () => StartRun(finished.Mode, finished.GateRank), true);
+            Back("В штаб", ShowMenu);
+        }
+
+        private void Section(string kicker, string title, string detail)
+        {
+            Caption(Top(page, "Раздел", 0, 1, 38, 29, 36, 36), kicker, 19, Ion, bold: true);
+            Header(title);
+            Caption(Top(page, "Описание", 0, 1, 165, 42, 36, 36), detail, 23, Mist);
+            Paint(Top(page, "Разделитель", 0, 1, 214, 2, 36, 36), Frame);
+        }
+
+        private void Header(string title) =>
+            Caption(Top(page, "Заголовок", 0, 1, 72, 90, 34, 34), title, 64, Paper, bold: true);
+
+        private Text Label(string title, float y, float height, int size) =>
+            Caption(Top(page, "Сообщение", 0, 1, y, height, 38, 38), title, size, Mist);
+
+        private Button Button(string title, float y, Action action, bool primary = false) =>
+            Control(Top(page, title, 0, 1, y, 72, 36, 36), title, action, primary);
+
+        private void Back(string title, Action action) =>
+            Control(Bottom(page, title, 0, 1, 24, 73, 36, 36), "‹   " + title, action);
+
+        private Button Row(string tag, string title, string detail, float y, Action action, bool featured = false, float height = 100)
+        {
+            var rect = Top(page, title, 0, 1, y, height, 36, 36);
+            var button = Control(rect, null, action, accented: featured);
+            var badge = MakeRect(rect, "Индекс", new Vector2(0, .5f), new Vector2(0, .5f),
+                new Vector2(13, -25), new Vector2(70, 25));
+            Paint(badge, Void);
+            Caption(Stretch(badge, "Ранг", 2, 0, 2, 0), tag, 21, featured ? Ion : Pulse, TextAnchor.MiddleCenter, true);
+            Caption(Top(rect, "Название", 0, 1, 8, 38, 87, 30), title, 29, Paper, bold: true);
+            Caption(Top(rect, "Подробности", 0, 1, 47, height - 53, 87, 31), detail, 20, Mist);
+            Caption(Top(rect, "Переход", 1, 1, 6, 39, -28, 8), "›", 25, Ion, TextAnchor.MiddleCenter, true);
+            return button;
+        }
+
+        private void Metric(RectTransform rect, string title, string value, int size = 33)
+        {
+            Card(rect);
+            Caption(Top(rect, "Единица", 0, 1, 8, 26, 14, 14), title, 17, Mist, bold: true);
+            Caption(Stretch(rect, "Значение", 14, 34, 14, 8), value, size, Paper, bold: true);
+        }
+
+        private Button Control(RectTransform rect, string title, Action action, bool primary = false,
+            string kicker = null, bool accented = false, int size = 27)
+        {
+            var panel = Card(rect, accented, primary);
+            panel.raycastTarget = true;
+            var button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = panel;
+            var states = button.colors;
+            states.normalColor = Color.white;
+            states.highlightedColor = new Color(.95f, .99f, 1);
+            states.pressedColor = new Color(.70f, .83f, .87f);
+            states.selectedColor = Color.white;
+            states.disabledColor = new Color(.49f, .56f, .61f, .8f);
+            states.fadeDuration = .08f;
+            button.colors = states;
+            button.onClick.AddListener(() => action());
+            if (title != null)
+            {
+                Color color = primary ? Void : Paper;
+                if (kicker != null)
+                    Caption(Top(rect, "Тип", 0, 1, 4, 24, 12, 12), kicker, 15, Mist, bold: true);
+                Caption(Stretch(rect, "Действие", 12, kicker != null ? 28 : 4, 12, 4), title, size,
+                    color, kicker != null ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, true);
+            }
+            return button;
+        }
+
+        private static Image Card(RectTransform rect, bool accent = false, bool primary = false)
+        {
+            Paint(Stretch(rect, "Контур", 0, 0, 0, 0), primary || accent ? Ion : Frame);
+            var surface = Paint(Stretch(rect, "Поверхность", 2, 2, 2, 2), primary ? Ion : SurfaceColor);
+            if (!primary)
+                Paint(Stretch(rect, "Маркер", 0, 9, 0, 9, .009f), accent ? Ion : Frame);
+            return surface;
+        }
+
+        private static RectTransform Meter(RectTransform rect, Color tint)
+        {
+            Paint(rect, Frame);
+            var fill = Stretch(rect, "Заполнение", 0, 0, 0, 0);
+            Paint(fill, tint);
+            return fill;
+        }
+
+        private static void SetMeter(RectTransform fill, double value, double maximum)
+        {
+            fill.anchorMax = new Vector2(maximum > 0 ? Mathf.Clamp01((float)(value / maximum)) : 0, 1);
+        }
+
+        private Text Caption(RectTransform rect, string value, int size, Color tint,
+            TextAnchor alignment = TextAnchor.MiddleLeft, bool bold = false)
+        {
+            var text = rect.gameObject.AddComponent<Text>();
+            text.font = font;
+            text.fontSize = size;
+            text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            text.alignment = alignment;
+            text.color = tint;
+            text.text = value;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = Mathf.Clamp(size - 9, 13, 20);
+            text.resizeTextMaxSize = size;
+            text.raycastTarget = false;
+            return text;
+        }
+
+        private static Image Paint(RectTransform rect, Color tint)
+        {
+            var graphic = rect.gameObject.AddComponent<Image>();
+            graphic.color = tint;
+            graphic.raycastTarget = false;
+            return graphic;
+        }
+
+        private static RectTransform Top(RectTransform parent, string name, float a, float b, float offset,
+            float height, float left = 0, float right = 0) =>
+            Edge(parent, name, a, b, offset, height, left, right, Pin.Top);
+
+        private static RectTransform Bottom(RectTransform parent, string name, float a, float b, float offset,
+            float height, float left = 0, float right = 0) =>
+            Edge(parent, name, a, b, offset, height, left, right, Pin.Bottom);
+
+        private static RectTransform Edge(RectTransform parent, string name, float a, float b, float offset,
+            float height, float left, float right, Pin pin)
+        {
+            float y = pin == Pin.Top ? 1 : 0;
+            return MakeRect(parent, name, new Vector2(a, y), new Vector2(b, y),
+                new Vector2(left, pin == Pin.Top ? -offset - height : offset),
+                new Vector2(-right, pin == Pin.Top ? -offset : offset + height));
+        }
+
+        private static RectTransform Stretch(RectTransform parent, string name, float left, float top,
+            float right, float bottom, float maxX = 1) =>
+            MakeRect(parent, name, Vector2.zero, new Vector2(maxX, 1), new Vector2(left, bottom), new Vector2(-right, -top));
+
+        private static RectTransform MakeRect(RectTransform parent, string name, Vector2 min, Vector2 max,
+            Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(parent, false);
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.offsetMin = offsetMin;
+            rect.offsetMax = offsetMax;
+            return rect;
+        }
+    }
+}

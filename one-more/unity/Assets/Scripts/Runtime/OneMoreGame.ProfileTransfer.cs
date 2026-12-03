@@ -13,16 +13,16 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             profileTransferOpen = true;
-            Header("СОХРАНЕНИЯ");
-            Label(feedback, 145, 95, 22);
+            Section("05.1  /  СИСТЕМА", "Сохранения", "Перенос и резервные копии профиля");
+            Label(feedback, 229, 54, 22);
             awaitingDocument = AndroidProfileDocuments.IsPending();
             if (awaitingDocument)
                 return;
-            Button("ИМПОРТИРОВАТЬ ПРОФИЛЬ", 264, () => OpenProfileDocument(false));
-            Button("ЭКСПОРТИРОВАТЬ ПРОФИЛЬ", 346, () => OpenProfileDocument(true));
+            Row("01", "Импортировать", "ВЫБРАТЬ ФАЙЛ ПРОФИЛЯ", 297, () => OpenProfileDocument(false));
+            Row("02", "Экспортировать", "СОХРАНИТЬ КОПИЮ ПРОФИЛЯ", 411, () => OpenProfileDocument(true));
             if (Profile.TryReadBeforeImport(profilePath, catalog, out Profile previous))
-                Button("ВОССТАНОВИТЬ ПРОШЛЫЙ ПРОФИЛЬ", 428, () => PreviewProfile(previous));
-            Button("НАЗАД", 528, ShowSettings);
+                Row("03", "Восстановить", "ВЕРНУТЬ ПРОФИЛЬ ДО ИМПОРТА", 525, () => PreviewProfile(previous));
+            Back("К настройкам", ShowSettings);
         }
 
         private void OpenProfileDocument(bool export)
@@ -81,11 +81,13 @@ namespace OneMore.UnityPort
         private void PreviewProfile(Profile incoming)
         {
             NewPage(true);
-            Header("ЗАМЕНА ПРОФИЛЯ");
-            Label("ТЕКУЩИЙ ПРОФИЛЬ\n" + ProfileSummary(profile), 155, 110, 22);
-            Label("ВЫБРАННЫЙ ПРОФИЛЬ\n" + ProfileSummary(incoming), 280, 110, 22);
-            Label("Перед заменой игра сохранит предыдущий профиль", 410, 62, 18);
-            Button("ЗАМЕНИТЬ ПРОФИЛЬ", 505, () =>
+            Section("05.2  /  СИСТЕМА", "Замена профиля", "Проверь данные перед заменой");
+            Metric(Top(page, "Текущий профиль", 0, 1, 244, 145, 36, 36),
+                "ТЕКУЩИЙ ПРОФИЛЬ", ProfileSummary(profile), 25);
+            Metric(Top(page, "Выбранный профиль", 0, 1, 405, 145, 36, 36),
+                "ВЫБРАННЫЙ ПРОФИЛЬ", ProfileSummary(incoming), 25);
+            Label("Перед заменой игра сохранит предыдущий профиль", 566, 62, 20);
+            Button("Заменить профиль", 652, () =>
             {
                 if (!incoming.TryInstall(profilePath, catalog, profile))
                 {
@@ -96,7 +98,7 @@ namespace OneMore.UnityPort
                 lastResult = "ПРОФИЛЬ ЗАГРУЖЕН";
                 ShowMenu();
             }, true);
-            Button("ОТМЕНА", 587, () => ShowProfileTransfer());
+            Back("Отмена", () => ShowProfileTransfer());
         }
 
         private string ProfileSummary(Profile value) =>

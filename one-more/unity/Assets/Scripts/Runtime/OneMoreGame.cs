@@ -11,9 +11,6 @@ namespace OneMore.UnityPort
 {
     public sealed partial class OneMoreGame : MonoBehaviour
     {
-        private static readonly Color Ink = new Color(.065f, .09f, .12f, .97f);
-        private static readonly Color Brass = new Color(.63f, .31f, .18f, 1f);
-        private static readonly Color Type = new Color(.98f, .93f, .85f);
         private static readonly string[] Vehicles = { "buggy", "hovercraft", "tank", "mech" };
         private static readonly string[] Models = { "enemy", "enemy_fast", "enemy_armored", "boss_overlord", "boss_crystal", "boss_inferno", "crate" };
         private static readonly string[] GateNames = { "E", "D", "C", "B", "A", "S", "SS" };
@@ -35,8 +32,6 @@ namespace OneMore.UnityPort
         private AudioSource music;
         private Canvas canvas;
         private RectTransform page;
-        private Text hud;
-        private Text notice;
         private Font font;
         private string profilePath;
         private int biome;
@@ -92,8 +87,7 @@ namespace OneMore.UnityPort
             var scaler = root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(720, 1280);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = .2f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             if (EventSystem.current == null)
                 new GameObject("Ввод", typeof(EventSystem), typeof(StandaloneInputModule));
         }
@@ -124,36 +118,26 @@ namespace OneMore.UnityPort
             view.transform.position = new Vector3(3.2f, 2.8f, -9f);
             view.transform.LookAt(new Vector3(0, -.2f, 0));
             Play("Idle");
-            NewPage(false);
-            Header("ONE MORE");
-            Label("РЕКОРД " + profile.Best + "  ·  КРЕДИТЫ " + profile.Credits + "\n" + lastResult, 135, 85, 23);
-            Label(modelSpec.name, 540, 43, 26);
-            Button("ИГРАТЬ", 598, () => StartRun(selectedMode), true);
-            Button(selectedMode == RunMode.Endless ? "РЕЖИМ  ·  БЕСКОНЕЧНЫЙ" : "РЕЖИМ  ·  60 СЕКУНД", 670, () =>
-            {
-                selectedMode = selectedMode == RunMode.Endless ? RunMode.Sprint : RunMode.Endless;
-                ShowMenu();
-            });
-            Button("КАРТА  ·  " + catalog.biomes[biome].name, 742, () => { biome = (biome + 1) % catalog.biomes.Length; ShowMenu(); });
-            Button("КОЛЛЕКЦИЯ ГЕРОЕВ", 814, () => ShowHeroes(0));
-            Button("ПРОБУЖДЕНИЕ", 886, ShowAwakening);
-            Button("ВРАТА", 958, ShowGates);
-            Button("НАСТРОЙКИ", 1030, ShowSettings);
+            DrawHub(modelSpec);
         }
 
         private void ShowHeroes(int start)
         {
             NewPage(true);
-            Header("КОЛЛЕКЦИЯ");
+            Section("02  /  СОСТАВ", "Коллекция", $"Кредиты   {profile.Credits}     /     Героев   {profile.Owned.Count}");
             for (int i = start; i < Math.Min(start + 5, catalog.heroes.Length); i++)
             {
                 var entry = catalog.heroes[i];
-                string state = profile.Owned.Contains(i) ? i == profile.Selected ? " · ВЫБРАН" : "" : " · " + entry.cost + " КР.";
-                Button(entry.name + state, 216 + (i - start) * 81, () => Select(entry, start));
+                bool owned = profile.Owned.Contains(i);
+                bool selected = i == profile.Selected;
+                string state = selected ? "В АКТИВНОМ СОСТАВЕ" : owned ? "ДОСТУПЕН ДЛЯ ВЫБОРА" : $"ОТКРЫТЬ   {entry.cost} КР.";
+                var card = Row($"{i + 1:00}", entry.name, state, 237 + (i - start) * 114,
+                    () => Select(entry, start), selected);
+                card.interactable = owned || profile.Credits >= entry.cost;
             }
             if (catalog.heroes.Length > 5)
-                Button(start == 0 ? "ДАЛЬШЕ" : "ПРЕДЫДУЩИЕ", 650, () => ShowHeroes(start == 0 ? 5 : 0));
-            Button("НАЗАД", 730, ShowMenu);
+                Button(start == 0 ? "Следующая страница  ›" : "‹  Предыдущая страница", 822, () => ShowHeroes(start == 0 ? 5 : 0));
+            Back("В штаб", ShowMenu);
         }
 
         private void Select(HeroSpec entry, int pageIndex)
@@ -179,14 +163,15 @@ namespace OneMore.UnityPort
         private void ShowAwakening()
         {
             NewPage(true);
-            Header("ПРОБУЖДЕНИЕ");
-            Label("УРОВЕНЬ " + profile.HunterLevel + "  ·  ОЧКИ " + profile.Points + "\nОПЫТ " +
-                profile.HunterXp + " / " + profile.HunterLevel * 100, 145, 90, 25);
-            string[] attributes = { "СИЛА", "ЖИВУЧЕСТЬ", "ЛОВКОСТЬ", "ЧУТЬЁ", "БРОНЯ" };
+            Section("03  /  РАЗВИТИЕ", "Пробуждение", $"Уровень {profile.HunterLevel}   /   Свободные очки: {profile.Points}");
+            var meter = Top(page, "Опыт охотника", 0, 1, 237, 13, 36, 36);
+            var fill = Meter(meter, Ion);
+            SetMeter(fill, profile.HunterXp, profile.HunterLevel * 100);
+            string[] attributes = { "Сила", "Живучесть", "Ловкость", "Чутьё", "Броня" };
             for (int i = 0; i < attributes.Length; i++)
             {
                 int stat = i;
-                Button(attributes[i] + "  ·  " + profile.Stats[i] + "  +", 247 + i * 75, () =>
+                var card = Row($"{i + 1:00}", attributes[i], $"ТЕКУЩЕЕ ЗНАЧЕНИЕ   {profile.Stats[i]}", 285 + i * 95, () =>
                 {
                     if (profile.Points <= 0 || profile.Stats[stat] >= 3000) return;
                     profile.Stats[stat]++;
@@ -197,53 +182,59 @@ namespace OneMore.UnityPort
                         profile.Points++;
                     }
                     ShowAwakening();
-                });
+                }, height: 83);
+                card.interactable = profile.Points > 0 && profile.Stats[i] < 3000;
             }
-            Button("СИСТЕМНЫЕ ЗАДАНИЯ", 665, ShowQuests);
-            Button("НАЗАД", 740, ShowMenu);
+            Button("Системные задания  ›", 777, ShowQuests, true);
+            Back("В штаб", ShowMenu);
         }
 
         private void ShowQuests()
         {
             NewPage(true);
-            Header("СИСТЕМНЫЕ ЗАДАНИЯ");
-            string[] names = { "ПОБЕДИТЬ ВРАГОВ", "ЗАВЕРШИТЬ ЗАБЕГИ", "НАБРАТЬ ОЧКИ" };
+            Section("03.1  /  РАЗВИТИЕ", "Задания", "Награды выдаются за завершённые цели");
+            string[] names = { "Победить врагов", "Завершить забеги", "Набрать очки" };
             for (int i = 0; i < names.Length; i++)
             {
                 int quest = i;
                 long progress = profile.QuestProgress[i];
                 long target = profile.QuestTarget(i);
                 long tier = profile.QuestTiers[i] + 1;
-                var button = Button(names[i] + "  ·  " + Math.Min(progress,target) + " / " + target +
-                    "\n+" + 100 * tier + " ОПЫТА  ·  +" + 50 * tier + " КР.", 212 + i * 95, () =>
+                bool ready = progress >= target && tier <= 1000;
+                var card = Row($"{i + 1:00}", names[i],
+                    $"{Math.Min(progress, target)} / {target}   ·   +{100 * tier} ОП   +{50 * tier} КР.", 237 + i * 118, () =>
                     {
                         profile.TryClaimQuest(quest, Save);
                         ShowQuests();
-                    });
-                button.interactable = progress >= target && tier <= 1000;
+                    }, ready);
+                card.interactable = ready;
+                var track = Top(card.GetComponent<RectTransform>(), "Прогресс", 0, 1, 84, 5, 88, 18);
+                SetMeter(Meter(track, Ion), progress, target);
             }
-            Button("НАЗАД", 530, ShowAwakening);
+            Back("К пробуждению", ShowAwakening);
         }
 
         private void ShowGates()
         {
             NewPage(true);
-            Header("ВРАТА");
+            Section("04  /  ИСПЫТАНИЯ", "Врата", $"Уровень охотника   {profile.HunterLevel}");
             for (int i = 0; i < catalog.gateLevels.Length; i++)
             {
                 int rank = i;
-                var button = Button("РАНГ " + GateNames[i] + "  ·  УРОВЕНЬ " + catalog.gateLevels[i] +
-                    "  ·  ПОБЕДЫ " + profile.GateWins[i], 180 + i * 72, () => StartRun(RunMode.Gate, rank));
-                button.interactable = profile.HunterLevel >= catalog.gateLevels[i];
+                bool open = profile.HunterLevel >= catalog.gateLevels[i];
+                var card = Row(GateNames[i], open ? "Войти во врата" : "Врата закрыты",
+                    $"УРОВЕНЬ {catalog.gateLevels[i]}   ·   ПОБЕДЫ {profile.GateWins[i]}",
+                    226 + i * 90, () => StartRun(RunMode.Gate, rank), height: 80);
+                card.interactable = open;
             }
-            Button("НАЗАД", 711, ShowMenu);
+            Back("В штаб", ShowMenu);
         }
 
         private void ShowSettings()
         {
             NewPage(true);
-            Header("НАСТРОЙКИ");
-            Button("ЛИМИТ КАДРОВ  ·  " + Application.targetFrameRate, 205, () =>
+            Section("05  /  СИСТЕМА", "Настройки", "Экран, звук и перенос профиля");
+            Row("01", "Лимит кадров", $"{Application.targetFrameRate} КАДР/С   ·   НАЖМИ, ЧТОБЫ СМЕНИТЬ", 237, () =>
             {
                 int[] limits = { 30, 60, 90, 120, 144 };
                 int index = Array.IndexOf(limits, Application.targetFrameRate);
@@ -252,18 +243,19 @@ namespace OneMore.UnityPort
                 PlayerPrefs.Save();
                 ShowSettings();
             });
-            var audio = Button(music.isPlaying ? "ОСТАНОВИТЬ СИГНАЛ ВЕГИ" : "▶  СИГНАЛ ВЕГИ", 287, () =>
+            var audio = Row("02", "Сигнал Веги", music.clip == null ? "ТРЕК НЕДОСТУПЕН" :
+                music.isPlaying ? "МУЗЫКА ВКЛЮЧЕНА" : "МУЗЫКА ВЫКЛЮЧЕНА", 351, () =>
             {
                 if (music.isPlaying) music.Stop();
                 else music.Play();
                 PlayerPrefs.SetInt("music-on", music.isPlaying ? 1 : 0);
                 PlayerPrefs.Save();
                 ShowSettings();
-            });
+            }, music.isPlaying);
             audio.interactable = music.clip != null;
             if (AndroidProfileDocuments.Available)
-                Button("СОХРАНЕНИЯ", 395, () => ShowProfileTransfer());
-            Button("НАЗАД", 477, ShowMenu);
+                Row("03", "Сохранения", "ИМПОРТ, ЭКСПОРТ И ВОССТАНОВЛЕНИЕ", 465, () => ShowProfileTransfer());
+            Back("В штаб", ShowMenu);
         }
 
         private void StartRun(RunMode mode, int gate = 0)
@@ -293,10 +285,7 @@ namespace OneMore.UnityPort
             hasOfferPage = false;
             fusionPage = false;
             NewPage(false);
-            hud = Label("", 13, 135, 23);
-            notice = Label("", 150, 70, 18);
-            BottomButton("СИНТЕЗ", ShowFusion, 20, 200);
-            BottomButton("ПАУЗА", Pause, 234, 200);
+            DrawCombatHud();
             BuildStick();
             RefreshHud();
         }
@@ -311,29 +300,30 @@ namespace OneMore.UnityPort
         private void DrawRecipes(int start, string message)
         {
             NewPage(true);
-            Header("СИНТЕЗ");
-            Label("КРЕДИТЫ " + profile.Credits + "\n" + message, 150, 72, 22);
+            Section("ПОЛЕВАЯ ЛАБОРАТОРИЯ", "Синтез", $"Кредиты   {profile.Credits}");
+            Label(message, 212, 43, 21);
             for (int i = start; i < Math.Min(start + 5, catalog.recipes.Length); i++)
             {
                 var recipe = catalog.recipes[i];
                 string components = string.Join(" + ", Array.ConvertAll(recipe.ingredients, id => catalog.abilities[id].name));
-                Button(recipe.name + " · " + recipe.cost + " КР.\n" + components, 231 + (i - start) * 77, () =>
+                Row($"{i + 1:00}", $"{recipe.name}   /   {recipe.cost} кр.", components, 269 + (i - start) * 105, () =>
                 {
                     bool bought = run.Loadout.Buy(recipe.id, profile, Save);
-                    DrawRecipes(start, bought ? "РАНГ " + run.Loadout.Rank(recipe.id) : "НУЖНЫ КОМПОНЕНТЫ И КРЕДИТЫ");
-                });
+                    DrawRecipes(start, bought ? "Новый ранг: " + run.Loadout.Rank(recipe.id) : "Нужны компоненты и кредиты");
+                }, height: 94);
             }
-            Button(start == 0 ? "ДАЛЬШЕ" : "ПРЕДЫДУЩИЕ", 650, () => DrawRecipes(start == 0 ? 5 : 0, ""));
-            Button("В БОЙ", 725, Resume);
+            Button(start == 0 ? "Следующая страница  ›" : "‹  Предыдущая страница", 810,
+                () => DrawRecipes(start == 0 ? 5 : 0, ""));
+            Back("К забегу", Resume);
         }
 
         private void Pause()
         {
             run.Paused = true;
             NewPage(true);
-            Header("ПАУЗА");
-            Button("ПРОДОЛЖИТЬ", 350, Resume, true);
-            Button("В АНГАР", 430, ShowMenu);
+            Section("ЗАБЕГ ПРИОСТАНОВЛЕН", "Пауза", $"Очки   {run.Score}     /     Уровень   {run.Level}");
+            Row("01", "Продолжить", "ВЕРНУТЬСЯ В ЗАБЕГ", 340, Resume, true);
+            Row("02", "Выйти в штаб", "ТЕКУЩИЙ ЗАБЕГ БУДЕТ ЗАВЕРШЁН", 460, ShowMenu);
         }
 
         private void Resume()
@@ -346,18 +336,20 @@ namespace OneMore.UnityPort
         {
             hasOfferPage = true;
             NewPage(true);
-            Header("ПОВЫШЕНИЕ УРОВНЯ");
+            Section("ЗАБЕГ  /  УСИЛЕНИЕ", $"Уровень {run.Level}", "Выбери одно усиление для этого забега");
             for (int slot = 0; slot < run.Offers.Count; slot++)
             {
                 int choice = slot;
                 var offer = catalog.abilities[run.Offers[slot]];
-                Button(offer.name + "\n" + offer.description, 360 + slot * 90, () => { run.Choose(choice); ShowCombat(); });
+                Row($"{slot + 1:00}", offer.name, offer.description, 280 + slot * 154,
+                    () => { run.Choose(choice); ShowCombat(); }, height: 133);
             }
         }
 
         private void Update()
         {
             if (suspended) return;
+            UpdateSafeArea();
             PollProfileTransfer();
             if (run == null || !hero) return;
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -378,9 +370,10 @@ namespace OneMore.UnityPort
             {
                 run.RecordResult(profile);
                 bool saved = Save();
-                lastResult = (run.Cleared ? "ВРАТА ПРОЙДЕНЫ" : "ПОСЛЕДНИЙ ЗАБЕГ") + "  " + run.Score +
-                    (saved ? "" : "\nПРОФИЛЬ НЕ СОХРАНЁН");
-                ShowMenu();
+                var finished = run;
+                lastResult = saved ? $"Последний забег  /  {finished.Score} очков" : "Профиль не сохранён";
+                run = null;
+                ShowResults(finished, saved);
                 return;
             }
             if (run.Choosing && !hasOfferPage)
@@ -427,6 +420,7 @@ namespace OneMore.UnityPort
                 var touch = Input.GetTouch(i);
                 var cursor = new FieldPoint(touch.position.x / Screen.width, touch.position.y / Screen.width);
                 if (touch.phase == TouchPhase.Began && fingerId < 0 && touch.position.y > Screen.height * .14f
+                    && !OnCombatControls(touch.position)
                     && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(touch.fingerId)))
                 {
                     fingerId = touch.fingerId;
@@ -462,7 +456,7 @@ namespace OneMore.UnityPort
                         Vector2 axis = new Vector2((x + .5f) / size - .5f, (y + .5f) / size - .5f);
                         float radius = axis.magnitude * 2f;
                         float alpha = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.93f,1f,radius));
-                        colors[y * size + x] = new Color(.32f,.42f,.51f,alpha);
+                        colors[y * size + x] = new Color(.27f, .86f, .79f, alpha * (radius > .80f ? .82f : .28f));
                     }
                 stickArt.SetPixels(colors);
                 stickArt.Apply(false, true);
@@ -733,114 +727,5 @@ namespace OneMore.UnityPort
         private static Color Html(string value, Color fallback) => ColorUtility.TryParseHtmlString(value, out Color color) ? color : fallback;
         private bool Save() => profile.TrySave(profilePath, catalog);
 
-        private void ShowNotice(string message)
-        {
-            if (!notice) return;
-            notice.text = message;
-            noticeUntil = Time.unscaledTime + 2.7f;
-        }
-
-        private void RefreshHud()
-        {
-            if (!hud) return;
-            var loadout = run.Loadout;
-            int time = (int)run.Elapsed;
-            hud.text = $"ONE MORE  ·  {time / 60:00}:{time % 60:00}  ·  УР. {run.Level}\n" +
-                $"ОЧКИ {run.Score}  ·  ОСКОЛКИ {run.Collected}  ·  КОМБО ×{run.Combo}\n" +
-                $"ЗДОРОВЬЕ {Mathf.CeilToInt(loadout.Health)} / {loadout.Stats.health:0}  ·  ОПЫТ {run.Experience} / {run.Level * 3}";
-            if (notice && Time.unscaledTime > noticeUntil) notice.text = "";
-        }
-
-        private void NewPage(bool dark)
-        {
-            if (page)
-            {
-                page.gameObject.SetActive(false);
-                Destroy(page.gameObject);
-            }
-            hud = null;
-            notice = null;
-            stick = null;
-            knob = null;
-            profileTransferOpen = false;
-            page = new GameObject("Панель", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
-            page.SetParent(canvas.transform, false);
-            Rect safe = Screen.safeArea;
-            page.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
-            page.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
-            page.offsetMin = Vector2.zero;
-            page.offsetMax = Vector2.zero;
-            var background = page.GetComponent<Image>();
-            background.color = dark ? Ink : Color.clear;
-            background.raycastTarget = dark;
-        }
-
-        private void Header(string title) => Label(title, 38, 96, 46);
-
-        private Text Label(string title, float y, float height, int size)
-        {
-            RectTransform rect = UiRect("Надпись", 25, y, -25, height, false);
-            var label = rect.gameObject.AddComponent<Text>();
-            label.font = font;
-            label.fontSize = size;
-            label.alignment = TextAnchor.MiddleCenter;
-            label.color = Type;
-            label.text = title;
-            label.raycastTarget = false;
-            return label;
-        }
-
-        private Button Button(string title, float y, Action action, bool primary = false)
-        {
-            return MakeButton(UiRect(title, 32, y, -32, 60, false), title, action, primary);
-        }
-
-        private void BottomButton(string title, Action action, float x, float width)
-        {
-            MakeButton(UiRect(title, x, 20f, width, 60f, true), title, action, false);
-        }
-
-        private Button MakeButton(RectTransform rect, string title, Action action, bool primary)
-        {
-            var button = rect.gameObject.AddComponent<Button>();
-            var image = rect.gameObject.AddComponent<Image>();
-            image.color = primary ? Brass : Ink;
-            button.targetGraphic = image;
-            button.onClick.AddListener(() => action());
-            var text = new GameObject("Текст", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-            text.rectTransform.SetParent(rect, false);
-            text.rectTransform.anchorMin = Vector2.zero;
-            text.rectTransform.anchorMax = Vector2.one;
-            text.rectTransform.offsetMin = new Vector2(6, 2);
-            text.rectTransform.offsetMax = new Vector2(-6, -2);
-            text.font = font;
-            text.fontSize = 23;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.color = Type;
-            text.text = title;
-            text.raycastTarget = false;
-            return button;
-        }
-
-        private RectTransform UiRect(string title, float x, float y, float width, float height, bool bottom)
-        {
-            var rect = new GameObject(title, typeof(RectTransform)).GetComponent<RectTransform>();
-            rect.SetParent(page, false);
-            if (bottom)
-            {
-                rect.anchorMin = rect.anchorMax = Vector2.zero;
-                rect.pivot = Vector2.zero;
-                rect.anchoredPosition = new Vector2(x, y);
-                rect.sizeDelta = new Vector2(width, height);
-            }
-            else
-            {
-                rect.anchorMin = new Vector2(0, 1);
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = new Vector2(x, -y - height);
-                rect.offsetMax = new Vector2(width, -y);
-            }
-            return rect;
-        }
     }
 }
