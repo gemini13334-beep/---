@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace OneMore.Core
@@ -156,15 +157,22 @@ namespace OneMore.Core
         public bool Blocks(Vector2 from, Vector2 to, float radius = 0f) =>
             Hit(from, to - from, radius, out _, out _) != null;
 
-        public Vector2 Move(Vector2 from, Vector2 displacement, float radius)
+        public Vector2 Move(Vector2 from, Vector2 displacement, float radius,
+            List<(Vector2 point, float fraction)> corners = null)
         {
             // Swept radius-expanded boxes, so even fast movement cannot tunnel through thin barriers.
+            float fractionUsed = 0;
             for (int contact = 0; contact < 3 && displacement.LengthSquared() > 1e-10f; contact++)
             {
                 if (Hit(from, displacement, radius, out float fraction, out Vector2 normal) == null)
                     return from + displacement;
                 float before = Math.Max(0, fraction - .003f / displacement.Length());
                 from += displacement * before;
+                if (corners != null)
+                {
+                    fractionUsed += (1f - fractionUsed) * fraction;
+                    corners.Add((from, fractionUsed));
+                }
                 displacement *= 1f - fraction;
                 float inward = Vector2.Dot(displacement, normal);
                 if (inward < 0) displacement -= normal * inward;

@@ -18,26 +18,28 @@ namespace OneMore.UnityPort
         private SavedRun pendingCheckpoint;
         private float nextCheckpointAt;
         private bool checkpointWarning;
+        private bool preserveCheckpointBackup;
         private const float CheckpointInterval = 4f;
 
         private void OpenCheckpointStore()
         {
             checkpointStore = new RunCheckpointStore(Path.Combine(Application.persistentDataPath, "active-run.save"));
             pendingCheckpoint = null;
+            preserveCheckpointBackup = false;
             foreach (string text in checkpointStore.ReadCandidates())
             {
-                SavedRun candidate;
+                SavedRun candidate = null;
                 try { candidate = JsonUtility.FromJson<SavedRun>(text); }
-                catch (ArgumentException) { continue; }
-                if (candidate?.checkpoint == null || string.IsNullOrEmpty(profile.CheckpointOwner) ||
-                    !string.Equals(candidate.owner, profile.CheckpointOwner, StringComparison.Ordinal) ||
-                    string.Equals(candidate.checkpoint.runId,profile.LastSettledRunId,StringComparison.Ordinal))
-                    continue;
-                if (RestoreCandidate(candidate, out _, out _))
+                catch (ArgumentException) { }
+                if (candidate?.checkpoint != null && !string.IsNullOrEmpty(profile.CheckpointOwner) &&
+                    string.Equals(candidate.owner, profile.CheckpointOwner, StringComparison.Ordinal) &&
+                    !string.Equals(candidate.checkpoint.runId, profile.LastSettledRunId, StringComparison.Ordinal) &&
+                    RestoreCandidate(candidate, out _, out _))
                 {
                     pendingCheckpoint = candidate;
                     break;
                 }
+                preserveCheckpointBackup = true;
             }
         }
 
@@ -69,10 +71,11 @@ namespace OneMore.UnityPort
             if (EnsureCheckpointOwner())
             {
                 var snapshot = new SavedRun {owner = profile.CheckpointOwner, checkpoint = current.CaptureCheckpoint()};
-                if (checkpointStore.Write(JsonUtility.ToJson(snapshot)))
+                if (checkpointStore.Write(JsonUtility.ToJson(snapshot), preserveCheckpointBackup))
                 {
                     pendingCheckpoint = snapshot;
                     checkpointWarning = false;
+                    preserveCheckpointBackup = false;
                     return;
                 }
             }
@@ -88,6 +91,7 @@ namespace OneMore.UnityPort
         {
             if (checkpointStore != null && !checkpointStore.Clear()) return false;
             pendingCheckpoint = null;
+            preserveCheckpointBackup = false;
             return true;
         }
 

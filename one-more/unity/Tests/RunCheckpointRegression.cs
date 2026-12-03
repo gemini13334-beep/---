@@ -134,6 +134,11 @@ internal static class RunCheckpointRegression
                 store.ReadCandidates().SequenceEqual(new[] { "восстановленная точка", "прошлая точка" });
             report(oldPreserved && store.Clear() && !store.ReadCandidates().Any(),
                 "A corrupted primary falls back and does not overwrite the valid recovery while saving again");
+            bool afterInvalidCheckpoint = store.Write("проверенная точка") && store.Write("непригодный JSON") &&
+                store.Write("новая проверенная точка", preserveBackup: true);
+            File.AppendAllText(activePath, "corrupted");
+            report(afterInvalidCheckpoint && store.ReadCandidates().SequenceEqual(new[] { "проверенная точка" }),
+                "A primary rejected by the caller cannot overwrite the usable backup on the first new save");
         }
         finally
         {

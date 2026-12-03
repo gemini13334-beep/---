@@ -44,7 +44,7 @@ namespace OneMore.Core
             catch (DecoderFallbackException) { return null; }
         }
 
-        public bool Write(string text)
+        public bool Write(string text, bool preserveBackup = false)
         {
             if (string.IsNullOrEmpty(text)) return false;
             byte[] bytes = StrictUtf8.GetBytes(text);
@@ -62,8 +62,8 @@ namespace OneMore.Core
                 }
                 if (File.Exists(path))
                 {
-                    // Preserve the last readable backup when it was used to recover a bad primary.
-                    string backup = ReadOne(path) == null ? null : path + ".backup";
+                    // A valid checksum does not guarantee that the primary can restore the run.
+                    string backup = preserveBackup || ReadOne(path) == null ? null : path + ".backup";
                     File.Replace(temporary, path, backup);
                 }
                 else File.Move(temporary, path);

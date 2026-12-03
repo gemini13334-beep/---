@@ -62,6 +62,7 @@ namespace OneMore.Core
         private readonly List<int> offers = new List<int>(3);
         private readonly RunGrowth growth = new RunGrowth();
         public RunEcho Echo { get; } = new RunEcho();
+        private readonly List<(Vector2 point, float fraction)> movementCorners = new List<(Vector2, float)>(3);
         private readonly CheckpointRandom upgradeRandom;
         private int sequence;
         private int waves;
@@ -193,8 +194,10 @@ namespace OneMore.Core
             if (vehicleRemaining > 0) vehicleRemaining -= dt;
             float boost = vehicleRemaining > 0 ? VehicleSpeed[vehicleKind] : 0f;
             Vector2 movement = direction * dt * (6f + stats.speed + boost);
-            Position = Clamp(arena == null ? Position + movement : arena.Move(Position, movement, PlayerRadius), catalog.bounds);
-            Echo.Step(dt,Position);
+            movementCorners.Clear();
+            Position = Clamp(arena == null ? Position + movement : arena.Move(Position, movement, PlayerRadius, movementCorners),
+                catalog.bounds);
+            Echo.Step(dt, Position, movementCorners);
             int stage = Stage(Level);
             TickWave(dt,stage);
             if (Elapsed >= 45 && !bossSpawned)
@@ -375,8 +378,7 @@ namespace OneMore.Core
                 // Contact, pulse damage and targeting must all use the post-movement position.
                 distance = Vector2.Distance(actor.Position, Position);
                 bool visible = arena == null || !arena.Blocks(actor.Position, Position);
-                if (visible && distance < .9f)
-                    Damage(dt * (actor.Boss ? 24 : 12), stage);
+                bool wasWarning = actor.TelegraphActive;
                 if (actor.Boss)
                 {
                     if (actor.TelegraphActive && Elapsed >= actor.TelegraphUntil)
@@ -392,6 +394,8 @@ namespace OneMore.Core
                         actor.TelegraphActive = true;
                     }
                 }
+                if (visible && distance < .9f && !wasWarning && !actor.TelegraphActive)
+                    Damage(dt * (actor.Boss ? 24 : 12), stage);
                 if (visible && distance < range)
                 {
                     nearest = actor;

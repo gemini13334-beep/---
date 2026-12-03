@@ -64,6 +64,8 @@ BossRulesRegression.Check(Check);
 SpawnNetworkRegression.Check(catalog, Check);
 ArenaCollisionRegression.CheckBiomes(city, catalog.bounds, Check);
 RunLoopRegression.Check(catalog, Check);
+RunLoopRegression.CheckDepot(catalog, city, Check);
+RunLoopRegression.CheckOriginal(catalog, city, Check);
 Check(catalog.IsPlayable(), "The game catalog satisfies boot-time checks");
 int[] originalIngredients = catalog.recipes[0].ingredients;
 catalog.recipes[0].ingredients = new[] { originalIngredients[0], originalIngredients[0] };
