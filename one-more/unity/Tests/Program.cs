@@ -30,6 +30,34 @@ Check(InterfaceRules.ScrollHeight(760, 510) == 760 &&
 var catalog = JsonSerializer.Deserialize<Catalog>(
     File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog.json")),
     new JsonSerializerOptions { IncludeFields = true });
+var city = JsonSerializer.Deserialize<ArenaLayout>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "city-layout.json")),
+    new JsonSerializerOptions { IncludeFields = true });
+Check(city.IsValid(1, catalog.bounds) && city.obstacles.Length == 24 && city.IsFree(Vector2.Zero, 1f),
+    "Depot map has 24 valid obstacles and a clear spawn");
+var wall = city.obstacles[1];
+var beforeWall = new Vector2(wall.x, 3f);
+var dash = city.Move(beforeWall, new Vector2(0, 9f), .43f);
+Check(dash.Y < wall.z - wall.depth / 2 - .43f && city.IsFree(dash, .43f),
+    "Fast traversal cannot tunnel through a thin concrete barrier");
+var slide = city.Move(new Vector2(4.1f, 4.5f), new Vector2(4.5f, 3f), .43f);
+Check(slide.X > 5.2f && slide.Y < 5.23f && city.IsFree(slide, .43f),
+    "Diagonal movement slides along the concrete instead of freezing");
+var afterWall = new Vector2(wall.x, 9.5f);
+Check(city.Blocks(beforeWall, afterWall) && !city.Blocks(new Vector2(0, 3), new Vector2(0, 9.5f)),
+    "Walls occlude line of sight but intersections remain open");
+var spawn = city.FindFree(new Vector2(wall.x, wall.z), .36f, catalog.bounds);
+Check(city.IsFree(spawn, .36f) && Vector2.Distance(spawn, new Vector2(wall.x, wall.z)) < 3,
+    "An enemy spawned inside a prop is relocated to open ground");
+var route = beforeWall;
+for (int i = 0; i < 140; i++) route = city.Steer(route, afterWall, .17f, .36f);
+Check(Vector2.Distance(route, afterWall) < .6f && city.IsFree(route, .36f),
+    "Enemy detour rounds an isolated barrier");
+var depotRun = new RunSimulation(catalog, Profile.Load(Path.Combine(Path.GetTempPath(), Guid.NewGuid()+".cfg"), catalog), RunMode.Endless, 1, 41, arena: city);
+Check(depotRun.Items.All(i => city.IsFree(i.Position,.19f)), "Depot crates are not placed inside static props");
+for (int i = 0; i < 87; i++) depotRun.Step(.05f, i < 18 ? Vector2.UnitX : Vector2.UnitY);
+Check(city.IsFree(depotRun.Position,.43f) && depotRun.Enemies.All(e => city.IsFree(e.Position,.36f)) &&
+    depotRun.Position.Y > 5.0f && depotRun.Position.Y < 5.23f, "Live Depot simulation blocks player movement and keeps enemies outside colliders");
+
 Check(catalog.IsPlayable(), "The game catalog satisfies boot-time checks");
 int[] originalIngredients = catalog.recipes[0].ingredients;
 catalog.recipes[0].ingredients = new[] { originalIngredients[0], originalIngredients[0] };

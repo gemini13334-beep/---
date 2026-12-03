@@ -42,6 +42,9 @@ namespace OneMore.Core
         private static readonly float[] VehicleSpeed = { 4f, 6f, 1.5f, 2.5f };
         private static readonly float[] VehicleFire = { .3f, .15f, .45f, .35f };
         private readonly Catalog catalog;
+        private readonly ArenaLayout arena;
+        private const float PlayerRadius = .43f;
+        private const float EnemyRadius = .36f;
         private readonly Random random;
         private readonly Random loot;
         private readonly List<Actor> enemies = new List<Actor>();
@@ -60,9 +63,10 @@ namespace OneMore.Core
         private bool fusionDropAdded;
         private bool resultRecorded;
 
-        public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0)
+        public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0, ArenaLayout arena = null)
         {
             this.catalog = catalog;
+            this.arena = arena != null && arena.IsValid(biome, catalog.bounds) ? arena : null;
             random = new Random(seed);
             loot = new Random(seed ^ 0x153b671c);
             Mode = mode;
@@ -136,7 +140,8 @@ namespace OneMore.Core
             if (direction.LengthSquared() > 1) direction = Vector2.Normalize(direction);
             if (vehicleRemaining > 0) vehicleRemaining -= dt;
             float boost = vehicleRemaining > 0 ? VehicleSpeed[vehicleKind] : 0f;
-            Position = Clamp(Position + direction * dt * (6f + stats.speed + boost), catalog.bounds);
+            Vector2 movement = direction * dt * (6f + stats.speed + boost);
+            Position = Clamp(arena == null ? Position + movement : arena.Move(Position, movement, PlayerRadius), catalog.bounds);
             int stage = Stage(Level);
             if ((nextSpawn -= dt) <= 0 && enemies.Count < 100)
             {
@@ -214,7 +219,7 @@ namespace OneMore.Core
                 double angle = baseAngle + (i - (count - 1) * .5) * .42;
                 Vector2 offset = new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * 12;
                 ActorKind kind = formation[i];
-                var actor = new Actor(++sequence, kind, Clamp(Position + offset, catalog.bounds + 4f));
+                var actor = new Actor(++sequence, kind, Free(Clamp(Position + offset, catalog.bounds + 4f), EnemyRadius, catalog.bounds + 4f));
                 actor.Health = (kind == ActorKind.Armored ? 3 : 1) + stage + (Mode == RunMode.Gate ? GateRank : 0);
                 actor.Maximum = actor.Health;
                 enemies.Add(actor);
@@ -225,7 +230,7 @@ namespace OneMore.Core
         {
             bossSpawned = true;
             int kind = Biome == 3 ? 1 : Biome == 4 ? 2 : 0;
-            var actor = new Actor(++sequence, ActorKind.Overlord + kind, Clamp(Position + new Vector2(9, 0), catalog.bounds));
+            var actor = new Actor(++sequence, ActorKind.Overlord + kind, Free(Clamp(Position + new Vector2(9, 0), catalog.bounds), EnemyRadius, catalog.bounds));
             actor.Health = 24 + kind * 6 + 4 * stage + (Mode == RunMode.Gate ? GateRank * 12 : 0);
             actor.Maximum = actor.Health;
             actor.NextPulse = Elapsed + 4;
@@ -242,16 +247,21 @@ namespace OneMore.Core
                 float distance = offset.Length();
                 float speed = actor.Boss ? 1.5f : actor.Kind == ActorKind.Fast ? 3.8f : actor.Kind == ActorKind.Armored ? 1.3f : 2f;
                 if (distance > .01f)
-                    actor.Position += offset / distance * Math.Min(distance, dt * (speed + Math.Min(Elapsed / 90, 2f)) * (1f + Math.Min(.65f, stage * .065f)));
-                if (distance < .9f)
+                {
+                    float stride = Math.Min(distance, dt * (speed + Math.Min(Elapsed / 90, 2f)) * (1f + Math.Min(.65f, stage * .065f)));
+                    actor.Position = arena == null ? actor.Position + offset / distance * stride
+                        : arena.Steer(actor.Position, Position, stride, EnemyRadius);
+                }
+                bool visible = arena == null || !arena.Blocks(actor.Position, Position);
+                if (visible && distance < .9f)
                     Damage(dt * (actor.Boss ? 24 : 12), stage);
                 if (actor.Boss && Elapsed >= actor.NextPulse)
                 {
                     actor.NextPulse = Elapsed + 4;
-                    if (distance < 3.0f + (int)(actor.Kind - ActorKind.Overlord))
+                    if (visible && distance < 3.0f + (int)(actor.Kind - ActorKind.Overlord))
                         Damage(28, stage);
                 }
-                if (distance < range)
+                if (visible && distance < range)
                 {
                     nearest = actor;
                     range = distance;
@@ -266,7 +276,8 @@ namespace OneMore.Core
             Hit(nearest);
             if (Loadout.Stats.blast <= 0) return;
             for (int i = enemies.Count - 1; i >= 0; i--)
-                if (enemies[i] != nearest && Vector2.Distance(enemies[i].Position, point) < 1.5f + Loadout.Stats.blast * .4f)
+                if (enemies[i] != nearest && Vector2.Distance(enemies[i].Position, point) < 1.5f + Loadout.Stats.blast * .4f &&
+                    (arena == null || !arena.Blocks(point, enemies[i].Position)))
                     Hit(enemies[i]);
         }
 
@@ -328,15 +339,17 @@ namespace OneMore.Core
                 Actor actor = items[i];
                 Vector2 offset = Position - actor.Position;
                 float distance = offset.Length();
-                if (actor.Kind == ActorKind.Crate && distance < 1f + Level * .12f)
+                bool visible = arena == null || !arena.Blocks(actor.Position, Position);
+                if (visible && actor.Kind == ActorKind.Crate && distance < 1f + Level * .12f)
                 {
                     items.RemoveAt(i);
                     AddItem(ActorKind.Experience, actor.Position);
                     for (int e = enemies.Count - 1; e >= 0; e--)
-                        if (Vector2.Distance(enemies[e].Position, actor.Position) < 2.2f) Hit(enemies[e]);
+                        if (Vector2.Distance(enemies[e].Position, actor.Position) < 2.2f &&
+                            (arena == null || !arena.Blocks(actor.Position, enemies[e].Position))) Hit(enemies[e]);
                     Award(50);
                 }
-                else if (actor.Kind == ActorKind.Vehicle && distance < 1.4f)
+                else if (visible && actor.Kind == ActorKind.Vehicle && distance < 1.4f)
                 {
                     vehicleKind = actor.Variant;
                     vehicleRemaining = VehicleTime[vehicleKind];
@@ -345,7 +358,7 @@ namespace OneMore.Core
                 else if (actor.Kind == ActorKind.Experience || actor.Kind == ActorKind.FusionCell)
                 {
                     bool cell = actor.Kind == ActorKind.FusionCell;
-                    if (distance < (cell ? .8f : .65f))
+                    if (visible && distance < (cell ? .8f : .65f))
                     {
                         items.RemoveAt(i);
                         if (cell)
@@ -361,7 +374,10 @@ namespace OneMore.Core
                         }
                     }
                     else if (distance < Loadout.Stats.magnet)
-                        actor.Position += offset * Math.Min(1, dt * (cell ? 8f : 9f) / distance);
+                        {
+                        Vector2 step = offset * Math.Min(1, dt * (cell ? 8f : 9f) / distance);
+                        actor.Position = arena == null ? actor.Position + step : arena.Move(actor.Position, step, .19f);
+                    }
                 }
             }
         }
@@ -382,7 +398,7 @@ namespace OneMore.Core
 
         private Actor AddItem(ActorKind kind, Vector2 position)
         {
-            var actor = new Actor(++sequence, kind, position);
+            var actor = new Actor(++sequence, kind, Free(position, .19f, catalog.bounds));
             items.Add(actor);
             return actor;
         }
@@ -406,6 +422,7 @@ namespace OneMore.Core
             actor.Maximum += bonus;
         }
 
+        private Vector2 Free(Vector2 p, float radius, float limit) => arena == null ? p : arena.FindFree(p, radius, limit);
         private static Vector2 Clamp(Vector2 v, float limit) => Vector2.Clamp(v, new Vector2(-limit), new Vector2(limit));
         private float Range(float radius) => (float)(random.NextDouble() * 2 - 1) * radius;
     }

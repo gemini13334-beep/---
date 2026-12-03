@@ -264,10 +264,11 @@ namespace OneMore.UnityPort
         private void StartRun(RunMode mode, int gate = 0)
         {
             ClearWorld();
-            run = new RunSimulation(catalog, profile, mode, biome, Environment.TickCount, gate);
+            var arena = MapLayout(biome);
+            run = new RunSimulation(catalog, profile, mode, biome, Environment.TickCount, gate, arena);
             run.Fired += DrawShot;
             run.CellCollected += id => ShowNotice("ЯЧЕЙКА · " + catalog.Recipe(id).name + " · РАНГ " + run.Loadout.Rank(id));
-            WorldEnvironment(biome, true);
+            WorldEnvironment(biome, true, arena);
             hero = Model(run.Hero.model, Point(FieldPoint.Zero));
             if (!hero)
             {
@@ -562,7 +563,7 @@ namespace OneMore.UnityPort
             var origin = Point(from) + Vector3.up;
             var receiver = Point(to) + Vector3.up * .45f;
             ShotSpec spec = catalog.Shot(style);
-            Color core = Html(spec.core,Type);
+            Color core = Html(spec.core, Paper);
             Color halo = Html(spec.halo,Brass);
             float width = .04f * spec.recoil;
             DrawLine(origin, receiver, halo, width * 2.2f);
@@ -650,9 +651,9 @@ namespace OneMore.UnityPort
         private Material xpMaterial;
         private Material groundMaterial;
         private Mesh groundMesh;
-        private void WorldEnvironment(int index, bool arena)
+        private void WorldEnvironment(int index, bool arena, ArenaLayout layout = null)
         {
-            sun.color = Html(catalog.biomes[index].sun, Type);
+            sun.color = Html(catalog.biomes[index].sun, Paper);
             RenderSettings.fog = arena;
             RenderSettings.fogColor = Html(catalog.biomes[index].fog, Color.gray);
             RenderSettings.fogDensity = .009f;
@@ -671,6 +672,7 @@ namespace OneMore.UnityPort
                 groundMaterial.color = Color.Lerp(Color.white, groundMaterial.color, .28f);
             }
             floor.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
+            if (arena && layout != null) BuildDepot(layout);
         }
 
         private Mesh CreateGround(int index, float half, int grid, bool height)
@@ -729,6 +731,7 @@ namespace OneMore.UnityPort
             if (world) Destroy(world);
             if (groundMaterial) Destroy(groundMaterial);
             if (groundMesh) Destroy(groundMesh);
+            ClearDepot();
             world = new GameObject("Локация ONE MORE");
             motion = null;
             clipName = "";

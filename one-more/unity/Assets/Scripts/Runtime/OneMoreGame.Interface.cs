@@ -167,6 +167,8 @@ namespace OneMore.UnityPort
             if (signalBackdrop) Destroy(signalBackdrop);
             if (heroShade) Destroy(heroShade);
             if (stickArt) Destroy(stickArt);
+            ClearDepot();
+            foreach (var material in depotMaterials.Values) Destroy(material);
         }
 
         private void DrawHub(HeroSpec selected)
@@ -228,7 +230,8 @@ namespace OneMore.UnityPort
             {
                 int index = i;
                 bool active = i == biome;
-                Row($"{i + 1:00}", catalog.biomes[i].name, active ? "ВЫБРАНА" : "ВЫБРАТЬ АРЕНУ",
+                string title = i == 1 ? "Город / Девятое депо" : catalog.biomes[i].name;
+                Row($"{i + 1:00}", title, active ? "ВЫБРАНА" : "ВЫБРАТЬ АРЕНУ",
                     240 + i * 107, () => { biome = index; DrawHub(selected); }, active, 94);
             }
             Back("В штаб", () => DrawHub(selected));

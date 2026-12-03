@@ -70,6 +70,17 @@ namespace OneMore.Editor
                     throw new InvalidOperationException("The imported hero model is missing: " + hero.model);
             if (!AssetDatabase.LoadAssetAtPath<AudioClip>(ResourcePath + "/Imported/vega-signal.ogg"))
                 throw new InvalidOperationException("The game soundtrack is missing.");
+            const string cityPath = ResourcePath + "/Arenas/City/";
+            var city = AssetDatabase.LoadAssetAtPath<TextAsset>(cityPath + "layout.json");
+            var layout = city ? JsonUtility.FromJson<ArenaLayout>(city.text) : null;
+            if (layout == null || !layout.IsValid(1, catalog.bounds))
+                throw new InvalidOperationException("Invalid Depot Nine layout.");
+            foreach (string kit in layout.obstacles.Select(x => x.kit).Distinct())
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(cityPath + kit + ".fbx");
+                if (!model || model.GetComponentsInChildren<MeshRenderer>().Length == 0)
+                    throw new InvalidOperationException("Missing Blender environment mesh " + kit);
+            }
         }
 
         private static void PrepareRenderer()
