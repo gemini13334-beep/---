@@ -62,6 +62,7 @@ namespace OneMore.Core
         private bool bossSpawned;
         private bool fusionDropAdded;
         private bool resultRecorded;
+        private RunReward recordedReward;
 
         public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0, ArenaLayout arena = null)
         {
@@ -183,26 +184,48 @@ namespace OneMore.Core
             Choosing = false;
         }
 
-        public void RecordResult(Profile profile)
+        public RunReward QuoteReward(Profile profile)
+        {
+            if (resultRecorded) return recordedReward;
+            return EconomyRules.Settlement(Mode, Elapsed, Kills, Collected, Score, GateRank, Cleared,
+                Mode == RunMode.Gate && Cleared && profile.GateWins[GateRank] == 0);
+        }
+
+        public bool TryRecordResult(Profile profile, Func<bool> save, out RunReward reward)
         {
             if (!Finished) throw new InvalidOperationException("Run must end before its result is recorded.");
-            if (resultRecorded) return;
-            resultRecorded = true;
-            profile.AddHunterExperience(Kills * 5 + Score / 200);
+            reward = QuoteReward(profile);
+            if (resultRecorded) return true;
+            long best = profile.Best, sprint = profile.SprintBest, credits = profile.Credits, runs = profile.Runs, kills = profile.Kills;
+            int level = profile.HunterLevel, xp = profile.HunterXp, points = profile.Points;
+            long[] quests = (long[])profile.QuestProgress.Clone();
+            bool gate = Mode == RunMode.Gate && Cleared;
+            long wins = gate ? profile.GateWins[GateRank] : 0;
+            if (reward.HunterXp > 0) profile.AddHunterExperience(reward.HunterXp);
             if (Mode == RunMode.Endless) profile.Best = Math.Max(profile.Best, Score);
             if (Mode == RunMode.Sprint) profile.SprintBest = Math.Max(profile.SprintBest, Score);
-            if (Mode == RunMode.Gate && Cleared)
+            if (gate) profile.GateWins[GateRank] = EconomyRules.AddBounded(wins, 1);
+            profile.Credits = EconomyRules.AddBounded(credits, reward.Credits);
+            profile.Runs = EconomyRules.AddBounded(runs, 1);
+            profile.Kills = EconomyRules.AddBounded(kills, Kills);
+            if (reward.CountsForQuests)
             {
-                profile.GateWins[GateRank]++;
-                profile.AddHunterExperience(150 * (GateRank + 1));
-                profile.Credits += 100 * (GateRank + 1);
+                profile.QuestProgress[0] = EconomyRules.AddBounded(quests[0], Kills, EconomyRules.MaxQuestProgress);
+                profile.QuestProgress[1] = EconomyRules.AddBounded(quests[1], 1, EconomyRules.MaxQuestProgress);
+                profile.QuestProgress[2] = EconomyRules.AddBounded(quests[2], Score, EconomyRules.MaxQuestProgress);
             }
-            profile.Credits += Score / 100;
-            profile.Runs++;
-            profile.Kills += Kills;
-            profile.QuestProgress[0] += Kills;
-            profile.QuestProgress[1]++;
-            profile.QuestProgress[2] += Score;
+            if (save())
+            {
+                recordedReward = reward;
+                resultRecorded = true;
+                return true;
+            }
+            profile.Best = best; profile.SprintBest = sprint; profile.Credits = credits;
+            profile.Runs = runs; profile.Kills = kills;
+            profile.HunterLevel = level; profile.HunterXp = xp; profile.Points = points;
+            if (gate) profile.GateWins[GateRank] = wins;
+            Array.Copy(quests, profile.QuestProgress, quests.Length);
+            return false;
         }
 
         private void SpawnWave(int stage)
@@ -300,6 +323,7 @@ namespace OneMore.Core
             if (actor.Health > 0) return;
             enemies.Remove(actor);
             Kills++;
+            Loadout.EarnCharge(2);
             Award(actor.Boss ? 1500 : 100);
             AddItem(ActorKind.Experience, actor.Position);
             if (actor.Boss)
@@ -370,6 +394,7 @@ namespace OneMore.Core
                         {
                             Experience++;
                             Collected++;
+                            Loadout.EarnCharge(1);
                             Award(20);
                         }
                     }
@@ -412,7 +437,8 @@ namespace OneMore.Core
         {
             Combo = Math.Min(Combo + 1, 20);
             comboRemaining = 3;
-            Score += (int)(value * (1 + Combo / 5) * (1f + Loadout.ScoreBonus * .1f));
+            double points = value * (1 + Combo / 5) * (1f + Loadout.ScoreBonus * .1f);
+            Score = (int)Math.Min(int.MaxValue, (double)Score + Math.Floor(points));
         }
 
         private static void Strengthen(Actor actor)

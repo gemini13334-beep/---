@@ -121,42 +121,47 @@ namespace OneMore.UnityPort
             DrawHub(modelSpec);
         }
 
-        private void ShowHeroes(float position = 1f)
+        private void ShowHeroes(float position = 1f, string feedback = "")
         {
             NewPage(true);
             Section("02  /  СОСТАВ", "Коллекция", $"Кредиты   {profile.Credits}     /     Героев   {profile.Owned.Count}");
-            ScrollBody(251 + catalog.heroes.Length * 114, position);
+            ScrollBody(290 + catalog.heroes.Length * 114, position);
+            Label(feedback.Length > 0 ? feedback : "Герои открываются навсегда", 226, 31, 18);
             for (int i = 0; i < catalog.heroes.Length; i++)
             {
                 var entry = catalog.heroes[i];
                 bool owned = profile.Owned.Contains(i);
                 bool selected = i == profile.Selected;
-                string state = selected ? "В СОСТАВЕ" : owned ? "ВЫБРАТЬ" : $"ОТКРЫТЬ   {entry.cost} КР.";
+                int cost = EconomyRules.HeroPrice(entry);
+                string state = selected ? "В СОСТАВЕ" : owned ? "ВЫБРАТЬ" :
+                    profile.Credits >= cost ? $"ОТКРЫТЬ   {cost} КР." : $"{cost} КР.   ·   НЕ ХВАТАЕТ {cost - profile.Credits}";
                 var card = Row($"{i + 1:00}", entry.name, $"{state}   ·   ЗДОРОВЬЕ {entry.health:0}   ·   СИЛА {entry.power}",
-                    236 + i * 114, () => Select(entry, ScrollPosition()), selected);
-                card.interactable = !selected && (owned || profile.Credits >= entry.cost);
+                    265 + i * 114, () =>
+                    {
+                        float scroll = ScrollPosition();
+                        if (owned) Select(entry, scroll);
+                        else ConfirmHeroPurchase(entry, scroll);
+                    }, selected);
+                card.interactable = !selected && (owned || profile.Credits >= cost);
             }
             Back("В штаб", ShowMenu);
         }
 
+        private void ConfirmHeroPurchase(HeroSpec entry, float position)
+        {
+            NewPage(true);
+            int price = EconomyRules.HeroPrice(entry);
+            Section("СОСТАВ / ПОКУПКА", entry.name, "Герой останется в коллекции");
+            Metric(Top(page,"Стоимость",0,.5f,248,112,36,6),"СТОИМОСТЬ",price.ToString());
+            Metric(Top(page,"Остаток",.5f,1,248,112,6,36),"ОСТАНЕТСЯ",(profile.Credits - price).ToString());
+            Button("Открыть и выбрать", 395, () => Select(entry, position), true);
+            Back("К коллекции", () => ShowHeroes(position));
+        }
+
         private void Select(HeroSpec entry, float position)
         {
-            int before = profile.Selected;
-            profile.Selected = entry.id;
-            if (profile.Owned.Contains(entry.id))
-            {
-                if (!Save()) profile.Selected = before;
-            }
-            else
-            {
-                profile.Owned.Add(entry.id);
-                if (!profile.TrySpend(entry.cost, Save))
-                {
-                    profile.Owned.Remove(entry.id);
-                    profile.Selected = before;
-                }
-            }
-            ShowHeroes(position);
+            bool success = profile.TrySelectHero(entry, Save);
+            ShowHeroes(position, success ? "" : "Не удалось сохранить выбор");
         }
 
         private void ShowAwakening()
@@ -166,24 +171,24 @@ namespace OneMore.UnityPort
             ScrollBody(872);
             var meter = Top(Content, "Опыт охотника", 0, 1, ContentY(237), 13, 36, 36);
             var fill = Meter(meter, Ion);
-            SetMeter(fill, profile.HunterXp, profile.HunterLevel * 100);
+            int threshold = EconomyRules.HunterThreshold(profile.HunterLevel);
+            SetMeter(fill, profile.HunterXp, threshold);
+            Label(profile.HunterLevel >= EconomyRules.MaxHunterLevel ? "Максимальный уровень" :
+                $"Опыт охотника: {profile.HunterXp} / {threshold}", 253, 28, 17);
             string[] attributes = { "Сила", "Живучесть", "Ловкость", "Чутьё", "Броня" };
+            string[] effects = { "+1 К УРОНУ ЗА 5", "+3 ЗДОРОВЬЯ ЗА 1", "СКОРОСТЬ", "РАДИУС СБОРА", "+0,5% ЗА 1" };
             for (int i = 0; i < attributes.Length; i++)
             {
                 int stat = i;
-                var card = Row($"{i + 1:00}", attributes[i], $"ТЕКУЩЕЕ ЗНАЧЕНИЕ   {profile.Stats[i]}", 285 + i * 95, () =>
+                int cap = EconomyRules.StatCap(stat);
+                bool maxed = profile.Stats[i] >= cap;
+                var card = Row($"{i + 1:00}", attributes[i],
+                    $"{profile.Stats[i]} / {cap}   ·   {(maxed ? "ПРЕДЕЛ" : effects[i])}", 285 + i * 95, () =>
                 {
-                    if (profile.Points <= 0 || profile.Stats[stat] >= 3000) return;
-                    profile.Stats[stat]++;
-                    profile.Points--;
-                    if (!Save())
-                    {
-                        profile.Stats[stat]--;
-                        profile.Points++;
-                    }
+                    profile.TryRaiseStat(stat, Save);
                     ShowAwakening();
                 }, height: 83);
-                card.interactable = profile.Points > 0 && profile.Stats[i] < 3000;
+                card.interactable = profile.Points > 0 && !maxed;
             }
             Button("Системные задания  ›", 777, ShowQuests, true);
             Back("В штаб", ShowMenu);
@@ -201,9 +206,9 @@ namespace OneMore.UnityPort
                 long progress = profile.QuestProgress[i];
                 long target = profile.QuestTarget(i);
                 long tier = profile.QuestTiers[i] + 1;
-                bool ready = progress >= target && tier <= 1000;
+                bool ready = progress >= target && tier <= EconomyRules.MaxQuestTier;
                 var card = Row($"{i + 1:00}", names[i],
-                    $"{Math.Min(progress, target)} / {target}   ·   {(ready ? "ЗАБРАТЬ" : "НАГРАДА")}: +{100 * tier} ОП   +{50 * tier} КР.", 237 + i * 118, () =>
+                    $"{Math.Min(progress, target)} / {target}   ·   {(ready ? "ЗАБРАТЬ" : "НАГРАДА")}: +{profile.QuestXp(i)} ОП   +{profile.QuestCredits(i)} КР.", 237 + i * 118, () =>
                     {
                         profile.TryClaimQuest(quest, Save);
                         ShowQuests();
@@ -219,14 +224,16 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             Section("04  /  ИСПЫТАНИЯ", "Врата", $"Уровень охотника   {profile.HunterLevel}");
-            ScrollBody(239 + catalog.gateLevels.Length * 90);
+            ScrollBody(250 + catalog.gateLevels.Length * 103);
             for (int i = 0; i < catalog.gateLevels.Length; i++)
             {
                 int rank = i;
                 bool open = profile.HunterLevel >= catalog.gateLevels[i];
+                bool first = profile.GateWins[i] == 0;
+                int bonus = EconomyRules.GateWinBonus(i) + (first ? EconomyRules.GateFirstClearBonus(i) : 0);
                 var card = Row(GateNames[i], open ? "Войти во врата" : "Врата закрыты",
-                    $"УРОВЕНЬ {catalog.gateLevels[i]}   ·   ПОБЕДЫ {profile.GateWins[i]}",
-                    237 + i * 90, () => StartRun(RunMode.Gate, rank), height: 80);
+                    $"УР. {catalog.gateLevels[i]}  ·  ПОБЕДЫ {profile.GateWins[i]}  ·  +{bonus} КР. {(first ? "ПЕРВЫЙ ПРОХОД" : "ЗА ПОБЕДУ")}",
+                    237 + i * 103, () => StartRun(RunMode.Gate, rank), height: 93);
                 card.interactable = open;
             }
             Back("В штаб", ShowMenu);
@@ -314,19 +321,25 @@ namespace OneMore.UnityPort
         private void DrawRecipes(string message, float position = 1f)
         {
             NewPage(true);
-            Section("ПОЛЕВАЯ ЛАБОРАТОРИЯ", "Синтез", $"Кредиты   {profile.Credits}");
-            ScrollBody(286 + catalog.recipes.Length * 110, position);
-            Label(message.Length > 0 ? message : "Выбери рецепт", 228, 37, 21);
+            Section("ПОЛЕВАЯ ЛАБОРАТОРИЯ", "Синтез", $"Заряд   {run.Loadout.SynthesisCharge} / {EconomyRules.MaxCharge}");
+            ScrollBody(287 + catalog.recipes.Length * 110, position);
+            Label(message.Length > 0 ? message : "Заряд дают победы и осколки. Кредиты не тратятся.", 228, 37, 19);
             for (int i = 0; i < catalog.recipes.Length; i++)
             {
                 var recipe = catalog.recipes[i];
-                string components = string.Join(" + ", Array.ConvertAll(recipe.ingredients, id => catalog.abilities[id].name));
-                Row($"{i + 1:00}", $"{recipe.name}   /   {recipe.cost} кр.", components, 274 + i * 110, () =>
-                {
-                    bool bought = run.Loadout.Buy(recipe.id, profile, Save);
-                    DrawRecipes(bought ? "Новый ранг: " + run.Loadout.Rank(recipe.id) :
-                        "Нужны компоненты и кредиты", ScrollPosition());
-                }, height: 96);
+                int rank = run.Loadout.Rank(recipe.id);
+                bool maxed = rank >= EconomyRules.PaidSynthesisRanks;
+                int charge = EconomyRules.CraftPrice(recipe, rank);
+                string components = string.Join(" + ", Array.ConvertAll(recipe.ingredients, id =>
+                    catalog.abilities[id].name + (run.Loadout.Rank(id) > 0 ? " ✓" : " —")));
+                var card = Row($"{i + 1:00}", $"{recipe.name}   /   {(maxed ? "ПРЕДЕЛ" : charge + " зар.")}",
+                    components, 274 + i * 110, () =>
+                    {
+                        bool bought = run.Loadout.Craft(recipe.id);
+                        DrawRecipes(bought ? "Новый ранг: " + run.Loadout.Rank(recipe.id) :
+                            "Нужны компоненты и заряд", ScrollPosition());
+                    }, height: 96);
+                card.interactable = run.Loadout.CanCraft(recipe);
             }
             Back("К забегу", Resume);
         }
@@ -396,12 +409,9 @@ namespace OneMore.UnityPort
             run.Step(Time.deltaTime, direction);
             if (run.Finished)
             {
-                run.RecordResult(profile);
-                bool saved = Save();
                 var finished = run;
-                lastResult = saved ? $"Последний забег  /  {finished.Score} очков" : "Профиль не сохранён";
                 run = null;
-                ShowResults(finished, saved);
+                SaveFinishedRun(finished);
                 return;
             }
             if (run.Choosing && !hasOfferPage)

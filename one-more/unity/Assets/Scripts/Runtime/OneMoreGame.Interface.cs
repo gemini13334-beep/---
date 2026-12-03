@@ -23,6 +23,8 @@ namespace OneMore.UnityPort
         private RectTransform menuContent;
         private float desiredContentHeight;
         private Text stickHint;
+        private Text synthesisText;
+        private int displayedCharge;
         private bool hasMoved;
         private Texture2D heroShade;
         private Text combatTime, combatScore, combatHealth, combatXp, notice;
@@ -42,6 +44,8 @@ namespace OneMore.UnityPort
             healthFill = xpFill = stick = knob = pauseControl = fusionControl = null;
             noticeUntil = 0;
             stickHint = null;
+            synthesisText = null;
+            displayedCharge = -1;
             menuContent = null;
             menuScroll = null;
             profileTransferOpen = false;
@@ -257,7 +261,9 @@ namespace OneMore.UnityPort
             notice = Caption(Top(page, "Полученная ячейка", .08f, .92f, 185, 48), "", 21, Ion,
                 TextAnchor.MiddleCenter, true);
             fusionControl = Bottom(page, "Синтез", .63f, 1, 21, 76, 4, 18);
-            Control(fusionControl, "Синтез   ›", ShowFusion, true);
+            Control(fusionControl, null, ShowFusion, true);
+            synthesisText = Caption(Stretch(fusionControl, "Заряд синтеза", 8, 3, 8, 3),
+                "", 25, Void, TextAnchor.MiddleCenter, true);
             if (!hasMoved)
             {
                 var hint = Bottom(page, "Подсказка движения", 0, .59f, 23, 64, 18, 5);
@@ -287,23 +293,42 @@ namespace OneMore.UnityPort
             SetMeter(healthFill, loadout.Health, loadout.Stats.health);
             healthFill.GetComponent<Graphic>().color = loadout.Health <= loadout.Stats.health * .25f ? Warning : Ion;
             SetMeter(xpFill, run.Experience, run.Level * 3);
+            if (synthesisText && displayedCharge != loadout.SynthesisCharge)
+            {
+                displayedCharge = loadout.SynthesisCharge;
+                synthesisText.text = $"Синтез  {displayedCharge}  ›";
+            }
             if (notice && Time.unscaledTime > noticeUntil && notice.text.Length != 0) notice.text = "";
         }
 
-        private void ShowResults(RunSimulation finished, bool saved)
+        private void SaveFinishedRun(RunSimulation finished)
+        {
+            bool saved = finished.TryRecordResult(profile, Save, out RunReward reward);
+            lastResult = saved ? $"Последний забег  /  +{reward.Credits} кр.  ·  {finished.Score} очк." : "Профиль не сохранён";
+            ShowResults(finished, saved, reward);
+        }
+
+        private void ShowResults(RunSimulation finished, bool saved, RunReward reward)
         {
             NewPage(true);
             Section("СВОДКА  /  " + ModeName(finished.Mode), finished.Cleared ? "Врата пройдены" : "Забег окончен",
-                saved ? "Результат сохранён" : "Не удалось сохранить результат");
-            Metric(Top(page, "Очки", 0, 1, 235, 190, 36, 36), "ИТОГОВЫЙ СЧЁТ", finished.Score.ToString(), 72);
-            Metric(Top(page, "Уровень", 0, .5f, 444, 110, 36, 7), "УРОВЕНЬ", finished.Level.ToString());
-            Metric(Top(page, "Осколки", .5f, 1, 444, 110, 7, 36), "ОСКОЛКИ", finished.Collected.ToString());
-            Metric(Top(page, "Побеждено", 0, .5f, 568, 102, 36, 7), "ПОБЕЖДЕНО", finished.Kills.ToString());
+                saved ? "Результат сохранён" : "Не сохранено. Награда пока не начислена");
+            ScrollBody(951);
+            Metric(Top(Content, "Очки", 0, 1, ContentY(233), 133, 36, 36), "ИТОГОВЫЙ СЧЁТ", finished.Score.ToString(), 55);
+            Metric(Top(Content, "Кредиты", 0, .5f, ContentY(383), 97, 36, 7), saved ? "НАЧИСЛЕНО КР." : "ОЖИДАЕТ КР.", $"+{reward.Credits}");
+            Metric(Top(Content, "Опыт охотника", .5f, 1, ContentY(383), 97, 7, 36), "ОПЫТ ОХОТНИКА", $"+{reward.HunterXp}");
+            Label(reward.CountsForQuests
+                ? $"Бой +{reward.Combat}   ·   Время +{reward.Survival}   ·   Цель +{reward.Objective}" +
+                    (reward.FirstGate > 0 ? $"   ·   Первые врата +{reward.FirstGate}" : "")
+                : "Нужно 12 сек. и победа над врагом или 3 осколка. За победу во вратах награда сразу.", 495, 60, 22);
             var duration = TimeSpan.FromSeconds(finished.Elapsed);
-            Metric(Top(page, "Длительность", .5f, 1, 568, 102, 7, 36), "ВРЕМЯ В ЗАБЕГЕ",
-                $"{(int)duration.TotalMinutes:00}:{duration.Seconds:00}");
-            Button("Повторить забег   ›", 699, () => StartRun(finished.Mode, finished.GateRank), true);
-            Back("В штаб", ShowMenu);
+            Label($"Уровень {finished.Level}    ·    Повержено {finished.Kills}    ·    Осколки {finished.Collected}", 571, 74, 22);
+            Label($"Время в забеге: {(int)duration.TotalMinutes:00}:{duration.Seconds:00}", 642, 40, 20);
+            if (saved)
+                Button("Повторить забег   ›", 720, () => StartRun(finished.Mode, finished.GateRank), true);
+            else
+                Button("Повторить сохранение", 720, () => SaveFinishedRun(finished), true);
+            Back(saved ? "В штаб" : "В штаб без награды", ShowMenu);
         }
 
         private void Section(string kicker, string title, string detail)

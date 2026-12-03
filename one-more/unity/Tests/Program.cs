@@ -152,17 +152,65 @@ try
     Check(experience.HunterLevel == 1000 && experience.HunterXp == 99999,
         "Large experience rewards reach the cap without overflowing");
 
+    Check(EconomyRules.HeroPrice(catalog.heroes[1]) == 150 &&
+        EconomyRules.HeroPrice(catalog.heroes[5]) == 540, "Hero prices are paced from early to late unlocks");
+    int previousHero = profile.Selected;
+    Check(!profile.TrySelectHero(catalog.heroes[1], () => false) && profile.Credits == 700 &&
+        !profile.Owned.Contains(1) && profile.Selected == previousHero, "Failed hero purchase restores ownership, balance and selection");
+    Check(profile.TrySelectHero(catalog.heroes[1], () => true) && profile.Credits == 550 &&
+        profile.Owned.Contains(1) && profile.Selected == 1, "Hero purchase is permanent and charges once");
+    Check(profile.TrySelectHero(catalog.heroes[1], () => false) && profile.Credits == 550,
+        "An already selected hero cannot be charged twice");
+    int p0 = profile.Points, s0 = profile.Stats[0];
+    Check(!profile.TryRaiseStat(0, () => false) && profile.Points == p0 && profile.Stats[0] == s0,
+        "Failed stat upgrade restores points and attributes");
+    profile.Points = 5;
+    profile.Stats[2] = EconomyRules.StatCap(2);
+    Check(!profile.TryRaiseStat(2, () => true) && profile.Points == 5,
+        "Points cannot be spent beyond the effective stat ceiling");
+    Check(EconomyRules.HunterThreshold(1) == 110 && EconomyRules.HunterThreshold(20) == 965 &&
+        EconomyRules.HunterThreshold(100) < 10000, "Persistent XP has a faster midgame curve");
+    // Old profiles may hold more raw XP than the current threshold. Loading must preserve it.
+    profile.HunterLevel = 12;
+    profile.HunterXp = 1100;
+    Check(Profile.TryReadDocument(profile.ExportDocument(), catalog, out var fromV4) && fromV4.HunterXp == 1100 &&
+        fromV4.HunterLevel == 12 && fromV4.Credits == 550, "V4 round-trip preserves bank, level and legacy XP without normalizing it down");
+    fromV4.AddHunterExperience(1);
+    Check(fromV4.HunterLevel == 13 && fromV4.HunterXp > 0, "Excess legacy XP rolls forward on the next real award");
     var loadout = new RunLoadout(catalog, catalog.heroes[catalog.defaultHero], new int[5]);
-    Check(!loadout.Buy(110, profile, () => true) && profile.Credits == 700, "Cannot buy without components");
+    Check(!loadout.Craft(110) && loadout.SynthesisCharge == 12, "Crafting without ingredients or charge costs nothing");
     loadout.AddAbility(10);
     loadout.AddAbility(13);
-    Check(!loadout.Buy(110, profile, () => false) && profile.Credits == 700 && loadout.Rank(10) == 1 && loadout.Rank(13) == 1,
-        "Failed profile write does not spend the wallet or remove ingredients");
-    Check(loadout.Buy(110, profile, () => true) && profile.Credits == 400 && loadout.Rank(110) == 1 &&
-        loadout.Rank(10) == 0 && loadout.Stats.damage == 6, "Purchased synthesis retains component effects");
+    Check(!loadout.Craft(110) && loadout.Rank(10) == 1 && loadout.Rank(13) == 1,
+        "Insufficient charge does not consume components");
+    loadout.EarnCharge(6);
+    Check(loadout.Craft(110) && loadout.SynthesisCharge == 0 && profile.Credits == 550 && loadout.Rank(110) == 1 &&
+        loadout.Rank(10) == 0 && loadout.Stats.damage == 6, "Synthesis charges the run meter and preserves component effects");
     loadout.PickUpCell(110);
-    Check(loadout.Rank(110) == 2 && loadout.Stats.damage == 11 && profile.Credits == 400,
-        "Free cell adds a fully stacked rank and spends zero credits");
+    Check(loadout.Rank(110) == 2 && loadout.Stats.damage == 11 && loadout.SynthesisCharge == 0,
+        "Free cell adds a fully stacked rank and uses no charge");
+    loadout.EarnCharge(int.MaxValue);
+    loadout.AddAbility(10);
+    loadout.AddAbility(13);
+    Check(loadout.Craft(110) && loadout.Rank(110) == 3 && loadout.SynthesisCharge == 65,
+        "Charge stays capped and each paid recipe rank costs more");
+    loadout.AddAbility(10);
+    loadout.AddAbility(13);
+    Check(!loadout.Craft(110) && loadout.SynthesisCharge == 65 && loadout.Rank(10) > 0,
+        "Paid synthesis stops at its rank cap without taking components");
+    var early = EconomyRules.Settlement(RunMode.Endless, 8, 3, 5, 800, 0, false, false);
+    var idle = EconomyRules.Settlement(RunMode.Sprint, 60, 0, 0, 0, 0, false, false);
+    var sprintQuote = EconomyRules.Settlement(RunMode.Sprint, 60, 20, 15, 2200, 0, false, false);
+    var repeatedGate = EconomyRules.Settlement(RunMode.Gate, 48, 30, 25, 3000, 2, true, false);
+    var firstGate = EconomyRules.Settlement(RunMode.Gate, 48, 30, 25, 3000, 2, true, true);
+    Check(early.Credits == 0 && !early.CountsForQuests && idle.Credits == 0 && !idle.CountsForQuests,
+        "Short resets and an idle sprint cannot farm money or quest credit");
+    Check(sprintQuote.Credits == 136 && sprintQuote.Objective == 40 && sprintQuote.HunterXp > 100,
+        "An active 60-second sprint earns the documented itemized reward");
+    Check(firstGate.Credits - repeatedGate.Credits == 140 && repeatedGate.FirstGate == 0,
+        "First clear grants a separate one-time reward rather than inflating every run");
+    Check(EconomyRules.Settlement(RunMode.Endless, 300, int.MaxValue, int.MaxValue, int.MaxValue, 0, false, false).Credits == 228 &&
+        EconomyRules.AddBounded(long.MaxValue - 1, 200) == long.MaxValue, "Economy counters cannot wrap or grow without caps");
     Check(RunSimulation.DropChance(false, false) == .03f && RunSimulation.DropChance(false, true) == .08f &&
         RunSimulation.DropChance(true, false) == .55f, "Ready-made drop probabilities match Godot");
 
@@ -205,11 +253,22 @@ try
     ((List<Actor>)gate.Items).Add(new Actor(-3, ActorKind.Crate, Vector2.Zero));
     gate.Step(.01f, Vector2.Zero);
     Check(gate.Cleared && gate.Finished, "A boss killed by a crate immediately completes the gate");
-    run.RecordResult(profile);
-    long runs = profile.Runs;
-    run.RecordResult(profile);
-    Check(profile.Runs == runs && profile.SprintBest == run.Score && profile.Best == 810,
-        "Results are recorded exactly once and keep separate sprint records");
+    long beforeCredits = profile.Credits, beforeRuns = profile.Runs, beforeBest = profile.SprintBest;
+    int beforeXp = profile.HunterXp;
+    long[] beforeQuests = (long[])profile.QuestProgress.Clone();
+    Check(!run.TryRecordResult(profile, () => false, out var pending) && pending.Credits > 0 &&
+        profile.Credits == beforeCredits && profile.Runs == beforeRuns && profile.SprintBest == beforeBest &&
+        profile.HunterXp == beforeXp && profile.QuestProgress.SequenceEqual(beforeQuests),
+        "Failed settlement rolls back the wallet, records, XP and quest progress for a retry");
+    Check(run.TryRecordResult(profile, () => true, out var paid) && paid.Credits == pending.Credits &&
+        profile.Credits == beforeCredits + paid.Credits && profile.Runs == beforeRuns + 1,
+        "Retry pays the full receipt once after saving");
+    Check(run.TryRecordResult(profile, () => throw new Exception("Repeated write"), out var receipt) &&
+        receipt.Credits == paid.Credits && profile.Runs == beforeRuns + 1 &&
+        profile.SprintBest == run.Score && profile.Best == 810,
+        "Completed settlements cannot be doubled and keep separate sprint records");
+    Check(gate.TryRecordResult(profile, () => true, out var gateReceipt) && gateReceipt.FirstGate == 90 &&
+        profile.GateWins[0] == 1, "Confirmed gate clear records its first-clear reward and win together");
 }
 finally
 {

@@ -11,6 +11,7 @@ namespace OneMore.Core
         public readonly StatsDelta Stats = new StatsDelta { damage = 1 };
         public float Health { get; set; }
         public int ScoreBonus { get; private set; }
+        public int SynthesisCharge { get; private set; } = EconomyRules.StartingCharge;
 
         public RunLoadout(Catalog catalog, HeroSpec hero, int[] hunterStats)
         {
@@ -45,11 +46,21 @@ namespace OneMore.Core
             }
         }
 
-        public bool Buy(int id, Profile profile, Func<bool> save)
+        public void EarnCharge(int amount)
+        {
+            SynthesisCharge = Math.Clamp(SynthesisCharge + Math.Clamp(amount, 0, EconomyRules.MaxCharge), 0, EconomyRules.MaxCharge);
+        }
+
+        public bool CanCraft(RecipeSpec recipe) => recipe != null &&
+            Rank(recipe.id) < EconomyRules.PaidSynthesisRanks &&
+            SynthesisCharge >= EconomyRules.CraftPrice(recipe, Rank(recipe.id)) &&
+            !recipe.ingredients.Any(ingredient => Rank(ingredient) == 0);
+
+        public bool Craft(int id)
         {
             RecipeSpec recipe = catalog.Recipe(id);
-            if (recipe == null || recipe.ingredients.Any(ingredient => Rank(ingredient) == 0) || !profile.TrySpend(recipe.cost, save))
-                return false;
+            if (!CanCraft(recipe)) return false;
+            SynthesisCharge -= EconomyRules.CraftPrice(recipe, Rank(id));
             foreach (int ingredient in recipe.ingredients)
             {
                 if (Ranks[ingredient] == 1) Ranks.Remove(ingredient);

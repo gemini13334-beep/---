@@ -12,7 +12,6 @@ namespace OneMore.Core
         public const int MaxDocumentBytes = 64 * 1024;
         private const string BeforeImportFile = "records.before-import.cfg";
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
-        private static readonly int[] QuestBases = { 20, 3, 5000 };
         private readonly Dictionary<string, Dictionary<string, string>> sections;
         public long Best { get; set; }
         public long SprintBest { get; set; }
@@ -38,7 +37,8 @@ namespace OneMore.Core
             Runs = Number("records", "runs");
             Kills = Number("records", "kills");
             HunterLevel = (int)Math.Clamp(Number("awakening", "level", 1), 1, 1000);
-            HunterXp = (int)Math.Min(Number("awakening", "xp"), HunterLevel * 100 - 1);
+            HunterXp = (int)Math.Min(Number("awakening", "xp"),
+                Math.Max(HunterLevel * 100, EconomyRules.HunterThreshold(HunterLevel)) - 1);
             Points = (int)Math.Min(Number("awakening", "points"), 3000);
             Stats = Vector("awakening", "stats", 5, 3000).Select(value => (int)value).ToArray();
             QuestProgress = Vector("quests", "progress", 3, 1000000000);
@@ -205,36 +205,71 @@ namespace OneMore.Core
         public void AddHunterExperience(int amount)
         {
             long experience = (long)HunterXp + Math.Max(0, amount);
-            while (HunterLevel < 1000 && experience >= HunterLevel * 100)
+            while (HunterLevel < EconomyRules.MaxHunterLevel && experience >= EconomyRules.HunterThreshold(HunterLevel))
             {
-                experience -= HunterLevel * 100;
+                experience -= EconomyRules.HunterThreshold(HunterLevel);
                 HunterLevel++;
-                Points += 3;
+                Points = Math.Min(EconomyRules.MaxStatPoints, Points + 3);
             }
-            HunterXp = (int)Math.Min(experience, HunterLevel * 100 - 1);
+            HunterXp = (int)Math.Min(experience, EconomyRules.HunterThreshold(HunterLevel) - 1);
         }
 
-        public long QuestTarget(int index) => QuestBases[index] * (QuestTiers[index] + 1);
+        public long QuestTarget(int index) => EconomyRules.QuestTarget(index, QuestTiers[index]);
+        public int QuestCredits(int index) => EconomyRules.QuestCredits(index, QuestTiers[index]);
+        public int QuestXp(int index) => EconomyRules.QuestXp(index, QuestTiers[index]);
 
         public bool TryClaimQuest(int index, Func<bool> save)
         {
-            if (index < 0 || index >= QuestBases.Length || QuestTiers[index] >= 1000 || QuestProgress[index] < QuestTarget(index))
+            if (index < 0 || index >= EconomyRules.QuestCount ||
+                QuestTiers[index] >= EconomyRules.MaxQuestTier || QuestProgress[index] < QuestTarget(index))
                 return false;
             long target = QuestTarget(index);
-            int previousLevel = HunterLevel;
-            int previousXp = HunterXp;
-            int previousPoints = Points;
-            int tier = (int)++QuestTiers[index];
+            int previousLevel = HunterLevel, previousXp = HunterXp, previousPoints = Points;
+            long previousCredits = Credits;
+            AddHunterExperience(QuestXp(index));
+            Credits = EconomyRules.AddBounded(Credits, QuestCredits(index));
+            QuestTiers[index]++;
             QuestProgress[index] -= target;
-            AddHunterExperience(100 * tier);
-            Credits += 50 * tier;
             if (save()) return true;
-            Credits -= 50 * tier;
+            Credits = previousCredits;
             QuestTiers[index]--;
             QuestProgress[index] += target;
             HunterLevel = previousLevel;
             HunterXp = previousXp;
             Points = previousPoints;
+            return false;
+        }
+
+        public bool TrySelectHero(HeroSpec hero, Func<bool> save)
+        {
+            int before = Selected;
+            if (Owned.Contains(hero.id))
+            {
+                if (Selected == hero.id) return true;
+                Selected = hero.id;
+                if (save()) return true;
+                Selected = before;
+                return false;
+            }
+            int cost = EconomyRules.HeroPrice(hero);
+            if (Credits < cost) return false;
+            Owned.Add(hero.id);
+            Selected = hero.id;
+            if (TrySpend(cost, save)) return true;
+            Owned.Remove(hero.id);
+            Selected = before;
+            return false;
+        }
+
+        public bool TryRaiseStat(int stat, Func<bool> save)
+        {
+            if (stat < 0 || stat >= Stats.Length || Points <= 0 || Stats[stat] >= EconomyRules.StatCap(stat))
+                return false;
+            Points--;
+            Stats[stat]++;
+            if (save()) return true;
+            Stats[stat]--;
+            Points++;
             return false;
         }
 
