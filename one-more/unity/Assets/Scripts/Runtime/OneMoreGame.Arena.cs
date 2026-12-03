@@ -60,10 +60,10 @@ namespace OneMore.UnityPort
         private ArenaLayout activeArena;
         private Mesh roadPaintMesh;
 
-        private ArenaLayout MapLayout(int index)
+        private ArenaLayout MapLayout(int index, bool forSpawns = false)
         {
             // The original look uses the original terrain and no added invisible blockers.
-            if (!UsesBlenderArenas) return null;
+            if (!UsesBlenderArenas && !forSpawns) return null;
             string path = ArenaPath(index);
             if (path == null) return null;
             if (layouts.TryGetValue(index,out ArenaLayout cached)) return cached;

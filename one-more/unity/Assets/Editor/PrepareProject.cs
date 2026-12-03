@@ -80,7 +80,7 @@ namespace OneMore.Editor
             string path = ResourcePath + "/Arenas/" + directory + "/";
             var data = AssetDatabase.LoadAssetAtPath<TextAsset>(path + "layout.json");
             var layout = data ? JsonUtility.FromJson<ArenaLayout>(data.text) : null;
-            if (layout == null || !layout.IsValid(biome, catalog.bounds))
+            if (layout == null || !layout.IsValid(biome, catalog.bounds) || !layout.SpawnsValid(catalog.bounds))
                 throw new InvalidOperationException("Invalid environment layout: " + directory);
             foreach (string kit in layout.obstacles.Select(x => x.kit).Distinct())
             {

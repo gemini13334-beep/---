@@ -63,6 +63,7 @@ namespace OneMore.Core
     {
         public int biome;
         public ArenaObstacle[] obstacles;
+        public ArenaSpawn[] spawns;
 
         private static bool SafeKitName(string value)
         {
@@ -116,6 +117,20 @@ namespace OneMore.Core
                 }
             }
             return true;
+        }
+
+        public bool SpawnsValid(float limit)
+        {
+            if (spawns == null || spawns.Length < 3 || spawns.Length > 128) return false;
+            int roles = 0;
+            foreach (ArenaSpawn spawn in spawns)
+            {
+                if (spawn == null || spawn.role < 0 || spawn.role > 2 || !float.IsFinite(spawn.x) ||
+                    !float.IsFinite(spawn.z) || Math.Abs(spawn.x) > limit - 2f || Math.Abs(spawn.z) > limit - 2f ||
+                    spawn.Point.LengthSquared() < 25 || !IsFree(spawn.Point, 1.2f)) return false;
+                roles |= 1 << spawn.role;
+            }
+            return roles == 7;
         }
 
         public bool IsFree(Vector2 point, float radius)

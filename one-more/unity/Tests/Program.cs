@@ -59,7 +59,11 @@ Check(city.IsFree(depotRun.Position,.43f) && depotRun.Enemies.All(e => city.IsFr
     depotRun.Position.Y > 5.0f && depotRun.Position.Y < 5.23f, "Live Depot simulation blocks player movement and keeps enemies outside colliders");
 
 ArenaCollisionRegression.Check(city, Check);
+RunCheckpointRegression.Check(catalog, city, Check);
+BossRulesRegression.Check(Check);
+SpawnNetworkRegression.Check(catalog, Check);
 ArenaCollisionRegression.CheckBiomes(city, catalog.bounds, Check);
+RunLoopRegression.Check(catalog, Check);
 Check(catalog.IsPlayable(), "The game catalog satisfies boot-time checks");
 int[] originalIngredients = catalog.recipes[0].ingredients;
 catalog.recipes[0].ingredients = new[] { originalIngredients[0], originalIngredients[0] };
@@ -226,6 +230,9 @@ try
     bool sawBoss = false;
     for (int tick = 0; tick < 1300 && !run.Finished; tick++)
     {
+        // A timer/bounds fixture, not a survivability test: growth caps may reset the artificial health.
+        run.Loadout.Stats.health = 100000;
+        run.Loadout.Health = 100000;
         run.Step(.05f, run.Elapsed < 18 ? Vector2.UnitX : Vector2.Zero);
         if (run.Choosing) run.Choose(0);
         sawBoss |= run.Enemies.Any(enemy => enemy.Kind == ActorKind.Crystal);

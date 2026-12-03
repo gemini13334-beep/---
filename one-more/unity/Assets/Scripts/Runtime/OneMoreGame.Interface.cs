@@ -2,6 +2,7 @@ using System;
 using OneMore.Core;
 using UnityEngine;
 using UnityEngine.UI;
+using FieldPoint = System.Numerics.Vector2;
 
 namespace OneMore.UnityPort
 {
@@ -23,7 +24,15 @@ namespace OneMore.UnityPort
         private RectTransform menuContent;
         private float desiredContentHeight;
         private Text stickHint;
+        private Action pageBack;
         private Text synthesisText;
+        private LineRenderer waveMarker;
+        private readonly LineRenderer[] bossLines = new LineRenderer[2];
+        private float markedTelegraphUntil = -1;
+        private GameObject bossHudRoot;
+        private Text bossLabel;
+        private RectTransform bossHealthFill;
+        private FieldPoint? markedWave;
         private int displayedCharge;
         private bool hasMoved;
         private Texture2D heroShade;
@@ -46,8 +55,12 @@ namespace OneMore.UnityPort
             stickHint = null;
             synthesisText = null;
             displayedCharge = -1;
+            bossHudRoot = null;
+            bossLabel = null;
+            bossHealthFill = null;
             menuContent = null;
             menuScroll = null;
+            pageBack = null;
             profileTransferOpen = false;
             var canvasRoot = (RectTransform)canvas.transform;
             if (opaque)
@@ -171,6 +184,7 @@ namespace OneMore.UnityPort
             if (signalBackdrop) Destroy(signalBackdrop);
             if (heroShade) Destroy(heroShade);
             if (stickArt) Destroy(stickArt);
+            if (tracer) Destroy(tracer);
             ClearDepot();
             foreach (var material in depotMaterials.Values) Destroy(material);
         }
@@ -201,7 +215,15 @@ namespace OneMore.UnityPort
             Control(mode, ModeName(selectedMode) + "   ›", () => ShowModePicker(selected), kicker: "РЕЖИМ");
             Control(map, catalog.biomes[biome].name + "   ›", () => ShowArenaPicker(selected), kicker: "АРЕНА");
 
-            Control(Top(dock, "Начать забег", 0, 1, 151, 75, 18, 18), "Начать забег   ›", () => StartRun(selectedMode), true);
+            if (pendingCheckpoint == null)
+                Control(Top(dock, "Начать забег", 0, 1, 151, 75, 18, 18), "Начать забег   ›", () => StartRun(selectedMode), true);
+            else
+            {
+                Control(Top(dock, "Продолжить", 0, .61f, 151, 75, 18, 5),
+                    pendingCheckpoint.checkpoint.finished ? "К итогам   ›" : "Продолжить   ›", ResumeCheckpoint, true);
+                Control(Top(dock, "Новый забег", .61f, 1, 151, 75, 5, 18),
+                    "Новый забег", () => StartRun(selectedMode), size: 22);
+            }
             Control(Top(dock, "Герои", 0, .5f, 242, 64, 18, 6), "Герои", () => ShowHeroes());
             Control(Top(dock, "Пробуждение", .5f, 1, 242, 64, 6, 18), "Пробуждение", ShowAwakening);
             Control(Top(dock, "Врата", 0, .5f, 320, 64, 18, 6), "Врата", ShowGates);
@@ -280,6 +302,121 @@ namespace OneMore.UnityPort
             noticeUntil = Time.unscaledTime + 2.7f;
         }
 
+        private static string FocusName(RunFocus focus) =>
+            focus == RunFocus.Assault ? "ШТУРМ" : focus == RunFocus.Endurance ? "СТОЙКОСТЬ" :
+            focus == RunFocus.Scavenge ? "ПОИСК" : "БЕЗ СТИЛЯ";
+
+        private static string FocusRule(RunFocus focus) =>
+            focus == RunFocus.Assault ? "ШТУРМ: +1 ОПЫТ ЗА 4 УБИЙСТВА · ВОЛНЫ ИЗ ПРОХОДОВ" :
+            focus == RunFocus.Endurance ? "СТОЙКОСТЬ: ЗАЩИТА СЕЙЧАС · ВОЛНЫ С ФЛАНГОВ" :
+            focus == RunFocus.Scavenge ? "ПОИСК: БОЛЬШЕ ОПЫТА ЗА ОСКОЛКИ · ВОЛНЫ У ДОБЫЧИ" : "ОБЫЧНЫЙ ОПЫТ";
+
+        private void UpdateWaveMarker()
+        {
+            FieldPoint? incoming = run.IncomingWave;
+            if (!incoming.HasValue)
+            {
+                if (waveMarker) waveMarker.enabled = false;
+                return;
+            }
+            if (!waveMarker)
+            {
+                var marker = new GameObject("Предупреждение о волне");
+                marker.transform.SetParent(world.transform, false);
+                waveMarker = marker.AddComponent<LineRenderer>();
+                waveMarker.sharedMaterial = ShotMaterial();
+                waveMarker.positionCount = 24;
+                waveMarker.loop = true;
+                waveMarker.useWorldSpace = true;
+                waveMarker.alignment = LineAlignment.View;
+            }
+            var spawn = incoming.Value;
+            if (!markedWave.HasValue || markedWave.Value != spawn)
+            {
+                markedWave = spawn;
+                for (int i = 0; i < waveMarker.positionCount; i++)
+                {
+                    float angle = 2f * Mathf.PI * i / waveMarker.positionCount;
+                    waveMarker.SetPosition(i, Point(spawn + new FieldPoint(Mathf.Cos(angle),Mathf.Sin(angle)) * .9f)
+                        + Vector3.up * .11f);
+                }
+            }
+            waveMarker.enabled = true;
+            float t = 1f - Mathf.Clamp01(run.IncomingWaveTime / .65f);
+            waveMarker.startWidth = waveMarker.endWidth = Mathf.Lerp(.06f,.14f,t);
+            waveMarker.startColor = waveMarker.endColor = new Color(1f,.60f,.33f,Mathf.Lerp(.5f,.9f,t));
+        }
+
+        private void ClearBossMarkers()
+        {
+            for (int i = 0; i < bossLines.Length; i++) bossLines[i] = null;
+            markedTelegraphUntil = -1;
+        }
+
+        private void UpdateBossTelegraph()
+        {
+            Actor boss = run.ActiveBoss;
+            if (boss == null || !boss.TelegraphActive)
+            {
+                foreach (var line in bossLines) if (line) line.enabled = false;
+                return;
+            }
+            bool refreshVertices = markedTelegraphUntil != boss.TelegraphUntil;
+            for (int loop = 0; loop < bossLines.Length; loop++)
+            {
+                int count = boss.Telegraph.PointCount(loop);
+                if (count == 0)
+                {
+                    if (bossLines[loop]) bossLines[loop].enabled = false;
+                    continue;
+                }
+                var line = bossLines[loop];
+                if (!line)
+                {
+                    var go = new GameObject("Опасная зона босса");
+                    go.transform.SetParent(world.transform,false);
+                    line = go.AddComponent<LineRenderer>();
+                    line.sharedMaterial = ShotMaterial();
+                    line.useWorldSpace = true;
+                    line.loop = true;
+                    line.alignment = LineAlignment.View;
+                    bossLines[loop] = line;
+                }
+                line.enabled = true;
+                if (refreshVertices || line.positionCount != count)
+                {
+                    line.positionCount = count;
+                    for (int i = 0; i < count; i++)
+                        line.SetPosition(i,Point(boss.Telegraph.Point(loop,i)) + Vector3.up * .13f);
+                }
+                float remaining = Mathf.Clamp01((boss.TelegraphUntil - run.Elapsed) / BossRules.ForBiome(run.Biome).Windup);
+                line.startWidth = line.endWidth = Mathf.Lerp(.14f,.075f,remaining);
+                line.startColor = line.endColor = new Color(1f,.19f,.11f,Mathf.Lerp(.97f,.51f,remaining));
+            }
+            markedTelegraphUntil = boss.TelegraphUntil;
+        }
+
+        private void UpdateBossHud()
+        {
+            Actor boss = run.ActiveBoss;
+            if (boss == null)
+            {
+                if (bossHudRoot) bossHudRoot.SetActive(false);
+                return;
+            }
+            if (!bossHudRoot)
+            {
+                var card = Top(page,"Босс",.15f,.85f,230,52,8,8);
+                bossHudRoot = card.gameObject;
+                Card(card,true);
+                bossLabel = Caption(Top(card,"Имя босса",0,1,3,30,10,10),"",19,Paper,TextAnchor.MiddleCenter,true);
+                bossHealthFill = Meter(Top(card,"Здоровье босса",0,1,37,7,10,10),Warning);
+            }
+            bossHudRoot.SetActive(true);
+            bossLabel.text = BossRules.ForBiome(run.Biome).Name + (boss.TelegraphActive ? "   ·   АТАКА" : "");
+            SetMeter(bossHealthFill,boss.Health,boss.Maximum);
+        }
+
         private void RefreshHud()
         {
             if (!combatTime || run == null) return;
@@ -289,21 +426,31 @@ namespace OneMore.UnityPort
             combatTime.text = $"{time / 60:00}:{time % 60:00}";
             combatScore.text = $"{run.Score} очк.    ×{run.Combo}";
             combatHealth.text = $"ЗДОРОВЬЕ  {Mathf.CeilToInt(loadout.Health)} / {loadout.Stats.health:0}";
-            combatXp.text = $"УР. {run.Level}    /    ОПЫТ {run.Experience}/{run.Level * 3}    /    ОСКОЛКИ {run.Collected}";
+            int wait = Mathf.Max(0, Mathf.CeilToInt(run.NextUpgradeAt - run.Elapsed));
+            string xp = run.ExperienceTarget == 0 ? "МАКСИМУМ" : run.Experience >= run.ExperienceTarget && wait > 0
+                ? $"УСИЛЕНИЕ ЧЕРЕЗ {wait} С" : $"ОПЫТ {run.Experience}/{run.ExperienceTarget}";
+            combatXp.text = $"УР. {run.Level}  /  {xp}  /  {FocusName(run.Focus)}";
             SetMeter(healthFill, loadout.Health, loadout.Stats.health);
             healthFill.GetComponent<Graphic>().color = loadout.Health <= loadout.Stats.health * .25f ? Warning : Ion;
-            SetMeter(xpFill, run.Experience, run.Level * 3);
+            if (run.ExperienceTarget == 0) SetMeter(xpFill, 1, 1);
+            else SetMeter(xpFill, run.Experience, run.ExperienceTarget);
             if (synthesisText && displayedCharge != loadout.SynthesisCharge)
             {
                 displayedCharge = loadout.SynthesisCharge;
                 synthesisText.text = $"Синтез  {displayedCharge}  ›";
             }
+            UpdateBossHud();
             if (notice && Time.unscaledTime > noticeUntil && notice.text.Length != 0) notice.text = "";
         }
 
         private void SaveFinishedRun(RunSimulation finished)
         {
             bool saved = finished.TryRecordResult(profile, Save, out RunReward reward);
+            if (saved)
+            {
+                DiscardCheckpoint(); // A stale file is also rejected by profile.LastSettledRunId.
+                pendingCheckpoint = null;
+            }
             lastResult = saved ? $"Последний забег  /  +{reward.Credits} кр.  ·  {finished.Score} очк." : "Профиль не сохранён";
             ShowResults(finished, saved, reward);
         }
@@ -329,6 +476,7 @@ namespace OneMore.UnityPort
             else
                 Button("Повторить сохранение", 720, () => SaveFinishedRun(finished), true);
             Back(saved ? "В штаб" : "В штаб без награды", ShowMenu);
+            if (!saved) pageBack = null; // Don't accidentally discard a pending settlement via Android Back.
         }
 
         private void Section(string kicker, string title, string detail)
@@ -348,8 +496,11 @@ namespace OneMore.UnityPort
         private Button Button(string title, float y, Action action, bool primary = false) =>
             Control(Top(Content, title, 0, 1, ContentY(y), 72, 36, 36), title, action, primary);
 
-        private void Back(string title, Action action) =>
+        private void Back(string title, Action action)
+        {
+            pageBack = action;
             Control(Bottom(page, title, 0, 1, 24, 73, 36, 36), "‹   " + title, action);
+        }
 
         private Button Row(string tag, string title, string detail, float y, Action action, bool featured = false, float height = 100)
         {

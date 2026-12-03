@@ -90,12 +90,15 @@ namespace OneMore.UnityPort
             Label("Перед заменой игра сохранит предыдущий профиль", 566, 62, 20);
             Button("Заменить профиль", 652, () =>
             {
+                incoming.CheckpointOwner = Guid.NewGuid().ToString("N");
                 if (!incoming.TryInstall(profilePath, catalog, profile))
                 {
                     ShowProfileTransfer("НЕ УДАЛОСЬ ЗАМЕНИТЬ ПРОФИЛЬ");
                     return;
                 }
                 profile = incoming;
+                pendingCheckpoint = null;
+                DiscardCheckpoint();
                 lastResult = "ПРОФИЛЬ ЗАГРУЖЕН";
                 ShowMenu();
             }, true);

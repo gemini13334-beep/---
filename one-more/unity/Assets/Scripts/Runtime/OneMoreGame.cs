@@ -38,7 +38,6 @@ namespace OneMore.UnityPort
         private RunMode selectedMode;
         private string lastResult = "";
         private bool hasOfferPage;
-        private bool fusionPage;
         private bool suspended;
         private float hudElapsed;
         private float stanceScale = 1f;
@@ -69,6 +68,7 @@ namespace OneMore.UnityPort
             }
             profilePath = Path.Combine(Application.persistentDataPath, "records.cfg");
             profile = Profile.Load(profilePath, catalog);
+            OpenCheckpointStore();
             InitWorld();
             music = gameObject.AddComponent<AudioSource>();
             music.clip = Resources.Load<AudioClip>("OneMore/Imported/vega-signal");
@@ -278,33 +278,55 @@ namespace OneMore.UnityPort
 
         private void StartRun(RunMode mode, int gate = 0)
         {
-            ClearWorld();
+            if (pendingCheckpoint != null)
+            {
+                ConfirmReplaceCheckpoint(mode,gate);
+                return;
+            }
             var arena = MapLayout(biome);
+            var next = new RunSimulation(catalog,profile,mode,biome,Environment.TickCount,gate,arena,MapLayout(biome,true));
+            InitRunWorld(next,arena,false);
+        }
+
+        private void InitRunWorld(RunSimulation next, ArenaLayout arena, bool restored)
+        {
+            ClearWorld();
             activeArena = arena;
-            run = new RunSimulation(catalog, profile, mode, biome, Environment.TickCount, gate, arena);
+            run = next;
             run.Fired += DrawShot;
-            run.CellCollected += id => ShowNotice("ЯЧЕЙКА · " + catalog.Recipe(id).name + " · РАНГ " + run.Loadout.Rank(id));
-            WorldEnvironment(biome, true, arena);
-            hero = Model(run.Hero.model, Point(FieldPoint.Zero));
+            run.CellCollected += (id, upgraded) => ShowNotice(upgraded
+                ? "ЯЧЕЙКА · " + catalog.Recipe(id).name + " · РАНГ " + run.Loadout.Rank(id)
+                : "ЯЧЕЙКА МАКСИМАЛЬНОГО РАНГА · ЗАРЯД СИНТЕЗА");
+            WorldEnvironment(run.Biome,true,arena);
+            hero = Model(run.Hero.model,Point(run.Position));
             if (!hero)
             {
                 lastResult = "Нет модели " + run.Hero.model;
                 ShowMenu();
                 return;
             }
-            stanceScale = 1f;
-            hasMoved = false;
+            stanceScale = RunSimulation.Growth(run.Level);
+            hero.transform.localScale = Vector3.one * stanceScale;
+            hasMoved = restored;
             Play("Idle");
             view.orthographicSize = 10.25f;
             Follow(true);
-            ShowCombat();
+            SyncActors();
+            checkpointWarning = false;
+            if (restored && run.Choosing) ShowOffers();
+            else if (restored)
+            {
+                Pause(); // Pause has its own immediate checkpoint.
+                return;
+            }
+            else ShowCombat();
+            SaveCheckpoint(run);
         }
 
         private void ShowCombat()
         {
             fingerId = -1;
             hasOfferPage = false;
-            fusionPage = false;
             NewPage(false);
             DrawCombatHud();
             BuildStick();
@@ -314,7 +336,6 @@ namespace OneMore.UnityPort
         private void ShowFusion()
         {
             run.Paused = true;
-            fusionPage = true;
             DrawRecipes("");
         }
 
@@ -351,6 +372,8 @@ namespace OneMore.UnityPort
             Section("ЗАБЕГ ПРИОСТАНОВЛЕН", "Пауза", $"Очки   {run.Score}     /     Уровень   {run.Level}");
             Row("01", "Продолжить", "ВЕРНУТЬСЯ В ЗАБЕГ", 340, Resume, true);
             Row("02", "Выйти в штаб", "ТЕКУЩИЙ ЗАБЕГ ПРЕРВЁТСЯ", 460, ConfirmLeaveRun);
+            pageBack = Resume;
+            SaveCheckpoint(run);
         }
 
         private void ConfirmLeaveRun()
@@ -358,7 +381,15 @@ namespace OneMore.UnityPort
             NewPage(true);
             Section("ПАУЗА  /  ПОДТВЕРЖДЕНИЕ", "Прервать забег?", "Результат этого забега не будет записан");
             Button("Остаться в забеге", 343, Resume, true);
-            Button("Выйти без результата", 435, ShowMenu);
+            Button("Выйти без результата", 435, () =>
+            {
+                if (DiscardCheckpoint()) ShowMenu();
+                else
+                {
+                    Pause();
+                    Section("ПАУЗА / СОХРАНЕНИЕ","Не удалось удалить точку","Забег не прерван");
+                }
+            });
             Back("К паузе", Pause);
         }
 
@@ -372,13 +403,14 @@ namespace OneMore.UnityPort
         {
             hasOfferPage = true;
             NewPage(true);
-            Section("ЗАБЕГ  /  УСИЛЕНИЕ", $"Уровень {run.Level}", "Выбери одно усиление для этого забега");
+            Section("ЗАБЕГ  /  УСИЛЕНИЕ", $"Уровень {run.Level}", "Выбери усиление и темп набора опыта");
             for (int slot = 0; slot < run.Offers.Count; slot++)
             {
                 int choice = slot;
                 var offer = catalog.abilities[run.Offers[slot]];
-                Row($"{slot + 1:00}", offer.name, offer.description, 280 + slot * 154,
-                    () => { run.Choose(choice); ShowCombat(); }, height: 133);
+                RunFocus focus = RunGrowth.AbilityFocus(offer.id);
+                Row($"{slot + 1:00}", offer.name, offer.description + "\n" + FocusRule(focus), 250 + slot * 155,
+                    () => { run.Choose(choice); ShowCombat(); }, focus == run.Focus, height: 136);
             }
         }
 
@@ -387,13 +419,20 @@ namespace OneMore.UnityPort
             if (suspended) return;
             UpdateSafeArea();
             PollProfileTransfer();
-            if (run == null || !hero) return;
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                if (run.Choosing) return;
-                if (run.Paused || fusionPage) Resume();
-                else Pause();
+                if (pageBack != null)
+                {
+                    pageBack();
+                    return;
+                }
+                if (run != null && hero && !run.Paused && !run.Choosing)
+                {
+                    Pause();
+                    return;
+                }
             }
+            if (run == null || !hero) return;
             FieldPoint direction = run.Paused || run.Choosing ? FieldPoint.Zero : Direction();
             if (!hasMoved && direction.LengthSquared() > .01f)
             {
@@ -410,7 +449,10 @@ namespace OneMore.UnityPort
             if (run.Finished)
             {
                 var finished = run;
+                SaveCheckpoint(finished);
                 run = null;
+                if (waveMarker) waveMarker.enabled = false;
+                foreach (var line in bossLines) if (line) line.enabled = false;
                 SaveFinishedRun(finished);
                 return;
             }
@@ -427,6 +469,9 @@ namespace OneMore.UnityPort
             Play(direction.LengthSquared() > .01f ? "Run" : "Idle");
             Follow();
             SyncActors();
+            if (!run.Paused && Time.realtimeSinceStartup >= nextCheckpointAt) SaveCheckpoint(run);
+            UpdateWaveMarker();
+            UpdateBossTelegraph();
             FadeTrails();
             if ((hudElapsed += Time.deltaTime) >= .1f)
             {
@@ -439,7 +484,10 @@ namespace OneMore.UnityPort
         {
             suspended = paused;
             fingerId = -1;
-            if (paused && stick != null) stick.gameObject.SetActive(false);
+            if (!paused) return;
+            if (stick != null) stick.gameObject.SetActive(false);
+            if (run != null && !run.Finished && !run.Paused && !run.Choosing) Pause();
+            else if (run != null) SaveCheckpoint(run);
         }
 
         private FieldPoint Direction()
@@ -725,7 +773,7 @@ namespace OneMore.UnityPort
             var prefab = Resources.Load<GameObject>("OneMore/Models/" + name);
             if (!prefab) return null;
             var model = Instantiate(prefab, position, Quaternion.identity, world.transform);
-            if (name == catalog.heroes[profile.Selected].model)
+            if (name == (run?.Hero.model ?? catalog.heroes[profile.Selected].model))
             {
                 motion = model.GetComponentInChildren<Animation>();
                 clipName = "";
@@ -756,6 +804,9 @@ namespace OneMore.UnityPort
             clipName = "";
             visibleActors.Clear();
             trails.Clear();
+            waveMarker = null;
+            markedWave = null;
+            ClearBossMarkers();
             trailExpiry.Clear();
             trailCursor = 0;
         }

@@ -16,10 +16,13 @@ namespace OneMore.Core
         public readonly int Id;
         public readonly ActorKind Kind;
         public Vector2 Position;
-        public int Health;
-        public int Maximum;
+        public float Health;
+        public float Maximum;
         public int Variant;
         public float NextPulse;
+        public bool TelegraphActive;
+        public float TelegraphUntil;
+        public BossTelegraph Telegraph;
         public bool Boss => Kind >= ActorKind.Overlord && Kind <= ActorKind.Inferno;
 
         internal Actor(int id, ActorKind kind, Vector2 position)
@@ -30,7 +33,7 @@ namespace OneMore.Core
         }
     }
 
-    public sealed class RunSimulation
+    public sealed partial class RunSimulation
     {
         private static readonly ActorKind[][] Formations =
         {
@@ -43,13 +46,22 @@ namespace OneMore.Core
         private static readonly float[] VehicleFire = { .3f, .15f, .45f, .35f };
         private readonly Catalog catalog;
         private readonly ArenaLayout arena;
+        private readonly ArenaLayout spawnLayout;
+        private readonly CheckpointRandom spawnRandom;
+        private Vector2 heading = Vector2.UnitY, pendingSpawn;
+        private ArenaSpawn previousSpawn;
+        private float waveDelay;
+        private bool wavePending;
+        private const float WarningSeconds = .65f;
         private const float PlayerRadius = .43f;
         private const float EnemyRadius = .36f;
-        private readonly Random random;
-        private readonly Random loot;
+        private readonly CheckpointRandom random;
+        private readonly CheckpointRandom loot;
         private readonly List<Actor> enemies = new List<Actor>();
         private readonly List<Actor> items = new List<Actor>();
-        private readonly int[] offers = new int[3];
+        private readonly List<int> offers = new List<int>(3);
+        private readonly RunGrowth growth = new RunGrowth();
+        private readonly CheckpointRandom upgradeRandom;
         private int sequence;
         private int waves;
         private int shotSequence;
@@ -64,26 +76,48 @@ namespace OneMore.Core
         private bool resultRecorded;
         private RunReward recordedReward;
 
-        public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0, ArenaLayout arena = null)
+        public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0, ArenaLayout arena = null, ArenaLayout spawnLayout = null)
+            : this(catalog, mode, biome, seed, gate, arena, spawnLayout, Guid.NewGuid().ToString("N"),
+                  profile.Selected, profile.Stats, true)
+        {
+        }
+
+        private RunSimulation(Catalog catalog, RunMode mode, int biome, int seed, int gate,
+            ArenaLayout arena, ArenaLayout spawnLayout, string runId, int hero, int[] startingStats, bool populate)
         {
             this.catalog = catalog;
             this.arena = arena != null && arena.IsValid(biome, catalog.bounds) ? arena : null;
-            random = new Random(seed);
-            loot = new Random(seed ^ 0x153b671c);
+            ArenaLayout candidateLayout = spawnLayout ?? this.arena;
+            this.spawnLayout = candidateLayout != null && candidateLayout.biome == biome &&
+                candidateLayout.IsValid(biome,catalog.bounds) && candidateLayout.SpawnsValid(catalog.bounds)
+                ? candidateLayout : null;
+            random = new CheckpointRandom(seed);
+            loot = new CheckpointRandom(seed ^ 0x153b671c);
+            upgradeRandom = new CheckpointRandom(seed ^ 0x528d01ab);
+            spawnRandom = new CheckpointRandom(seed ^ 0x5d73c20b);
+            RunId = runId;
             Mode = mode;
             Biome = biome;
             GateRank = gate;
-            Hero = catalog.heroes[profile.Selected];
-            Loadout = new RunLoadout(catalog, Hero, profile.Stats);
+            Hero = catalog.heroes[hero];
+            Loadout = new RunLoadout(catalog, Hero, startingStats);
+            if (!populate) return;
+            var supplyPoints = new List<ArenaSpawn>();
+            if (this.spawnLayout != null)
+                foreach (var spawn in this.spawnLayout.spawns)
+                    if (spawn.role == 2) supplyPoints.Add(spawn);
             for (int i = 0; i < 72; i++)
             {
                 float radius = i < 12 ? 16f : catalog.bounds - 1;
                 var location = new Vector2(Range(radius), Range(radius));
                 if (location.LengthSquared() < 16) location.X += 6;
+                if (i >= 12 && i < 12 + supplyPoints.Count)
+                    location = supplyPoints[i - 12].Point;
                 AddItem(ActorKind.Crate, location);
             }
         }
 
+        public string RunId { get; }
         public RunMode Mode { get; }
         public int Biome { get; }
         public int GateRank { get; }
@@ -91,8 +125,15 @@ namespace OneMore.Core
         public RunLoadout Loadout { get; }
         public Vector2 Position { get; private set; }
         public float Elapsed { get; private set; }
-        public int Level { get; private set; } = 1;
-        public int Experience { get; private set; }
+        public int Level => growth.Level;
+        public int Experience => growth.Points;
+        public int ExperienceTarget => growth.Required;
+        public float NextUpgradeAt => growth.NextUpgradeAt;
+        public RunFocus Focus => growth.Focus;
+        public Vector2? IncomingWave => wavePending ? pendingSpawn : (Vector2?)null;
+        public float IncomingWaveTime => wavePending ? Math.Max(0,waveDelay) : 0;
+        public Vector2? LastWavePoint { get; private set; }
+        public int LastWaveRole { get; private set; } = -1;
         public int Score { get; private set; }
         public int Kills { get; private set; }
         public int Collected { get; private set; }
@@ -104,8 +145,16 @@ namespace OneMore.Core
         public IReadOnlyList<Actor> Enemies => enemies;
         public IReadOnlyList<Actor> Items => items;
         public IReadOnlyList<int> Offers => offers;
+        public Actor ActiveBoss
+        {
+            get
+            {
+                foreach (var actor in enemies) if (actor.Boss) return actor;
+                return null;
+            }
+        }
         public event Action<Vector2, Vector2, int> Fired;
-        public event Action<int> CellCollected;
+        public event Action<int, bool> CellCollected;
 
         public static float Growth(int level) => 1f + .22f * (1f - MathF.Exp(-Math.Max(0, level - 1) / 14f));
         public static int Stage(int level) => level / 5;
@@ -139,16 +188,13 @@ namespace OneMore.Core
             Loadout.Health = Math.Min(stats.health, Loadout.Health + stats.regen * dt);
             if ((comboRemaining -= dt) <= 0) Combo = 0;
             if (direction.LengthSquared() > 1) direction = Vector2.Normalize(direction);
+            if (direction.LengthSquared() >= .04f) heading = Vector2.Normalize(direction);
             if (vehicleRemaining > 0) vehicleRemaining -= dt;
             float boost = vehicleRemaining > 0 ? VehicleSpeed[vehicleKind] : 0f;
             Vector2 movement = direction * dt * (6f + stats.speed + boost);
             Position = Clamp(arena == null ? Position + movement : arena.Move(Position, movement, PlayerRadius), catalog.bounds);
             int stage = Stage(Level);
-            if ((nextSpawn -= dt) <= 0 && enemies.Count < 100)
-            {
-                nextSpawn = Math.Max(.25f, (1.1f - Elapsed / 150) * MathF.Pow(.94f, Math.Min(stage, 8)));
-                SpawnWave(stage);
-            }
+            TickWave(dt,stage);
             if (Elapsed >= 45 && !bossSpawned)
                 SpawnBoss(stage);
             UpdateCombat(dt, stage);
@@ -164,9 +210,8 @@ namespace OneMore.Core
                 Finished = true;
                 return;
             }
-            if (Experience >= Level * 3)
+            if (growth.TryAdvance(Elapsed))
             {
-                Experience -= Level++ * 3;
                 if (Stage(Level) > stage)
                 {
                     foreach (Actor actor in enemies) Strengthen(actor);
@@ -179,8 +224,10 @@ namespace OneMore.Core
 
         public void Choose(int slot)
         {
-            if (!Choosing || slot < 0 || slot >= offers.Length) return;
-            Loadout.AddAbility(offers[slot]);
+            if (!Choosing || slot < 0 || slot >= offers.Count) return;
+            int id = offers[slot];
+            Loadout.AddAbility(id);
+            growth.ChooseFocus(RunGrowth.AbilityFocus(id));
             Choosing = false;
         }
 
@@ -194,8 +241,14 @@ namespace OneMore.Core
         public bool TryRecordResult(Profile profile, Func<bool> save, out RunReward reward)
         {
             if (!Finished) throw new InvalidOperationException("Run must end before its result is recorded.");
+            if (!resultRecorded && string.Equals(profile.LastSettledRunId, RunId, StringComparison.Ordinal))
+            {
+                reward = default;
+                return true;
+            }
             reward = QuoteReward(profile);
             if (resultRecorded) return true;
+            string previouslySettled = profile.LastSettledRunId;
             long best = profile.Best, sprint = profile.SprintBest, credits = profile.Credits, runs = profile.Runs, kills = profile.Kills;
             int level = profile.HunterLevel, xp = profile.HunterXp, points = profile.Points;
             long[] quests = (long[])profile.QuestProgress.Clone();
@@ -214,12 +267,14 @@ namespace OneMore.Core
                 profile.QuestProgress[1] = EconomyRules.AddBounded(quests[1], 1, EconomyRules.MaxQuestProgress);
                 profile.QuestProgress[2] = EconomyRules.AddBounded(quests[2], Score, EconomyRules.MaxQuestProgress);
             }
+            profile.LastSettledRunId = RunId;
             if (save())
             {
                 recordedReward = reward;
                 resultRecorded = true;
                 return true;
             }
+            profile.LastSettledRunId = previouslySettled;
             profile.Best = best; profile.SprintBest = sprint; profile.Credits = credits;
             profile.Runs = runs; profile.Kills = kills;
             profile.HunterLevel = level; profile.HunterXp = xp; profile.Points = points;
@@ -228,9 +283,40 @@ namespace OneMore.Core
             return false;
         }
 
-        private void SpawnWave(int stage)
+        private void TickWave(float dt,int stage)
+        {
+            nextSpawn -= dt;
+            if (wavePending)
+            {
+                waveDelay -= dt;
+                if (waveDelay > 0) return;
+                wavePending = false;
+                // The player can run into the marked point during the warning. Cancel rather than spawning at their feet.
+                if (Vector2.DistanceSquared(pendingSpawn,Position) >= 49f && enemies.Count < 100)
+                    SpawnWave(stage,pendingSpawn);
+                return;
+            }
+            if (nextSpawn > 0 || enemies.Count >= 100) return;
+            nextSpawn = Math.Max(.25f, (1.1f - Elapsed / 150) * MathF.Pow(.94f, Math.Min(stage, 8)));
+            ArenaSpawn point = SpawnNetwork.Pick(spawnLayout,Position,heading,Focus,previousSpawn,spawnRandom);
+            if (point == null)
+            {
+                if (spawnLayout == null) SpawnWave(stage);
+                else nextSpawn = .25f; // try again after motion; don't use an unmarked cell on authored maps
+                return;
+            }
+            previousSpawn = point;
+            pendingSpawn = point.Point;
+            waveDelay = WarningSeconds;
+            nextSpawn = Math.Max(nextSpawn, WarningSeconds + .1f);
+            wavePending = true;
+        }
+
+        private void SpawnWave(int stage, Vector2? entry = null)
         {
             waves++;
+            LastWavePoint = entry;
+            LastWaveRole = entry.HasValue && previousSpawn != null ? previousSpawn.role : -1;
             double roll = random.NextDouble();
             ActorKind[] formation = stage > 0 && waves % 4 == 0
                 ? Formations[(stage + waves / 4 - 2) % Formations.Length]
@@ -242,7 +328,10 @@ namespace OneMore.Core
                 double angle = baseAngle + (i - (count - 1) * .5) * .42;
                 Vector2 offset = new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * 12;
                 ActorKind kind = formation[i];
-                var actor = new Actor(++sequence, kind, Free(Clamp(Position + offset, catalog.bounds + 4f), EnemyRadius, catalog.bounds + 4f));
+                Vector2 spawn = entry.HasValue ? entry.Value + (offset / 12f) * (i == 0 ? 0f : 1.1f) : Position + offset;
+                spawn = Free(Clamp(spawn, catalog.bounds + 4f), EnemyRadius, catalog.bounds + 4f);
+                if (entry.HasValue && Vector2.DistanceSquared(spawn, Position) < 36f) continue;
+                var actor = new Actor(++sequence, kind, spawn);
                 actor.Health = (kind == ActorKind.Armored ? 3 : 1) + stage + (Mode == RunMode.Gate ? GateRank : 0);
                 actor.Maximum = actor.Health;
                 enemies.Add(actor);
@@ -252,11 +341,13 @@ namespace OneMore.Core
         private void SpawnBoss(int stage)
         {
             bossSpawned = true;
-            int kind = Biome == 3 ? 1 : Biome == 4 ? 2 : 0;
-            var actor = new Actor(++sequence, ActorKind.Overlord + kind, Free(Clamp(Position + new Vector2(9, 0), catalog.bounds), EnemyRadius, catalog.bounds));
-            actor.Health = 24 + kind * 6 + 4 * stage + (Mode == RunMode.Gate ? GateRank * 12 : 0);
+            BossProfile boss = BossRules.ForBiome(Biome);
+            ArenaSpawn entry = SpawnNetwork.Pick(spawnLayout,Position,heading,Focus,previousSpawn,spawnRandom);
+            Vector2 bossPoint = entry != null ? entry.Point : Position + new Vector2(9,0);
+            var actor = new Actor(++sequence, boss.Kind, Free(Clamp(bossPoint, catalog.bounds), EnemyRadius, catalog.bounds));
+            actor.Health = boss.Health(stage,Mode == RunMode.Gate ? GateRank : -1);
             actor.Maximum = actor.Health;
-            actor.NextPulse = Elapsed + 4;
+            actor.NextPulse = Elapsed + Math.Min(2.5f,boss.Cooldown);
             enemies.Add(actor);
         }
 
@@ -264,25 +355,37 @@ namespace OneMore.Core
         {
             float range = 4f + Level * .3f + Loadout.Stats.reach;
             Actor nearest = null;
+            BossProfile boss = BossRules.ForBiome(Biome);
             foreach (Actor actor in enemies)
             {
                 Vector2 offset = Position - actor.Position;
                 float distance = offset.Length();
-                float speed = actor.Boss ? 1.5f : actor.Kind == ActorKind.Fast ? 3.8f : actor.Kind == ActorKind.Armored ? 1.3f : 2f;
-                if (distance > .01f)
+                float speed = actor.Boss ? boss.MoveSpeed : actor.Kind == ActorKind.Fast ? 3.8f : actor.Kind == ActorKind.Armored ? 1.3f : 2f;
+                if (distance > .01f && !actor.TelegraphActive)
                 {
                     float stride = Math.Min(distance, dt * (speed + Math.Min(Elapsed / 90, 2f)) * (1f + Math.Min(.65f, stage * .065f)));
                     actor.Position = arena == null ? actor.Position + offset / distance * stride
                         : arena.Steer(actor.Position, Position, stride, EnemyRadius);
                 }
+                // Contact, pulse damage and targeting must all use the post-movement position.
+                distance = Vector2.Distance(actor.Position, Position);
                 bool visible = arena == null || !arena.Blocks(actor.Position, Position);
                 if (visible && distance < .9f)
                     Damage(dt * (actor.Boss ? 24 : 12), stage);
-                if (actor.Boss && Elapsed >= actor.NextPulse)
+                if (actor.Boss)
                 {
-                    actor.NextPulse = Elapsed + 4;
-                    if (visible && distance < 3.0f + (int)(actor.Kind - ActorKind.Overlord))
-                        Damage(28, stage);
+                    if (actor.TelegraphActive && Elapsed >= actor.TelegraphUntil)
+                    {
+                        actor.TelegraphActive = false;
+                        actor.NextPulse = Elapsed + boss.Cooldown;
+                        if (visible && actor.Telegraph.Contains(Position)) Damage(boss.Damage,stage);
+                    }
+                    else if (!actor.TelegraphActive && Elapsed >= actor.NextPulse && visible && distance <= boss.TriggerRadius)
+                    {
+                        actor.Telegraph = BossRules.Telegraph(boss,actor.Position,Position);
+                        actor.TelegraphUntil = Elapsed + boss.Windup;
+                        actor.TelegraphActive = true;
+                    }
                 }
                 if (visible && distance < range)
                 {
@@ -293,7 +396,7 @@ namespace OneMore.Core
             nextShot -= dt;
             if (nearest == null || nextShot > 0 || Loadout.Health <= 0) return;
             float vehicle = vehicleRemaining > 0 ? VehicleFire[vehicleKind] : 0;
-            nextShot = Math.Max(.15f, .7f - Loadout.Stats.power * .08f - vehicle);
+            nextShot = Math.Max(.24f, .7f - Loadout.Stats.power * .055f - vehicle);
             Fired?.Invoke(Position, nearest.Position, ShotStyle());
             Vector2 point = nearest.Position;
             Hit(nearest);
@@ -310,6 +413,10 @@ namespace OneMore.Core
             var fused = new List<int>();
             foreach (int id in Loadout.Ranks.Keys)
                 (id >= 110 ? fused : normal).Add(id);
+            // Keys can reuse dictionary slots after crafting. Stable ordering keeps visuals
+            // deterministic even after reconstructing the dictionary from a checkpoint.
+            normal.Sort();
+            fused.Sort();
             int serial = shotSequence++;
             if (fused.Count == 0) return normal.Count == 0 ? -1 : normal[serial % normal.Count];
             if (normal.Count == 0) return fused[serial % fused.Count];
@@ -319,10 +426,11 @@ namespace OneMore.Core
         private void Hit(Actor actor)
         {
             if (actor.Health <= 0) return;
-            actor.Health -= Loadout.Stats.damage;
+            actor.Health -= Loadout.AttackDamage;
             if (actor.Health > 0) return;
             enemies.Remove(actor);
             Kills++;
+            growth.RegisterKill(actor.Boss, actor.Kind == ActorKind.Armored);
             Loadout.EarnCharge(2);
             Award(actor.Boss ? 1500 : 100);
             AddItem(ActorKind.Experience, actor.Position);
@@ -387,12 +495,12 @@ namespace OneMore.Core
                         items.RemoveAt(i);
                         if (cell)
                         {
-                            Loadout.PickUpCell(actor.Variant);
-                            CellCollected?.Invoke(actor.Variant);
+                            bool upgraded = Loadout.PickUpCell(actor.Variant);
+                            CellCollected?.Invoke(actor.Variant, upgraded);
                         }
                         else
                         {
-                            Experience++;
+                            growth.RegisterShard();
                             Collected++;
                             Loadout.EarnCharge(1);
                             Award(20);
@@ -409,16 +517,31 @@ namespace OneMore.Core
 
         private void RollOffers()
         {
-            Choosing = true;
-            var used = new HashSet<int>();
-            for (int i = 0; i < offers.Length; i++)
+            offers.Clear();
+            OfferFrom(RunFocus.Assault);
+            OfferFrom(RunFocus.Endurance);
+            OfferFrom(RunFocus.Scavenge);
+            // Exhausted categories cannot create duplicate offers or freeze the run.
+            while (offers.Count < 3 && OfferFrom(RunFocus.Neutral)) { }
+            Choosing = offers.Count > 0;
+        }
+
+        private bool OfferFrom(RunFocus focus)
+        {
+            int total = 0, picked = -1;
+            for (int i = 0; i < catalog.abilities.Length; i++)
             {
-                int id;
-                do { id = random.Next(catalog.abilities.Length); }
-                while (used.Contains(id) || catalog.abilities[id].rarity == 2 && random.NextDouble() > .35);
-                used.Add(id);
-                offers[i] = id;
+                int rarity = catalog.abilities[i].rarity;
+                if (!Loadout.CanAddAbility(i) || offers.Contains(i) ||
+                    (focus != RunFocus.Neutral && RunGrowth.AbilityFocus(i) != focus) ||
+                    (Level < 4 && rarity == 2)) continue;
+                int weight = rarity == 2 ? 2 : rarity == 1 ? 5 : 7;
+                total += weight;
+                if (upgradeRandom.Next(total) < weight) picked = i;
             }
+            if (picked < 0) return false;
+            offers.Add(picked);
+            return true;
         }
 
         private Actor AddItem(ActorKind kind, Vector2 position)

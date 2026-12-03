@@ -17,6 +17,8 @@ namespace OneMore.Core
         public long SprintBest { get; set; }
         public long Credits { get; set; }
         public long Runs { get; set; }
+        public string CheckpointOwner { get; set; }
+        public string LastSettledRunId { get; set; }
         public long Kills { get; set; }
         public int HunterLevel { get; set; }
         public int HunterXp { get; set; }
@@ -35,6 +37,8 @@ namespace OneMore.Core
             SprintBest = Number("records", "sprint");
             Credits = Number("records", "credits");
             Runs = Number("records", "runs");
+            CheckpointOwner = ReadGuid("meta", "checkpoint_owner");
+            LastSettledRunId = ReadGuid("records", "settled_run_id");
             Kills = Number("records", "kills");
             HunterLevel = (int)Math.Clamp(Number("awakening", "level", 1), 1, 1000);
             HunterXp = (int)Math.Min(Number("awakening", "xp"),
@@ -172,7 +176,12 @@ namespace OneMore.Core
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-                File.WriteAllBytes(temporary, ExportDocument());
+                byte[] snapshot = ExportDocument();
+                using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    file.Write(snapshot,0,snapshot.Length);
+                    file.Flush(true);
+                }
                 if (TryRead(path, catalog, out _))
                     File.Replace(temporary, path, backup);
                 else if (File.Exists(path))
@@ -279,6 +288,10 @@ namespace OneMore.Core
             Set("records", "sprint", SprintBest);
             Set("records", "credits", Credits);
             Set("records", "runs", Runs);
+            if (Guid.TryParseExact(LastSettledRunId,"N",out _))
+                Set("records", "settled_run_id", LastSettledRunId);
+            if (Guid.TryParseExact(CheckpointOwner,"N",out _))
+                Set("meta", "checkpoint_owner", CheckpointOwner);
             Set("records", "kills", Kills);
             Set("collection", "owned", Encode(Owned.OrderBy(id => id)));
             Set("collection", "selected", Selected);
@@ -311,6 +324,9 @@ namespace OneMore.Core
         {
             return sections.TryGetValue(section, out var fields) && fields.TryGetValue(key, out string value) ? value : "";
         }
+
+        private string ReadGuid(string section, string key) =>
+            Guid.TryParseExact(Get(section,key),"N",out Guid id) ? id.ToString("N") : "";
 
         private long Number(string section, string key, long fallback = 0)
         {
