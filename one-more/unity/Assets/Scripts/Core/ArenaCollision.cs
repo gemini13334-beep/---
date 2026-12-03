@@ -7,13 +7,54 @@ namespace OneMore.Core
     public sealed class ArenaObstacle
     {
         public string kit;
-        public float x, z, width, depth, height;
-        public Vector2 Min(float radius) => new Vector2(x - width * .5f - radius, z - depth * .5f - radius);
-        public Vector2 Max(float radius) => new Vector2(x + width * .5f + radius, z + depth * .5f + radius);
+        public float x, z, width, depth, height, yaw;
+        [NonSerialized] private float savedYaw, cosine, sine;
+        [NonSerialized] private bool rotationReady;
+
+        private void Rotation()
+        {
+            if (rotationReady && savedYaw == yaw) return;
+            float radians = yaw * (MathF.PI / 180f);
+            cosine = MathF.Cos(radians);
+            sine = MathF.Sin(radians);
+            savedYaw = yaw;
+            rotationReady = true;
+        }
+
+        public Vector2 Half(float radius) => new Vector2(width * .5f + radius, depth * .5f + radius);
+
+        public Vector2 ToLocalDirection(Vector2 direction)
+        {
+            Rotation();
+            return new Vector2(cosine * direction.X - sine * direction.Y,
+                sine * direction.X + cosine * direction.Y);
+        }
+
+        public Vector2 ToWorldDirection(Vector2 direction)
+        {
+            Rotation();
+            return new Vector2(cosine * direction.X + sine * direction.Y,
+                -sine * direction.X + cosine * direction.Y);
+        }
+
+        public Vector2 ToLocal(Vector2 point) => ToLocalDirection(point - new Vector2(x, z));
+        public Vector2 ToWorld(Vector2 point) => ToWorldDirection(point) + new Vector2(x, z);
+
+        public Vector2 Extents(float radius)
+        {
+            Rotation();
+            Vector2 half = Half(radius);
+            return new Vector2(Math.Abs(cosine) * half.X + Math.Abs(sine) * half.Y,
+                Math.Abs(sine) * half.X + Math.Abs(cosine) * half.Y);
+        }
+
+        public Vector2 Min(float radius) => new Vector2(x, z) - Extents(radius);
+        public Vector2 Max(float radius) => new Vector2(x, z) + Extents(radius);
+
         public bool Contains(Vector2 p, float radius)
         {
-            Vector2 min = Min(radius), max = Max(radius);
-            return p.X > min.X && p.X < max.X && p.Y > min.Y && p.Y < max.Y;
+            Vector2 local = ToLocal(p), half = Half(radius);
+            return Math.Abs(local.X) < half.X && Math.Abs(local.Y) < half.Y;
         }
     }
 
@@ -37,8 +78,9 @@ namespace OneMore.Core
             double influence = 1d;
             foreach (var o in obstacles)
             {
-                float dx = Math.Max(0, Math.Abs(x - o.x) - o.width * .5f);
-                float dz = Math.Max(0, Math.Abs(z - o.z) - o.depth * .5f);
+                Vector2 local = o.ToLocal(new Vector2(x,z));
+                float dx = Math.Max(0, Math.Abs(local.X) - o.width * .5f);
+                float dz = Math.Max(0, Math.Abs(local.Y) - o.depth * .5f);
                 float q = Math.Max(dx, dz) / 1.55f;
                 if (q >= 1f) continue;
                 float baseY = TerrainHeight.Sample(biome, o.x, o.z, limit);
@@ -62,9 +104,11 @@ namespace OneMore.Core
                     !float.IsFinite(o.x) || !float.IsFinite(o.z) || !float.IsFinite(o.height) ||
                     !(o.width >= .5f && o.width <= 16f && o.depth >= .5f && o.depth <= 16f &&
                       o.height >= .5f && o.height <= 8f) ||
-                    Math.Abs(o.x) + o.width * .5f > limit - 2f || Math.Abs(o.z) + o.depth * .5f > limit - 2f ||
-                    o.Contains(Vector2.Zero, 2f))
+                    !float.IsFinite(o.yaw) || Math.Abs(o.yaw) > 180f)
                     return false;
+                Vector2 outer = o.Extents(0);
+                if (Math.Abs(o.x) + outer.X > limit - 2f || Math.Abs(o.z) + outer.Y > limit - 2f ||
+                    o.Contains(Vector2.Zero, 2f)) return false;
                 for (int j = 0; j < i; j++)
                 {
                     Vector2 a = o.Min(.45f), b = o.Max(.45f), c = obstacles[j].Min(.45f), d = obstacles[j].Max(.45f);
@@ -120,10 +164,11 @@ namespace OneMore.Core
             var blocker = Hit(from, route, radius, out _, out _);
             if (blocker != null)
             {
-                Vector2 lo = blocker.Min(radius + .16f), hi = blocker.Max(radius + .16f);
+                Vector2 half = blocker.Half(radius + .16f);
                 float best = float.MaxValue;
                 Vector2 waypoint = from;
-                Vector2 Corner(int i) => new Vector2((i & 1) == 0 ? lo.X : hi.X, (i & 2) == 0 ? lo.Y : hi.Y);
+                Vector2 Corner(int i) => blocker.ToWorld(new Vector2(
+                    (i & 1) == 0 ? -half.X : half.X, (i & 2) == 0 ? -half.Y : half.Y));
                 bool ClearsFirst(Vector2 p) => Hit(p, target - p, radius, out _, out _) != blocker;
                 for (int i = 0; i < 4; i++)
                 {
@@ -158,14 +203,15 @@ namespace OneMore.Core
             if (delta.LengthSquared() < 1e-12f) return null;
             foreach (var o in obstacles)
             {
-                Vector2 lo = o.Min(radius), hi = o.Max(radius);
+                Vector2 half = o.Half(radius);
+                Vector2 localFrom = o.ToLocal(from), localDelta = o.ToLocalDirection(delta);
                 float near = 0f, far = 1f;
                 Vector2 axis = Vector2.Zero;
-                if (Slab(from.X, delta.X, lo.X, hi.X, Vector2.UnitX, ref near, ref far, ref axis) &&
-                    Slab(from.Y, delta.Y, lo.Y, hi.Y, Vector2.UnitY, ref near, ref far, ref axis) &&
+                if (Slab(localFrom.X, localDelta.X, -half.X, half.X, Vector2.UnitX, ref near, ref far, ref axis) &&
+                    Slab(localFrom.Y, localDelta.Y, -half.Y, half.Y, Vector2.UnitY, ref near, ref far, ref axis) &&
                     near < hitAt && axis != Vector2.Zero)
                 {
-                    hit = o; hitAt = near; normal = axis;
+                    hit = o; hitAt = near; normal = o.ToWorldDirection(axis);
                 }
             }
             return hit;

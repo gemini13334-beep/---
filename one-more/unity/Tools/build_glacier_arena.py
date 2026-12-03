@@ -132,9 +132,10 @@ if args.study:
         ob.name=f"{i+1:02} · {row['kit']}"
         ob.location=(row['x'],-row['z'],0)
         ob.scale=(row['width'],row['depth'],row['height'])
+        ob.rotation_euler.z=math.radians(row.get("yaw",0))
         col=cube(hulls,f'COLLISION {i+1:02}',(row['x'],-row['z'],row['height']/2),
             ob.scale,'g_orange',0)
-        col.display_type='WIRE';col.hide_render=True
+        col.rotation_euler.z=math.radians(row.get('yaw',0));col.display_type='WIRE';col.hide_render=True
     hulls.hide_viewport=True
     for c in kits.values():c.hide_viewport=True;c.hide_render=True
     cube(decor,'Glacier plateau',(0,0,-.17),(142,142,.31),'g_snow',0)

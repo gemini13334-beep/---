@@ -152,6 +152,8 @@ namespace OneMore.UnityPort
                     placeholder.GetComponent<MeshRenderer>().sharedMaterial = DepotMaterial("concrete");
                 }
                 entry.transform.localPosition = new Vector3(o.x,y,o.z);
+                // Size the visible mesh first, then rotate the complete prop + collider together.
+                entry.transform.localRotation = Quaternion.Euler(0, o.yaw, 0);
             }
             BuildArenaGroundDetails(root.transform,layout);
         }
@@ -162,14 +164,22 @@ namespace OneMore.UnityPort
             var vertices = new List<Vector3>(840);
             var pale = new List<int>(420);
             var amber = new List<int>(420);
-            void Strip(float x,float z,float width,float depth,int segments,List<int> indices)
+            void Strip(float x,float z,float width,float depth,int segments,List<int> indices,ArenaObstacle anchor = null)
             {
                 for (int i = 0; i < segments; i++)
                 {
                     float from = z + depth * ((float)i / segments - .5f);
                     float to = z + depth * ((float)(i+1) / segments - .5f);
-                    Vector3 OnRoad(float px,float pz) =>
-                        new Vector3(px,ArenaHeight(biome,px,pz) + .055f,pz);
+                    Vector3 OnRoad(float px,float pz)
+                    {
+                        if (anchor != null)
+                        {
+                            var point = anchor.ToWorld(new System.Numerics.Vector2(px,pz));
+                            px = point.X;
+                            pz = point.Y;
+                        }
+                        return new Vector3(px,ArenaHeight(biome,px,pz) + .055f,pz);
+                    }
                     int n = vertices.Count;
                     vertices.Add(OnRoad(x - width * .5f,from));
                     vertices.Add(OnRoad(x - width * .5f,to));
@@ -199,8 +209,8 @@ namespace OneMore.UnityPort
                     if (o.kit == "moss_rock" || o.kit == "ice_shelf" || o.kit == "basalt") continue;
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        Strip(o.x + side*(o.width*.5f+.18f),o.z,.16f,o.depth+.36f,8,pale);
-                        Strip(o.x + side*(o.width*.5f+.18f),o.z + o.depth*.36f,.20f,.28f,2,amber);
+                        Strip(side*(o.width*.5f+.18f),0,.16f,o.depth+.36f,8,pale,o);
+                        Strip(side*(o.width*.5f+.18f),o.depth*.36f,.20f,.28f,2,amber,o);
                     }
                 }
             }

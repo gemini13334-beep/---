@@ -186,8 +186,11 @@ if args.study:
         world.objects.link(ob)
         ob.location=(a["x"],-a["z"],0)
         ob.scale=(a["width"],a["depth"],a["height"])
-        box(colliders,f"Box {i:02}",(a["x"],-a["z"],a["height"]/2),
-            (a["width"],a["depth"],a["height"]),"hull").display_type="WIRE"
+        ob.rotation_euler.z=math.radians(a.get("yaw",0))
+        hull=box(colliders,f"Box {i:02}",(a["x"],-a["z"],a["height"]/2),
+            (a["width"],a["depth"],a["height"]),"hull")
+        hull.rotation_euler.z=math.radians(a.get("yaw",0))
+        hull.display_type="WIRE"
     for c in kits.values():
         c.hide_render=True
         c.hide_viewport=True

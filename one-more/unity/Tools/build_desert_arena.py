@@ -192,7 +192,7 @@ if args.study:
     study = args.study.resolve()
     study.mkdir(parents=True, exist_ok=True)
     world = group("01 / Dustline Solar Yard")
-    hulls = group("02 / AABB guides – enable to inspect")
+    hulls = group("02 / Rotated hull guides – enable to inspect")
     surfaces = group("03 / Terrain and convoy trail")
     for n, o in enumerate(obstacles):
         source = kits[o["kit"]].objects[0]
@@ -203,7 +203,9 @@ if args.study:
         y = height(x,z) - .16
         instance.location = (x,-z,y)
         instance.scale = (w,d,h)
-        guide = box(hulls, f"AABB {n+1:02}", (x,-z,y+(h-.65)/2), (w,d,h+.65), "d_mark", 0)
+        instance.rotation_euler.z = math.radians(o.get("yaw",0))
+        guide = box(hulls, f"BOX {n+1:02}", (x,-z,y+(h-.65)/2), (w,d,h+.65), "d_mark", 0)
+        guide.rotation_euler.z = math.radians(o.get("yaw",0))
         guide.display_type = "WIRE"
         guide.hide_render = True
     for collection in kits.values():

@@ -180,9 +180,10 @@ if args.study:
         ob.name=f"{i+1:02} {r['kit']}"
         ob.location=(r['x'],-r['z'],0)
         ob.scale=(r['width'],r['depth'],r['height'])
+        ob.rotation_euler.z=math.radians(r.get("yaw",0))
         h=box(guides,f"BOX {i+1:02}",(r['x'],-r['z'],r['height']/2),
             (r['width'],r['depth'],r['height']),'v_mark',0)
-        h.display_type='WIRE';h.hide_render=True
+        h.rotation_euler.z=math.radians(r.get('yaw',0));h.display_type='WIRE';h.hide_render=True
     for c in kits.values():c.hide_render=True;c.hide_viewport=True
     guides.hide_viewport=True
     box(decor,'Basalt plain',(0,0,-.17),(150,150,.30),'ground',0)

@@ -34,6 +34,27 @@ internal static class ArenaCollisionRegression
             corner.X > 1.55f && corner.X < 1.58f && corner.Y > 4.65f && corner.Y < 4.68f,
             "One large displacement resolves a wall slide and then a second obstacle");
 
+        var turned = Block(16, 20, 6, 1);
+        turned.yaw = 30;
+        var oriented = Layout(turned);
+        Vector2 axis = turned.ToWorldDirection(Vector2.UnitY);
+        Vector2 a30 = turned.ToWorld(new Vector2(0, -4));
+        Vector2 b30 = turned.ToWorld(new Vector2(0, 4));
+        Vector2 stop30 = oriented.Move(a30, b30 - a30, radius);
+        report(oriented.IsValid(1,72) && oriented.Blocks(a30,b30,radius) &&
+            Math.Abs(Vector2.Dot(stop30 - new Vector2(turned.x,turned.z), axis) + .933f) < .003f,
+            "A fast crossing stops on the rotated face, not on the world-axis bounding box");
+        Vector2 cornerClear = turned.ToWorld(new Vector2(0, 1.1f));
+        report(cornerClear.X > turned.Min(0).X && cornerClear.X < turned.Max(0).X &&
+            cornerClear.Y > turned.Min(0).Y && cornerClear.Y < turned.Max(0).Y &&
+            oriented.IsFree(cornerClear, radius),
+            "Empty space inside the broad-phase bounds does not become an invisible wall");
+        Vector2 slideStart = turned.ToWorld(new Vector2(-1, -3));
+        Vector2 slideResult = oriented.Move(slideStart, turned.ToWorldDirection(new Vector2(2, 4)), radius);
+        Vector2 slideLocal = turned.ToLocal(slideResult);
+        report(slideLocal.X > .9f && slideLocal.Y < -.93f && oriented.IsFree(slideResult,radius),
+            "Diagonal movement slides parallel to the rotated face");
+
         bool clearSpawns = true;
         bool clearRoutes = true;
         int routes = 0;
@@ -74,6 +95,8 @@ internal static class ArenaCollisionRegression
             report(valid, $"{name}: layout fits playable bounds with a clear spawn");
             if (!valid)
                 continue;
+            report(arena.obstacles.Any(o => o.yaw != 0) && arena.obstacles.Any(o => o.yaw == 0),
+                $"{name}: blend of rotated and aligned props");
             report(SweepsHitAll(arena), $"{name}: every obstacle blocks a full swept crossing from each face");
             report(ReachesEdges(arena, limit), $"{name}: spawn connects to all four arena edges");
             report(FoundationsAreFlat(arena, limit), $"{name}: obstacle surfaces stay flat within each footprint");
@@ -88,9 +111,10 @@ internal static class ArenaCollisionRegression
         {
             var isolated = Layout(obstacle);
             var center = new Vector2(obstacle.x, obstacle.z);
-            foreach (Vector2 axis in Directions)
+            foreach (Vector2 localAxis in Directions)
             {
-                float halfSize = axis.X == 0 ? obstacle.depth / 2f : obstacle.width / 2f;
+                Vector2 axis = obstacle.ToWorldDirection(localAxis);
+                float halfSize = localAxis.X == 0 ? obstacle.depth / 2f : obstacle.width / 2f;
                 Vector2 outside = center + axis * (halfSize + PlayerRadius + 2.5f);
                 Vector2 far = center - axis * (halfSize + PlayerRadius + 2.5f);
                 Vector2 hit = isolated.Move(outside, far - outside, PlayerRadius);
@@ -146,7 +170,8 @@ internal static class ArenaCollisionRegression
             for (int x = -1; x <= 1; x++)
             for (int z = -1; z <= 1; z++)
             {
-                float corner = arena.SurfaceHeight(o.x + x * o.width / 2f, o.z + z * o.depth / 2f, limit);
+                Vector2 p = o.ToWorld(new Vector2(x * o.width / 2f, z * o.depth / 2f));
+                float corner = arena.SurfaceHeight(p.X,p.Y,limit);
                 if (!float.IsFinite(corner) || Math.Abs(corner - center) > .0001f) return false;
             }
         }
@@ -169,9 +194,10 @@ internal static class ArenaCollisionRegression
         {
             var o = arena.obstacles[i];
             var midpoint = new Vector2(o.x,o.z);
-            foreach (Vector2 normal in Directions)
+            foreach (Vector2 localNormal in Directions)
             {
-                float halfSize = normal.X == 0 ? o.depth * .5f : o.width * .5f;
+                Vector2 normal = o.ToWorldDirection(localNormal);
+                float halfSize = localNormal.X == 0 ? o.depth * .5f : o.width * .5f;
                 for (int sample = 0; sample <= 32; sample++)
                     Observe(midpoint + normal * (halfSize + sample * .075f), normal);
             }

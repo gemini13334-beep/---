@@ -113,6 +113,7 @@ if args.study:
         yaw=bpy.data.objects.new(f"{i+1:02} {o['kit']}",None);assembly.objects.link(yaw)
         yaw.location=(o['x'],-o['z'],0)
         yaw.scale=(o['width'],o['depth'],o['height'])
+        yaw.rotation_euler.z=math.radians(o.get("yaw", 0))
         for source in kits[o['kit']].objects:
             ob=source.copy();ob.data=source.data;assembly.objects.link(ob)
             local=source.matrix_basis.copy()
@@ -120,7 +121,7 @@ if args.study:
             ob.parent=yaw;ob.matrix_basis=Matrix.Rotation(angle,4,'Z') @ local
         hull=part(guides,f"BOX {i+1:02}",(o['x'],-o['z'],o['height']/2),
             (o['width'],o['depth'],o['height']),'amber',0)
-        hull.display_type='WIRE';hull.hide_render=True
+        hull.rotation_euler.z=math.radians(o.get('yaw',0));hull.display_type='WIRE';hull.hide_render=True
     for c in kits.values():c.hide_render=True;c.hide_viewport=True
     guides.hide_viewport=True
     part(decor,'City asphalt',(0,0,-.17),(150,150,.30),'blacktop',0)

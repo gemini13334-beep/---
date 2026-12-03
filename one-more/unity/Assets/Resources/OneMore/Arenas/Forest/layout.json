@@ -1,197 +1,29 @@
 {
   "biome": 0,
   "obstacles": [
-    {
-      "kit": "fallen_log",
-      "x": -7.5,
-      "z": 6.8,
-      "width": 5.6,
-      "depth": 2.1,
-      "height": 1.3
-    },
-    {
-      "kit": "moss_rock",
-      "x": 7.0,
-      "z": 7.8,
-      "width": 4.0,
-      "depth": 3.8,
-      "height": 3.9
-    },
-    {
-      "kit": "ranger_hut",
-      "x": -14.7,
-      "z": 13.8,
-      "width": 7.1,
-      "depth": 5.3,
-      "height": 4.8
-    },
-    {
-      "kit": "fallen_log",
-      "x": 14,
-      "z": 14.4,
-      "width": 6.3,
-      "depth": 2.6,
-      "height": 1.55
-    },
-    {
-      "kit": "moss_rock",
-      "x": -15,
-      "z": -2.5,
-      "width": 4.6,
-      "depth": 3.9,
-      "height": 4.1
-    },
-    {
-      "kit": "ranger_hut",
-      "x": 17,
-      "z": -1,
-      "width": 7.8,
-      "depth": 5.6,
-      "height": 4.8
-    },
-    {
-      "kit": "fallen_log",
-      "x": -10.0,
-      "z": -11.2,
-      "width": 5.5,
-      "depth": 2.4,
-      "height": 1.38
-    },
-    {
-      "kit": "moss_rock",
-      "x": 9.4,
-      "z": -12,
-      "width": 4.4,
-      "depth": 4.4,
-      "height": 4.05
-    },
-    {
-      "kit": "moss_rock",
-      "x": -20.2,
-      "z": -16.2,
-      "width": 5.6,
-      "depth": 4.4,
-      "height": 4.55
-    },
-    {
-      "kit": "fallen_log",
-      "x": 20.5,
-      "z": -15,
-      "width": 6.2,
-      "depth": 2.3,
-      "height": 1.6
-    },
-    {
-      "kit": "ranger_hut",
-      "x": -26.5,
-      "z": 1.6,
-      "width": 6.1,
-      "depth": 6.3,
-      "height": 4.35
-    },
-    {
-      "kit": "moss_rock",
-      "x": 29,
-      "z": 2.4,
-      "width": 5.5,
-      "depth": 4.7,
-      "height": 5.1
-    },
-    {
-      "kit": "fallen_log",
-      "x": -7.4,
-      "z": 22.0,
-      "width": 4.8,
-      "depth": 2.0,
-      "height": 1.4
-    },
-    {
-      "kit": "moss_rock",
-      "x": 9.6,
-      "z": 25,
-      "width": 5.0,
-      "depth": 3.9,
-      "height": 4.6
-    },
-    {
-      "kit": "ranger_hut",
-      "x": -24,
-      "z": 28.5,
-      "width": 7.5,
-      "depth": 5.1,
-      "height": 4.65
-    },
-    {
-      "kit": "fallen_log",
-      "x": 28.0,
-      "z": 24,
-      "width": 7.8,
-      "depth": 2.6,
-      "height": 1.5
-    },
-    {
-      "kit": "moss_rock",
-      "x": -35,
-      "z": 20,
-      "width": 5.9,
-      "depth": 4.7,
-      "height": 5.15
-    },
-    {
-      "kit": "ranger_hut",
-      "x": 36,
-      "z": 32,
-      "width": 8.0,
-      "depth": 5.7,
-      "height": 4.7
-    },
-    {
-      "kit": "moss_rock",
-      "x": -35,
-      "z": -28,
-      "width": 5.9,
-      "depth": 4.8,
-      "height": 4.2
-    },
-    {
-      "kit": "fallen_log",
-      "x": 33,
-      "z": -29,
-      "width": 6.7,
-      "depth": 2.4,
-      "height": 1.55
-    },
-    {
-      "kit": "ranger_hut",
-      "x": -16,
-      "z": -37,
-      "width": 6.5,
-      "depth": 5.1,
-      "height": 4.75
-    },
-    {
-      "kit": "moss_rock",
-      "x": 20,
-      "z": -39,
-      "width": 5.6,
-      "depth": 5.4,
-      "height": 4.9
-    },
-    {
-      "kit": "moss_rock",
-      "x": -26,
-      "z": 42,
-      "width": 5.4,
-      "depth": 4.9,
-      "height": 5.2
-    },
-    {
-      "kit": "ranger_hut",
-      "x": 24,
-      "z": 43,
-      "width": 6.8,
-      "depth": 5.3,
-      "height": 4.65
-    }
+    {"kit":"fallen_log","x":-7.5,"z":6.8,"width":5.6,"depth":2.1,"height":1.3,"yaw":22},
+    {"kit":"moss_rock","x":7.0,"z":7.8,"width":4.0,"depth":3.8,"height":3.9,"yaw":9},
+    {"kit":"ranger_hut","x":-14.7,"z":13.8,"width":7.1,"depth":5.3,"height":4.8,"yaw":7},
+    {"kit":"fallen_log","x":14,"z":14.4,"width":6.3,"depth":2.6,"height":1.55,"yaw":-20},
+    {"kit":"moss_rock","x":-15,"z":-2.5,"width":4.6,"depth":3.9,"height":4.1,"yaw":-18},
+    {"kit":"ranger_hut","x":17,"z":-1,"width":7.8,"depth":5.6,"height":4.8,"yaw":0},
+    {"kit":"fallen_log","x":-10.0,"z":-11.2,"width":5.5,"depth":2.4,"height":1.38,"yaw":-25},
+    {"kit":"moss_rock","x":9.4,"z":-12,"width":4.4,"depth":4.4,"height":4.05,"yaw":-13},
+    {"kit":"moss_rock","x":-20.2,"z":-16.2,"width":5.6,"depth":4.4,"height":4.55,"yaw":-23},
+    {"kit":"fallen_log","x":20.5,"z":-15,"width":6.2,"depth":2.3,"height":1.6,"yaw":-21},
+    {"kit":"ranger_hut","x":-26.5,"z":1.6,"width":6.1,"depth":6.3,"height":4.35,"yaw":-7},
+    {"kit":"moss_rock","x":29,"z":2.4,"width":5.5,"depth":4.7,"height":5.1,"yaw":-9},
+    {"kit":"fallen_log","x":-7.4,"z":22.0,"width":4.8,"depth":2.0,"height":1.4,"yaw":-13},
+    {"kit":"moss_rock","x":9.6,"z":25,"width":5.0,"depth":3.9,"height":4.6,"yaw":21},
+    {"kit":"ranger_hut","x":-24,"z":28.5,"width":7.5,"depth":5.1,"height":4.65,"yaw":-7},
+    {"kit":"fallen_log","x":28.0,"z":24,"width":7.8,"depth":2.6,"height":1.5,"yaw":0},
+    {"kit":"moss_rock","x":-35,"z":20,"width":5.9,"depth":4.7,"height":5.15,"yaw":-20},
+    {"kit":"ranger_hut","x":36,"z":32,"width":8.0,"depth":5.7,"height":4.7,"yaw":-4},
+    {"kit":"moss_rock","x":-35,"z":-28,"width":5.9,"depth":4.8,"height":4.2,"yaw":-21},
+    {"kit":"fallen_log","x":33,"z":-29,"width":6.7,"depth":2.4,"height":1.55,"yaw":23},
+    {"kit":"ranger_hut","x":-16,"z":-37,"width":6.5,"depth":5.1,"height":4.75,"yaw":4},
+    {"kit":"moss_rock","x":20,"z":-39,"width":5.6,"depth":5.4,"height":4.9,"yaw":21},
+    {"kit":"moss_rock","x":-26,"z":42,"width":5.4,"depth":4.9,"height":5.2,"yaw":19},
+    {"kit":"ranger_hut","x":24,"z":43,"width":6.8,"depth":5.3,"height":4.65,"yaw":-2}
   ]
 }
