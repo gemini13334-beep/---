@@ -236,7 +236,7 @@ namespace OneMore.UnityPort
         {
             NewPage(true);
             Section("05  /  СИСТЕМА", "Настройки", "Экран, звук и перенос профиля");
-            ScrollBody(585);
+            ScrollBody(718);
             Row("01", "Лимит кадров", $"{Application.targetFrameRate} КАДР/С   ·   НАЖМИ, ЧТОБЫ СМЕНИТЬ", 237, () =>
             {
                 int[] limits = { 30, 60, 90, 120, 144 };
@@ -258,6 +258,14 @@ namespace OneMore.UnityPort
             audio.interactable = music.clip != null;
             if (AndroidProfileDocuments.Available)
                 Row("03", "Сохранения", "ИМПОРТ, ЭКСПОРТ И ВОССТАНОВЛЕНИЕ", 465, () => ShowProfileTransfer());
+            bool newEnvironment = UsesBlenderArenas;
+            Row("04", "Окружение арен", newEnvironment ? "BLENDER  ·  С ОБЪЕКТАМИ И КОЛЛИЗИЯМИ" :
+                "ОРИГИНАЛ  ·  БЕЗ ДОБАВЛЕННЫХ ОБЪЕКТОВ", AndroidProfileDocuments.Available ? 579 : 465, () =>
+            {
+                PlayerPrefs.SetInt(ArenaArtPreference, newEnvironment ? 0 : 1);
+                PlayerPrefs.Save();
+                ShowSettings();
+            }, newEnvironment);
             Back("В штаб", ShowMenu);
         }
 

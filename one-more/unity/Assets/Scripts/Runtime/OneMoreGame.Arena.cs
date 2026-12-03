@@ -10,9 +10,13 @@ namespace OneMore.UnityPort
         private static readonly string[] ArenaNames = { "Лес / Кордон", "Город / Девятое депо",
             "Пустыня / Солнечный рубеж", "Ледник / Полярная станция", "Вулкан / Базальтовый узел" };
 
+        private const string ArenaArtPreference = "arenas-blender";
+        private static bool UsesBlenderArenas => PlayerPrefs.GetInt(ArenaArtPreference, 1) != 0;
+
         private static string ArenaPath(int biome) =>
             biome >= 0 && biome < ArenaFolders.Length ? "OneMore/Arenas/" + ArenaFolders[biome] + "/" : null;
-        private static string ArenaName(int biome) => biome >= 0 && biome < ArenaNames.Length ? ArenaNames[biome] : null;
+        private static string ArenaName(int biome) =>
+            UsesBlenderArenas && biome >= 0 && biome < ArenaNames.Length ? ArenaNames[biome] : null;
         private static readonly Dictionary<string, Color32> DepotColors = new Dictionary<string, Color32>
         {
             ["concrete"] = new Color32(139,145,137,255), ["dark"] = new Color32(47,64,69,255),
@@ -58,6 +62,8 @@ namespace OneMore.UnityPort
 
         private ArenaLayout MapLayout(int index)
         {
+            // The original look uses the original terrain and no added invisible blockers.
+            if (!UsesBlenderArenas) return null;
             string path = ArenaPath(index);
             if (path == null) return null;
             if (layouts.TryGetValue(index,out ArenaLayout cached)) return cached;
