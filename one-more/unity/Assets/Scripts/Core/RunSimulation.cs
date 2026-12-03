@@ -1,0 +1,381 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace OneMore.Core
+{
+    public enum RunMode { Endless, Sprint, Gate }
+
+    public enum ActorKind
+    {
+        Enemy, Fast, Armored, Overlord, Crystal, Inferno, Crate, Experience, FusionCell, Vehicle
+    }
+
+    public sealed class Actor
+    {
+        public readonly int Id;
+        public readonly ActorKind Kind;
+        public Vector2 Position;
+        public int Health;
+        public int Maximum;
+        public int Variant;
+        public float NextPulse;
+        public bool Boss => Kind >= ActorKind.Overlord && Kind <= ActorKind.Inferno;
+
+        internal Actor(int id, ActorKind kind, Vector2 position)
+        {
+            Id = id;
+            Kind = kind;
+            Position = position;
+        }
+    }
+
+    public sealed class RunSimulation
+    {
+        private static readonly ActorKind[][] Formations =
+        {
+            new[] { ActorKind.Armored, ActorKind.Fast },
+            new[] { ActorKind.Fast, ActorKind.Fast },
+            new[] { ActorKind.Enemy, ActorKind.Armored, ActorKind.Fast }
+        };
+        private static readonly float[] VehicleTime = { 10, 8, 12, 15 };
+        private static readonly float[] VehicleSpeed = { 4f, 6f, 1.5f, 2.5f };
+        private static readonly float[] VehicleFire = { .3f, .15f, .45f, .35f };
+        private readonly Catalog catalog;
+        private readonly Random random;
+        private readonly Random loot;
+        private readonly List<Actor> enemies = new List<Actor>();
+        private readonly List<Actor> items = new List<Actor>();
+        private readonly int[] offers = new int[3];
+        private int sequence;
+        private int waves;
+        private int shotSequence;
+        private int vehicleKind;
+        private float vehicleRemaining;
+        private float nextSpawn;
+        private float nextShot;
+        private float comboRemaining;
+        private float nextEvent = 15f;
+        private bool bossSpawned;
+        private bool resultRecorded;
+
+        public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0)
+        {
+            this.catalog = catalog;
+            random = new Random(seed);
+            loot = new Random(seed ^ 0x153b671c);
+            Mode = mode;
+            Biome = biome;
+            GateRank = gate;
+            Hero = catalog.heroes[profile.Selected];
+            Loadout = new RunLoadout(catalog, Hero, profile.Stats);
+            for (int i = 0; i < 72; i++)
+            {
+                float radius = i < 12 ? 16f : catalog.bounds - 1;
+                var location = new Vector2(Range(radius), Range(radius));
+                if (location.LengthSquared() < 16) location.X += 6;
+                AddItem(ActorKind.Crate, location);
+            }
+        }
+
+        public RunMode Mode { get; }
+        public int Biome { get; }
+        public int GateRank { get; }
+        public HeroSpec Hero { get; }
+        public RunLoadout Loadout { get; }
+        public Vector2 Position { get; private set; }
+        public float Elapsed { get; private set; }
+        public int Level { get; private set; } = 1;
+        public int Experience { get; private set; }
+        public int Score { get; private set; }
+        public int Kills { get; private set; }
+        public int Collected { get; private set; }
+        public int Combo { get; private set; }
+        public bool Paused { get; set; }
+        public bool Choosing { get; private set; }
+        public bool Finished { get; private set; }
+        public bool Cleared { get; private set; }
+        public IReadOnlyList<Actor> Enemies => enemies;
+        public IReadOnlyList<Actor> Items => items;
+        public IReadOnlyList<int> Offers => offers;
+        public event Action<Vector2, Vector2, int> Fired;
+        public event Action<int> CellCollected;
+
+        public static float Growth(int level) => 1f + .22f * (1f - MathF.Exp(-Math.Max(0, level - 1) / 14f));
+        public static int Stage(int level) => level / 5;
+        public static float DropChance(bool boss, bool armored) => boss ? .55f : armored ? .08f : .03f;
+
+        public void Step(float dt, Vector2 direction)
+        {
+            if (Finished || Paused || Choosing || dt <= 0)
+                return;
+            Elapsed += dt;
+            if (Mode == RunMode.Sprint && Elapsed >= 60 || Mode == RunMode.Gate && Elapsed >= 120)
+            {
+                Finished = true;
+                return;
+            }
+            var stats = Loadout.Stats;
+            Loadout.Health = Math.Min(stats.health, Loadout.Health + stats.regen * dt);
+            if ((comboRemaining -= dt) <= 0) Combo = 0;
+            if (direction.LengthSquared() > 1) direction = Vector2.Normalize(direction);
+            if (vehicleRemaining > 0) vehicleRemaining -= dt;
+            float boost = vehicleRemaining > 0 ? VehicleSpeed[vehicleKind] : 0f;
+            Position = Clamp(Position + direction * dt * (6f + stats.speed + boost), catalog.bounds);
+            int stage = Stage(Level);
+            if ((nextSpawn -= dt) <= 0 && enemies.Count < 100)
+            {
+                nextSpawn = Math.Max(.25f, (1.1f - Elapsed / 150) * MathF.Pow(.94f, Math.Min(stage, 8)));
+                SpawnWave(stage);
+            }
+            if (Elapsed >= 45 && !bossSpawned)
+                SpawnBoss(stage);
+            UpdateCombat(dt, stage);
+            if (Loadout.Health <= 0 || Cleared)
+            {
+                Finished = true;
+                return;
+            }
+            UpdateItems(dt);
+            if (Experience >= Level * 3)
+            {
+                Experience -= Level++ * 3;
+                if (Stage(Level) > stage)
+                {
+                    foreach (Actor actor in enemies) Strengthen(actor);
+                    waves = 3;
+                    nextSpawn = Math.Min(nextSpawn, .6f);
+                }
+                RollOffers();
+            }
+        }
+
+        public void Choose(int slot)
+        {
+            if (!Choosing || slot < 0 || slot >= offers.Length) return;
+            Loadout.AddAbility(offers[slot]);
+            Choosing = false;
+        }
+
+        public void RecordResult(Profile profile)
+        {
+            if (!Finished) throw new InvalidOperationException("Run must end before its result is recorded.");
+            if (resultRecorded) return;
+            resultRecorded = true;
+            profile.AddHunterExperience(Kills * 5 + Score / 200);
+            if (Mode == RunMode.Endless) profile.Best = Math.Max(profile.Best, Score);
+            if (Mode == RunMode.Sprint) profile.SprintBest = Math.Max(profile.SprintBest, Score);
+            if (Mode == RunMode.Gate && Cleared)
+            {
+                profile.GateWins[GateRank]++;
+                profile.AddHunterExperience(150 * (GateRank + 1));
+                profile.Credits += 100 * (GateRank + 1);
+            }
+            profile.Credits += Score / 100;
+            profile.Runs++;
+            profile.Kills += Kills;
+            profile.QuestProgress[0] += Kills;
+            profile.QuestProgress[1]++;
+            profile.QuestProgress[2] += Score;
+        }
+
+        private void SpawnWave(int stage)
+        {
+            waves++;
+            double roll = random.NextDouble();
+            ActorKind[] formation = stage > 0 && waves % 4 == 0
+                ? Formations[(stage + waves / 4 - 2) % Formations.Length]
+                : new[] { roll < .25 ? ActorKind.Armored : roll < .5125 ? ActorKind.Fast : ActorKind.Enemy };
+            double baseAngle = random.NextDouble() * Math.PI * 2;
+            int count = Math.Min(formation.Length, 100 - enemies.Count);
+            for (int i = 0; i < count; i++)
+            {
+                double angle = baseAngle + (i - (count - 1) * .5) * .42;
+                Vector2 offset = new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * 12;
+                ActorKind kind = formation[i];
+                var actor = new Actor(++sequence, kind, Clamp(Position + offset, catalog.bounds + 4f));
+                actor.Health = (kind == ActorKind.Armored ? 3 : 1) + stage + (Mode == RunMode.Gate ? GateRank : 0);
+                actor.Maximum = actor.Health;
+                enemies.Add(actor);
+            }
+        }
+
+        private void SpawnBoss(int stage)
+        {
+            bossSpawned = true;
+            int kind = Biome == 3 ? 1 : Biome == 4 ? 2 : 0;
+            var actor = new Actor(++sequence, ActorKind.Overlord + kind, Clamp(Position + new Vector2(9, 0), catalog.bounds));
+            actor.Health = 24 + kind * 6 + 4 * stage + (Mode == RunMode.Gate ? GateRank * 12 : 0);
+            actor.Maximum = actor.Health;
+            actor.NextPulse = Elapsed + 4;
+            enemies.Add(actor);
+        }
+
+        private void UpdateCombat(float dt, int stage)
+        {
+            float range = 4f + Level * .3f + Loadout.Stats.reach;
+            Actor nearest = null;
+            foreach (Actor actor in enemies)
+            {
+                Vector2 offset = Position - actor.Position;
+                float distance = offset.Length();
+                float speed = actor.Boss ? 1.5f : actor.Kind == ActorKind.Fast ? 3.8f : actor.Kind == ActorKind.Armored ? 1.3f : 2f;
+                if (distance > .01f)
+                    actor.Position += offset / distance * Math.Min(distance, dt * (speed + Math.Min(Elapsed / 90, 2f)) * (1f + Math.Min(.65f, stage * .065f)));
+                if (distance < .9f)
+                    Damage(dt * (actor.Boss ? 24 : 12), stage);
+                if (actor.Boss && Elapsed >= actor.NextPulse)
+                {
+                    actor.NextPulse = Elapsed + 4;
+                    if (distance < 3.0f + (int)(actor.Kind - ActorKind.Overlord))
+                        Damage(28, stage);
+                }
+                if (distance < range)
+                {
+                    nearest = actor;
+                    range = distance;
+                }
+            }
+            nextShot -= dt;
+            if (nearest == null || nextShot > 0 || Loadout.Health <= 0) return;
+            float vehicle = vehicleRemaining > 0 ? VehicleFire[vehicleKind] : 0;
+            nextShot = Math.Max(.15f, .7f - Loadout.Stats.power * .08f - vehicle);
+            Fired?.Invoke(Position, nearest.Position, ShotStyle());
+            Vector2 point = nearest.Position;
+            Hit(nearest);
+            if (Loadout.Stats.blast <= 0) return;
+            for (int i = enemies.Count - 1; i >= 0; i--)
+                if (enemies[i] != nearest && Vector2.Distance(enemies[i].Position, point) < 1.5f + Loadout.Stats.blast * .4f)
+                    Hit(enemies[i]);
+        }
+
+        private int ShotStyle()
+        {
+            var normal = new List<int>();
+            var fused = new List<int>();
+            foreach (int id in Loadout.Ranks.Keys)
+                (id >= 110 ? fused : normal).Add(id);
+            int serial = shotSequence++;
+            if (fused.Count == 0) return normal.Count == 0 ? -1 : normal[serial % normal.Count];
+            if (normal.Count == 0) return fused[serial % fused.Count];
+            return serial % 2 == 0 ? fused[serial / 2 % fused.Count] : normal[serial / 2 % normal.Count];
+        }
+
+        private void Hit(Actor actor)
+        {
+            actor.Health -= Loadout.Stats.damage;
+            if (actor.Health > 0) return;
+            enemies.Remove(actor);
+            Kills++;
+            Award(actor.Boss ? 1500 : 100);
+            AddItem(ActorKind.Experience, actor.Position);
+            if (actor.Boss)
+                for (int i = 0; i < 8; i++) AddItem(ActorKind.Experience, actor.Position + new Vector2(Range(2), Range(2)));
+            if (loot.NextDouble() < DropChance(actor.Boss, actor.Kind == ActorKind.Armored))
+            {
+                if (items.FindAll(item => item.Kind == ActorKind.FusionCell).Count >= 8)
+                    items.Remove(items.Find(item => item.Kind == ActorKind.FusionCell));
+                AddItem(ActorKind.FusionCell, actor.Position).Variant = catalog.recipes[loot.Next(catalog.recipes.Length)].id;
+            }
+            if (Mode == RunMode.Gate && actor.Boss)
+                Cleared = true;
+        }
+
+        private void UpdateItems(float dt)
+        {
+            if (Elapsed >= nextEvent)
+            {
+                nextEvent += 20;
+                if (random.NextDouble() < .55)
+                    AddItem(ActorKind.Vehicle, Clamp(Position + new Vector2(Range(7), Range(7)), catalog.bounds)).Variant = random.Next(4);
+                else
+                    for (int i = 0; i < 12; i++)
+                        AddItem(ActorKind.Experience, Clamp(Position + new Vector2(Range(6), Range(6)), catalog.bounds));
+            }
+            for (int i = items.Count - 1; i >= 0; i--)
+            {
+                Actor actor = items[i];
+                Vector2 offset = Position - actor.Position;
+                float distance = offset.Length();
+                if (actor.Kind == ActorKind.Crate && distance < 1f + Level * .12f)
+                {
+                    items.RemoveAt(i);
+                    AddItem(ActorKind.Experience, actor.Position);
+                    for (int e = enemies.Count - 1; e >= 0; e--)
+                        if (Vector2.Distance(enemies[e].Position, actor.Position) < 2.2f) Hit(enemies[e]);
+                    Award(50);
+                }
+                else if (actor.Kind == ActorKind.Vehicle && distance < 1.4f)
+                {
+                    vehicleKind = actor.Variant;
+                    vehicleRemaining = VehicleTime[vehicleKind];
+                    items.RemoveAt(i);
+                }
+                else if (actor.Kind == ActorKind.Experience || actor.Kind == ActorKind.FusionCell)
+                {
+                    bool cell = actor.Kind == ActorKind.FusionCell;
+                    if (distance < (cell ? .8f : .65f))
+                    {
+                        items.RemoveAt(i);
+                        if (cell)
+                        {
+                            Loadout.PickUpCell(actor.Variant);
+                            CellCollected?.Invoke(actor.Variant);
+                        }
+                        else
+                        {
+                            Experience++;
+                            Collected++;
+                            Award(20);
+                        }
+                    }
+                    else if (distance < Loadout.Stats.magnet)
+                        actor.Position += offset * Math.Min(1, dt * (cell ? 8f : 9f) / distance);
+                }
+            }
+        }
+
+        private void RollOffers()
+        {
+            Choosing = true;
+            var used = new HashSet<int>();
+            for (int i = 0; i < offers.Length; i++)
+            {
+                int id;
+                do { id = random.Next(catalog.abilities.Length); }
+                while (used.Contains(id) || catalog.abilities[id].rarity == 2 && random.NextDouble() > .35);
+                used.Add(id);
+                offers[i] = id;
+            }
+        }
+
+        private Actor AddItem(ActorKind kind, Vector2 position)
+        {
+            var actor = new Actor(++sequence, kind, position);
+            items.Add(actor);
+            return actor;
+        }
+
+        private void Damage(float value, int stage)
+        {
+            Loadout.Health = Math.Max(0, Loadout.Health - value * (1f + .16f * MathF.Sqrt(stage)) * (1f - Loadout.Stats.armor));
+        }
+
+        private void Award(int value)
+        {
+            Combo = Math.Min(Combo + 1, 20);
+            comboRemaining = 3;
+            Score += (int)(value * (1 + Combo / 5) * (1f + Loadout.ScoreBonus * .1f));
+        }
+
+        private static void Strengthen(Actor actor)
+        {
+            int bonus = actor.Boss ? 4 : 1;
+            actor.Health += bonus;
+            actor.Maximum += bonus;
+        }
+
+        private static Vector2 Clamp(Vector2 v, float limit) => Vector2.Clamp(v, new Vector2(-limit), new Vector2(limit));
+        private float Range(float radius) => (float)(random.NextDouble() * 2 - 1) * radius;
+    }
+}

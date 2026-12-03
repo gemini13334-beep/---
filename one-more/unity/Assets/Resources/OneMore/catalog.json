@@ -1,0 +1,772 @@
+{
+	"abilities": [
+		{
+			"description": "Быстрее стрельба",
+			"id": 0,
+			"name": "ФОРСАЖ",
+			"rarity": 0
+		},
+		{
+			"description": "Быстрее движение",
+			"id": 1,
+			"name": "РЫВОК",
+			"rarity": 0
+		},
+		{
+			"description": "Подбор и лечение",
+			"id": 2,
+			"name": "МАГНИТ",
+			"rarity": 0
+		},
+		{
+			"description": "Урон по области",
+			"id": 3,
+			"name": "НОВА",
+			"rarity": 1
+		},
+		{
+			"description": "Больше урона",
+			"id": 4,
+			"name": "ПРОБОЙ",
+			"rarity": 1
+		},
+		{
+			"description": "Меньше входящего урона",
+			"id": 5,
+			"name": "БРОНЯ",
+			"rarity": 0
+		},
+		{
+			"description": "Дальше стрельба",
+			"id": 6,
+			"name": "РАДАР",
+			"rarity": 0
+		},
+		{
+			"description": "Восстановление здоровья",
+			"id": 7,
+			"name": "РЕГЕНЕРАЦИЯ",
+			"rarity": 1
+		},
+		{
+			"description": "Больше здоровья",
+			"id": 8,
+			"name": "КРЕПОСТЬ",
+			"rarity": 1
+		},
+		{
+			"description": "Больше очков",
+			"id": 9,
+			"name": "ДЖЕКПОТ",
+			"rarity": 1
+		},
+		{
+			"description": "Урон и область атаки",
+			"id": 10,
+			"name": "ГРОМ",
+			"rarity": 2
+		},
+		{
+			"description": "Скорость и броня",
+			"id": 11,
+			"name": "ФАНТОМ",
+			"rarity": 2
+		},
+		{
+			"description": "Магнит и дальность",
+			"id": 12,
+			"name": "ТЯГОТЕНИЕ",
+			"rarity": 2
+		},
+		{
+			"description": "Урон и скорострельность",
+			"id": 13,
+			"name": "БЕРСЕРК",
+			"rarity": 2
+		},
+		{
+			"description": "Лечение и восстановление",
+			"id": 14,
+			"name": "ФЕНИКС",
+			"rarity": 2
+		},
+		{
+			"description": "Здоровье и броня",
+			"id": 15,
+			"name": "ЯДРО ТИТАНА",
+			"rarity": 2
+		}
+	],
+	"biomes": [
+		{
+			"fog": "#637e74",
+			"id": 0,
+			"name": "ЛЕС",
+			"sun": "#ffeac9",
+			"surface": "#142d2d"
+		},
+		{
+			"fog": "#586879",
+			"id": 1,
+			"name": "ГОРОД",
+			"sun": "#d9e8ff",
+			"surface": "#26323f"
+		},
+		{
+			"fog": "#957b67",
+			"id": 2,
+			"name": "ПУСТЫНЯ",
+			"sun": "#ffe7cd",
+			"surface": "#674633"
+		},
+		{
+			"fog": "#7d9bac",
+			"id": 3,
+			"name": "ЛЕДНИК",
+			"sun": "#dcf3ff",
+			"surface": "#2b4b68"
+		},
+		{
+			"fog": "#68474b",
+			"id": 4,
+			"name": "ВУЛКАН",
+			"sun": "#ffd3ac",
+			"surface": "#342732"
+		}
+	],
+	"bounds": 72.0,
+	"defaultHero": 6,
+	"gateLevels": [
+		1,
+		10,
+		20,
+		35,
+		50,
+		75,
+		100
+	],
+	"heroes": [
+		{
+			"color": "#62f5c5",
+			"cost": 0,
+			"health": 100.0,
+			"id": 0,
+			"magnet": 2.0,
+			"model": "hero",
+			"moveBonus": 0.0,
+			"name": "СЛАЙМ",
+			"power": 0
+		},
+		{
+			"color": "#8caee9",
+			"cost": 150,
+			"health": 100.0,
+			"id": 1,
+			"magnet": 2.0,
+			"model": "cyborg",
+			"moveBonus": 0.0,
+			"name": "КИБОРГ",
+			"power": 2
+		},
+		{
+			"color": "#ff7043",
+			"cost": 300,
+			"health": 100.0,
+			"id": 2,
+			"magnet": 2.0,
+			"model": "inferno",
+			"moveBonus": 0.0,
+			"name": "ИНФЕРНО",
+			"power": 0
+		},
+		{
+			"color": "#b998ff",
+			"cost": 450,
+			"health": 80.0,
+			"id": 3,
+			"magnet": 2.0,
+			"model": "ghost",
+			"moveBonus": 2.0,
+			"name": "ПРИЗРАК",
+			"power": 0
+		},
+		{
+			"color": "#e2b45d",
+			"cost": 600,
+			"health": 180.0,
+			"id": 4,
+			"magnet": 2.0,
+			"model": "titan",
+			"moveBonus": -0.5,
+			"name": "ТИТАН",
+			"power": 0
+		},
+		{
+			"color": "#72e5ff",
+			"cost": 800,
+			"health": 120.0,
+			"id": 5,
+			"magnet": 4.0,
+			"model": "cryo",
+			"moveBonus": 0.0,
+			"name": "КРИО",
+			"power": 0
+		},
+		{
+			"color": "#ffc179",
+			"cost": 0,
+			"health": 100.0,
+			"id": 6,
+			"magnet": 2.0,
+			"model": "vega",
+			"moveBonus": 0.0,
+			"name": "ВЕГА",
+			"power": 0
+		},
+		{
+			"color": "#f1a16f",
+			"cost": 320,
+			"health": 100.0,
+			"id": 7,
+			"magnet": 2.0,
+			"model": "fox",
+			"moveBonus": 0.45,
+			"name": "ЛИСА",
+			"power": 0
+		},
+		{
+			"color": "#ffc15c",
+			"cost": 520,
+			"health": 110.0,
+			"id": 8,
+			"magnet": 2.0,
+			"model": "amber",
+			"moveBonus": 0.0,
+			"name": "ЯНТАРЬ",
+			"power": 2
+		},
+		{
+			"color": "#d69592",
+			"cost": 680,
+			"health": 135.0,
+			"id": 9,
+			"magnet": 2.5,
+			"model": "north",
+			"moveBonus": -0.25,
+			"name": "СЕВЕР",
+			"power": 0
+		}
+	],
+	"recipes": [
+		{
+			"cost": 300,
+			"description": "+3 урона, +2 к взрыву, +1 к автоогню",
+			"id": 110,
+			"ingredients": [
+				10,
+				13
+			],
+			"name": "БУРЯ ЯДРА",
+			"stats": {
+				"blast": 2,
+				"damage": 3,
+				"power": 1
+			}
+		},
+		{
+			"cost": 350,
+			"description": "+2,4 дальности, +2,1 магнит, +1,25 скорости",
+			"id": 111,
+			"ingredients": [
+				11,
+				12
+			],
+			"name": "СИНГУЛЯРНОСТЬ",
+			"stats": {
+				"magnet": 2.1,
+				"reach": 2.4,
+				"speed": 1.25
+			}
+		},
+		{
+			"cost": 450,
+			"description": "+65 здоровья, +2 ОЗ/с, до +16 п.п. брони",
+			"id": 112,
+			"ingredients": [
+				14,
+				15,
+				11
+			],
+			"name": "ЯДРО ВОЗРОЖДЕНИЯ",
+			"stats": {
+				"armor": 0.16,
+				"health": 65.0,
+				"regen": 2.0
+			}
+		},
+		{
+			"cost": 320,
+			"description": "+2 урона, +1 к взрыву, +1,5 ОЗ/с",
+			"id": 113,
+			"ingredients": [
+				10,
+				14
+			],
+			"name": "ГРОМОВОЙ ФЕНИКС",
+			"stats": {
+				"blast": 1,
+				"damage": 2,
+				"regen": 1.5
+			}
+		},
+		{
+			"cost": 330,
+			"description": "+40 здоровья, +1 скорости, до +12 п.п. брони",
+			"id": 114,
+			"ingredients": [
+				11,
+				15
+			],
+			"name": "НЕПРОБИВАЕМЫЙ ФАНТОМ",
+			"stats": {
+				"armor": 0.12,
+				"health": 40.0,
+				"speed": 1.0
+			}
+		},
+		{
+			"cost": 340,
+			"description": "+2 урона, +2 к взрыву, +1,8 к магниту",
+			"id": 115,
+			"ingredients": [
+				10,
+				12
+			],
+			"name": "ГРАВИТАЦИОННЫЙ ШТОРМ",
+			"stats": {
+				"blast": 2,
+				"damage": 2,
+				"magnet": 1.8
+			}
+		},
+		{
+			"cost": 340,
+			"description": "+2 урона, +2 к автоогню, +1 ОЗ/с",
+			"id": 116,
+			"ingredients": [
+				13,
+				14
+			],
+			"name": "КРОВАВЫЙ ФОРСАЖ",
+			"stats": {
+				"damage": 2,
+				"power": 2,
+				"regen": 1.0
+			}
+		},
+		{
+			"cost": 360,
+			"description": "+45 здоровья, +2 дальности, +1,5 к магниту",
+			"id": 117,
+			"ingredients": [
+				12,
+				15
+			],
+			"name": "ВЕКТОР ТИТАНА",
+			"stats": {
+				"health": 45.0,
+				"magnet": 1.5,
+				"reach": 2.0
+			}
+		},
+		{
+			"cost": 470,
+			"description": "+2 урона, +2 дальности, +1,7 скорости",
+			"id": 118,
+			"ingredients": [
+				11,
+				12,
+				13
+			],
+			"name": "ТЕНЬ АВАНГАРДА",
+			"stats": {
+				"damage": 2,
+				"reach": 2.0,
+				"speed": 1.7
+			}
+		},
+		{
+			"cost": 490,
+			"description": "+60 здоровья, +3 к взрыву, +1,25 ОЗ/с",
+			"id": 119,
+			"ingredients": [
+				10,
+				14,
+				15
+			],
+			"name": "КОЛОСС ПЛАМЕНИ",
+			"stats": {
+				"blast": 3,
+				"health": 60.0,
+				"regen": 1.25
+			}
+		}
+	],
+	"shotStyles": [
+		{
+			"core": "#ffe7a0",
+			"halo": "#f99230",
+			"id": -1,
+			"recoil": 1.0,
+			"shape": 0
+		},
+		{
+			"core": "#fff0a5",
+			"halo": "#ff9c32",
+			"id": 0,
+			"recoil": 0.68,
+			"shape": 1
+		},
+		{
+			"core": "#fff3db",
+			"halo": "#efbd75",
+			"id": 1,
+			"recoil": 0.6,
+			"shape": 2
+		},
+		{
+			"core": "#b4faff",
+			"halo": "#4cbbcd",
+			"id": 2,
+			"recoil": 0.78,
+			"shape": 4
+		},
+		{
+			"core": "#b5edff",
+			"halo": "#328fe9",
+			"id": 3,
+			"recoil": 1.18,
+			"shape": 3
+		},
+		{
+			"core": "#fff6d3",
+			"halo": "#e88644",
+			"id": 4,
+			"recoil": 1.3,
+			"shape": 0
+		},
+		{
+			"core": "#c8ddf1",
+			"halo": "#8a9dab",
+			"id": 5,
+			"recoil": 1.12,
+			"shape": 3
+		},
+		{
+			"core": "#caf8ff",
+			"halo": "#48d6fa",
+			"id": 6,
+			"recoil": 0.73,
+			"shape": 0
+		},
+		{
+			"core": "#d8ffc8",
+			"halo": "#72c872",
+			"id": 7,
+			"recoil": 0.82,
+			"shape": 3
+		},
+		{
+			"core": "#e1f2ff",
+			"halo": "#738acb",
+			"id": 8,
+			"recoil": 1.23,
+			"shape": 5
+		},
+		{
+			"core": "#fff1a6",
+			"halo": "#ffca3d",
+			"id": 9,
+			"recoil": 1.0,
+			"shape": 2
+		},
+		{
+			"core": "#bce7ff",
+			"halo": "#4e72fd",
+			"id": 10,
+			"recoil": 1.24,
+			"shape": 2
+		},
+		{
+			"core": "#ead9ff",
+			"halo": "#a35ed9",
+			"id": 11,
+			"recoil": 0.72,
+			"shape": 1
+		},
+		{
+			"core": "#ebcdff",
+			"halo": "#a046ff",
+			"id": 12,
+			"recoil": 0.91,
+			"shape": 4
+		},
+		{
+			"core": "#ffdbc1",
+			"halo": "#ed4335",
+			"id": 13,
+			"recoil": 1.12,
+			"shape": 1
+		},
+		{
+			"core": "#ffeac1",
+			"halo": "#ff6239",
+			"id": 14,
+			"recoil": 1.08,
+			"shape": 5
+		},
+		{
+			"core": "#ffdeb1",
+			"halo": "#e39a3f",
+			"id": 15,
+			"recoil": 1.32,
+			"shape": 3
+		},
+		{
+			"core": "#d1f9ff",
+			"halo": "#4d9aff",
+			"id": 100,
+			"recoil": 1.26,
+			"shape": 3
+		},
+		{
+			"core": "#bdffe7",
+			"halo": "#40bbba",
+			"id": 101,
+			"recoil": 0.82,
+			"shape": 4
+		},
+		{
+			"core": "#fff4b9",
+			"halo": "#ff651f",
+			"id": 110,
+			"recoil": 1.45,
+			"shape": 5
+		},
+		{
+			"core": "#f0ddff",
+			"halo": "#a23fff",
+			"id": 111,
+			"recoil": 1.16,
+			"shape": 4
+		},
+		{
+			"core": "#c4ffe5",
+			"halo": "#53cbc3",
+			"id": 112,
+			"recoil": 0.93,
+			"shape": 3
+		},
+		{
+			"core": "#ffedb6",
+			"halo": "#ad73ff",
+			"id": 113,
+			"recoil": 1.28,
+			"shape": 2
+		},
+		{
+			"core": "#f1e7ff",
+			"halo": "#8065e2",
+			"id": 114,
+			"recoil": 0.98,
+			"shape": 3
+		},
+		{
+			"core": "#c2f0ff",
+			"halo": "#485ae8",
+			"id": 115,
+			"recoil": 1.24,
+			"shape": 4
+		},
+		{
+			"core": "#ffd6bc",
+			"halo": "#e73c30",
+			"id": 116,
+			"recoil": 1.02,
+			"shape": 5
+		},
+		{
+			"core": "#d4ffd1",
+			"halo": "#779f50",
+			"id": 117,
+			"recoil": 1.35,
+			"shape": 0
+		},
+		{
+			"core": "#cfedf4",
+			"halo": "#897be4",
+			"id": 118,
+			"recoil": 0.8,
+			"shape": 1
+		},
+		{
+			"core": "#fff2c1",
+			"halo": "#fe8831",
+			"id": 119,
+			"recoil": 1.42,
+			"shape": 3
+		}
+	],
+	"terrainChecks": [
+		{
+			"biome": 0,
+			"height": 0.0,
+			"x": 0.0,
+			"z": 0.0
+		},
+		{
+			"biome": 0,
+			"height": -0.378596150483387,
+			"x": 12.0,
+			"z": -5.0
+		},
+		{
+			"biome": 0,
+			"height": -0.072149077461721,
+			"x": -13.0,
+			"z": 38.0
+		},
+		{
+			"biome": 0,
+			"height": 0.497780195404015,
+			"x": 72.0,
+			"z": -72.0
+		},
+		{
+			"biome": 0,
+			"height": 3.70405195063282,
+			"x": 103.0,
+			"z": 21.0
+		},
+		{
+			"biome": 1,
+			"height": 0.0,
+			"x": 0.0,
+			"z": 0.0
+		},
+		{
+			"biome": 1,
+			"height": -0.468576365463149,
+			"x": 12.0,
+			"z": -5.0
+		},
+		{
+			"biome": 1,
+			"height": -0.108510609897093,
+			"x": -13.0,
+			"z": 38.0
+		},
+		{
+			"biome": 1,
+			"height": 0.504447246147076,
+			"x": 72.0,
+			"z": -72.0
+		},
+		{
+			"biome": 1,
+			"height": 3.73772788076837,
+			"x": 103.0,
+			"z": 21.0
+		},
+		{
+			"biome": 2,
+			"height": 0.0,
+			"x": 0.0,
+			"z": 0.0
+		},
+		{
+			"biome": 2,
+			"height": 0.232459969742141,
+			"x": 12.0,
+			"z": -5.0
+		},
+		{
+			"biome": 2,
+			"height": 0.162356337400493,
+			"x": -13.0,
+			"z": 38.0
+		},
+		{
+			"biome": 2,
+			"height": -0.572676962316712,
+			"x": 72.0,
+			"z": -72.0
+		},
+		{
+			"biome": 2,
+			"height": 4.75793194831585,
+			"x": 103.0,
+			"z": 21.0
+		},
+		{
+			"biome": 3,
+			"height": -0.299117205108941,
+			"x": 0.0,
+			"z": 0.0
+		},
+		{
+			"biome": 3,
+			"height": -0.409769961128061,
+			"x": 12.0,
+			"z": -5.0
+		},
+		{
+			"biome": 3,
+			"height": -0.398489546171539,
+			"x": -13.0,
+			"z": 38.0
+		},
+		{
+			"biome": 3,
+			"height": 0.723770128174568,
+			"x": 72.0,
+			"z": -72.0
+		},
+		{
+			"biome": 3,
+			"height": 3.63891139269546,
+			"x": 103.0,
+			"z": 21.0
+		},
+		{
+			"biome": 4,
+			"height": 0.0,
+			"x": 0.0,
+			"z": 0.0
+		},
+		{
+			"biome": 4,
+			"height": -0.776463456270496,
+			"x": 12.0,
+			"z": -5.0
+		},
+		{
+			"biome": 4,
+			"height": -1.64998201643424,
+			"x": -13.0,
+			"z": 38.0
+		},
+		{
+			"biome": 4,
+			"height": 0.920984473140777,
+			"x": 72.0,
+			"z": -72.0
+		},
+		{
+			"biome": 4,
+			"height": 3.62952883459507,
+			"x": 103.0,
+			"z": 21.0
+		}
+	]
+}

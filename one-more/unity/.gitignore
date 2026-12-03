@@ -1,0 +1,16 @@
+/Library/
+/Logs/
+/Temp/
+/UserSettings/
+/Builds/
+/Assets/Resources/OneMore/Models/
+/Assets/Resources/OneMore/Models.meta
+/Assets/Resources/OneMore/Imported/
+/Assets/Resources/OneMore/Imported.meta
+/Assets/Settings/
+/Assets/Settings.meta
+/Assets/Scenes/
+/Assets/Scenes.meta
+/ProjectSettings/*.asset
+**/bin/
+**/obj/

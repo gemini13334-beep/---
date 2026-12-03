@@ -1,0 +1,38 @@
+name: ONE MORE Unity port checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'one-more/unity/**'
+      - '.github/workflows/one-more-unity-checks.yml'
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Save and simulation parity
+        run: dotnet run --project one-more/unity/Tests/OneMore.PortChecks.csproj --configuration Release
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash one-more/tools/install_blender.sh
+      - name: Verify the FBX and animation transfer
+        run: |
+          set -euo pipefail
+          blender -b -t 2 --python-exit-code 1 -P one-more/tools/generate_assets.py
+          blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/prepare_art.py -- --resource "$RUNNER_TEMP/one-more-unity"
+          blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_fbx.py -- "$RUNNER_TEMP/one-more-unity/Models"
+          test "$(find "$RUNNER_TEMP/one-more-unity/Models" -name '*.fbx' | wc -l)" -eq 32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONE-MORE-Unity-import-assets
+          path: ${{ runner.temp }}/one-more-unity/
+          if-no-files-found: error
