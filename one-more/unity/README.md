@@ -19,7 +19,7 @@ blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/prepare_art.py
 blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_fbx.py -- one-more/unity/Assets/Resources/OneMore/Models
 ```
 
-Для генерации ассетов нужны Blender и FFmpeg. После импорта в Unity Editor 6000.0.85f2 команда **ONE MORE → Подготовить проект** создаёт стартовую сцену и назначает URP, портретный режим, ARM64 и Android API 34. Она проверяет клипы четырёх операторов при импорте.
+Для генерации ассетов нужны Blender 4.3.2 и FFmpeg. Проверка GitHub использует архив Blender с закреплённой контрольной суммой. После импорта в Unity Editor 6000.0.85f2 команда **ONE MORE → Подготовить проект** создаёт стартовую сцену и назначает URP, портретный режим, ARM64 и Android API 34. Она проверяет клипы четырёх операторов при импорте.
 
 Каталог обновляется командой из корня репозитория.
 

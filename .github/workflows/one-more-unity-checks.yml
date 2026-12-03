@@ -23,7 +23,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: bash one-more/tools/install_blender.sh
+      - name: Install Blender 4.3.2 and verify its checksum
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          archive=blender-4.3.2-linux-x64.tar.xz
+          if ! curl -fsSL --retry 1 --max-time 150 "https://mirror.blender.org/release/Blender4.3/$archive" -o "$archive"; then
+            curl -fsSL --retry 1 --max-time 150 "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.3/$archive" -o "$archive"
+          fi
+          printf '4da1c956673c0485e63054e563ee69198cc8f80d8157dd7592dffc8a6a5592e6  %s\n' "$archive" | sha256sum --check
+          tar -xJf "$archive"
+          echo "$RUNNER_TEMP/blender-4.3.2-linux-x64" >> "$GITHUB_PATH"
       - name: Verify the FBX and animation transfer
         run: |
           set -euo pipefail
