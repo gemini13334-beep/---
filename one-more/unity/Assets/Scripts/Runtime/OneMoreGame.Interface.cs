@@ -230,7 +230,7 @@ namespace OneMore.UnityPort
             {
                 int index = i;
                 bool active = i == biome;
-                string title = i == 1 ? "Город / Девятое депо" : catalog.biomes[i].name;
+                string title = ArenaName(i) ?? catalog.biomes[i].name;
                 Row($"{i + 1:00}", title, active ? "ВЫБРАНА" : "ВЫБРАТЬ АРЕНУ",
                     240 + i * 107, () => { biome = index; DrawHub(selected); }, active, 94);
             }

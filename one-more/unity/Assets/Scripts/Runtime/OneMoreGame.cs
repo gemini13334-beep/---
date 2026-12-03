@@ -265,6 +265,7 @@ namespace OneMore.UnityPort
         {
             ClearWorld();
             var arena = MapLayout(biome);
+            activeArena = arena;
             run = new RunSimulation(catalog, profile, mode, biome, Environment.TickCount, gate, arena);
             run.Fired += DrawShot;
             run.CellCollected += id => ShowNotice("ЯЧЕЙКА · " + catalog.Recipe(id).name + " · РАНГ " + run.Loadout.Rank(id));
@@ -672,7 +673,7 @@ namespace OneMore.UnityPort
                 groundMaterial.color = Color.Lerp(Color.white, groundMaterial.color, .28f);
             }
             floor.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
-            if (arena && layout != null) BuildDepot(layout);
+            if (arena && layout != null) BuildArena(layout);
         }
 
         private Mesh CreateGround(int index, float half, int grid, bool height)
@@ -688,7 +689,7 @@ namespace OneMore.UnityPort
                     int i = row * (grid + 1) + col;
                     float x = Mathf.Lerp(-half, half, (float)col / grid);
                     float z = Mathf.Lerp(-half, half, (float)row / grid);
-                    vertices[i] = new Vector3(x, height ? TerrainHeight.Sample(index,x,z,catalog.bounds) : -.02f, z);
+                    vertices[i] = new Vector3(x, height ? ArenaHeight(index,x,z) : -.02f, z);
                     uv[i] = new Vector2((float)col / grid, (float)row / grid);
                     if (row >= grid || col >= grid) continue;
                     int next = i + grid + 1;
@@ -723,7 +724,7 @@ namespace OneMore.UnityPort
 
         private Vector3 Point(FieldPoint point)
         {
-            return new Vector3(point.X, TerrainHeight.Sample(run.Biome,point.X,point.Y,catalog.bounds), point.Y);
+            return new Vector3(point.X, ArenaHeight(run.Biome,point.X,point.Y), point.Y);
         }
 
         private void ClearWorld()

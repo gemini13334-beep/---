@@ -1,0 +1,27 @@
+{
+  "biome": 2,
+  "obstacles": [
+    {"kit":"solar","x":-6.0,"z":8.0,"width":5.8,"depth":3.0,"height":2.5},
+    {"kit":"solar","x":6.2,"z":8.0,"width":5.8,"depth":3.0,"height":2.5},
+    {"kit":"tanker","x":-7.5,"z":-8.8,"width":7.0,"depth":2.7,"height":2.8},
+    {"kit":"tanker","x":9.2,"z":-8.5,"width":7.0,"depth":2.7,"height":2.8},
+    {"kit":"relay","x":-15.5,"z":1.8,"width":4.5,"depth":4.6,"height":3.4},
+    {"kit":"relay","x":16.4,"z":3.4,"width":4.5,"depth":4.6,"height":3.4},
+    {"kit":"solar","x":-17.5,"z":15.7,"width":6.8,"depth":3.3,"height":2.7},
+    {"kit":"solar","x":17.4,"z":16.8,"width":6.8,"depth":3.3,"height":2.7},
+    {"kit":"tanker","x":-8.4,"z":22.0,"width":6.7,"depth":3.0,"height":2.5},
+    {"kit":"tanker","x":8.7,"z":22.0,"width":6.7,"depth":3.0,"height":2.5},
+    {"kit":"relay","x":-19.4,"z":-16.5,"width":5.0,"depth":5.3,"height":3.8},
+    {"kit":"relay","x":19.0,"z":-16.2,"width":5.0,"depth":5.3,"height":3.8},
+    {"kit":"solar","x":-10.0,"z":-23.3,"width":6.3,"depth":3.7,"height":2.5},
+    {"kit":"solar","x":10.0,"z":-23.5,"width":6.3,"depth":3.7,"height":2.5},
+    {"kit":"relay","x":-28.0,"z":27.0,"width":5.1,"depth":5.2,"height":3.5},
+    {"kit":"relay","x":28.0,"z":26.0,"width":5.1,"depth":5.2,"height":3.5},
+    {"kit":"tanker","x":-31.0,"z":-2.0,"width":8.2,"depth":3.2,"height":2.5},
+    {"kit":"tanker","x":31.0,"z":-2.0,"width":8.2,"depth":3.2,"height":2.5},
+    {"kit":"solar","x":-22.0,"z":-34.0,"width":7.3,"depth":4.2,"height":2.6},
+    {"kit":"solar","x":22.0,"z":-34.0,"width":7.3,"depth":4.2,"height":2.6},
+    {"kit":"tanker","x":-13.0,"z":38.0,"width":7.5,"depth":3.3,"height":2.7},
+    {"kit":"tanker","x":13.0,"z":38.0,"width":7.5,"depth":3.3,"height":2.7}
+  ]
+}

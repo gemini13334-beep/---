@@ -8,6 +8,10 @@
   <ItemGroup>
     <Compile Include="../Assets/Scripts/Core/*.cs" />
     <None Include="../Assets/Resources/OneMore/catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Assets/Resources/OneMore/Arenas/Forest/layout.json" Link="forest-layout.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Assets/Resources/OneMore/Arenas/City/layout.json" Link="city-layout.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Assets/Resources/OneMore/Arenas/Desert/layout.json" Link="desert-layout.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Assets/Resources/OneMore/Arenas/Glacier/layout.json" Link="glacier-layout.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Assets/Resources/OneMore/Arenas/Volcano/layout.json" Link="volcano-layout.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

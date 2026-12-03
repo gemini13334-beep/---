@@ -62,6 +62,8 @@ jobs:
           blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/prepare_art.py -- --resource "$RUNNER_TEMP/one-more-unity"
           blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_fbx.py -- "$RUNNER_TEMP/one-more-unity/Models"
           test "$(find "$RUNNER_TEMP/one-more-unity/Models" -name '*.fbx' | wc -l)" -eq 32
+      - name: Verify the five environment layouts and FBX kits
+        run: blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_arenas.py
       - uses: actions/upload-artifact@v4
         with:
           name: ONE-MORE-Unity-import-assets

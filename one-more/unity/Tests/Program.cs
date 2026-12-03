@@ -58,6 +58,8 @@ for (int i = 0; i < 87; i++) depotRun.Step(.05f, i < 18 ? Vector2.UnitX : Vector
 Check(city.IsFree(depotRun.Position,.43f) && depotRun.Enemies.All(e => city.IsFree(e.Position,.36f)) &&
     depotRun.Position.Y > 5.0f && depotRun.Position.Y < 5.23f, "Live Depot simulation blocks player movement and keeps enemies outside colliders");
 
+ArenaCollisionRegression.Check(city, Check);
+ArenaCollisionRegression.CheckBiomes(city, catalog.bounds, Check);
 Check(catalog.IsPlayable(), "The game catalog satisfies boot-time checks");
 int[] originalIngredients = catalog.recipes[0].ingredients;
 catalog.recipes[0].ingredients = new[] { originalIngredients[0], originalIngredients[0] };

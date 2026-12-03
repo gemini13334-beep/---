@@ -23,6 +23,34 @@ namespace OneMore.Core
         public int biome;
         public ArenaObstacle[] obstacles;
 
+        private static bool SafeKitName(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length > 24) return false;
+            foreach (char c in value)
+                if ((c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_') return false;
+            return true;
+        }
+
+        public float SurfaceHeight(float x, float z, float limit)
+        {
+            double height = TerrainHeight.Sample(biome, x, z, limit);
+            double influence = 1d;
+            foreach (var o in obstacles)
+            {
+                float dx = Math.Max(0, Math.Abs(x - o.x) - o.width * .5f);
+                float dz = Math.Max(0, Math.Abs(z - o.z) - o.depth * .5f);
+                float q = Math.Max(dx, dz) / 1.55f;
+                if (q >= 1f) continue;
+                float baseY = TerrainHeight.Sample(biome, o.x, o.z, limit);
+                if (q < .0001f) return baseY;
+                double ratio = (1d - q) / q;
+                double weight = ratio * ratio;
+                height += baseY * weight;
+                influence += weight;
+            }
+            return (float)(height / influence);
+        }
+
         public bool IsValid(int expectedBiome, float limit)
         {
             if (biome != expectedBiome || obstacles == null || obstacles.Length == 0 || obstacles.Length > 96)
@@ -30,7 +58,7 @@ namespace OneMore.Core
             for (int i = 0; i < obstacles.Length; i++)
             {
                 var o = obstacles[i];
-                if (o == null || (o.kit != "barrier" && o.kit != "cargo" && o.kit != "station") ||
+                if (o == null || !SafeKitName(o.kit) ||
                     !float.IsFinite(o.x) || !float.IsFinite(o.z) || !float.IsFinite(o.height) ||
                     !(o.width >= .5f && o.width <= 16f && o.depth >= .5f && o.depth <= 16f &&
                       o.height >= .5f && o.height <= 8f) ||
@@ -155,7 +183,7 @@ namespace OneMore.Core
                 normal = axis;
             }
             far = Math.Min(far, b);
-            return near <= far && far > 0;
+            return near < far && far > 0;
         }
     }
 }
