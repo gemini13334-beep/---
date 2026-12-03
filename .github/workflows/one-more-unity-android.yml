@@ -1,0 +1,116 @@
+name: ONE MORE Unity Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  license:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that Unity activation is configured
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [[ -z "$UNITY_LICENSE" && -z "$UNITY_SERIAL" ]]; then
+            echo "::error::This build requires a Unity license configured for GameCI."
+            exit 1
+          fi
+  assets:
+    needs: license
+    uses: ./.github/workflows/one-more-unity-checks.yml
+  build:
+    needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ONE-MORE-Unity-import-assets
+          path: one-more/unity/Assets/Resources/OneMore
+      - name: Build ARM64 Unity player
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: one-more/unity
+          unityVersion: 6000.0.85f2
+          targetPlatform: Android
+          buildMethod: OneMore.Editor.BuildAndroid.Assemble
+          versioning: None
+      - name: Verify the Android package before installation
+        run: |
+          set -euo pipefail
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          bash one-more/unity/Tools/verify_android.sh one-more/unity/Builds/one-more-unity.apk \
+            31 com.onemore.arcade.unity one-more/unity/Builds/android-compatibility.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONE-MORE-Unity-install-candidate
+          path: |
+            one-more/unity/Builds/one-more-unity.apk
+            one-more/unity/Builds/android-compatibility.txt
+          if-no-files-found: error
+  install:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android 12
+            image: system-images;android-31;google_apis;x86_64
+            page_size: 4096
+          - name: Android 15 (16 KiB)
+            image: system-images;android-35;google_apis_ps16k;x86_64
+            page_size: 16384
+    name: Install and launch Unity APK on ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ONE-MORE-Unity-install-candidate
+          path: android-download
+      - name: Enable the Android emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Exercise the launcher
+        env:
+          SYSTEM_IMAGE: ${{ matrix.image }}
+          PAGE_SIZE: ${{ matrix.page_size }}
+        run: |
+          bash one-more/tools/test_android_install.sh "$SYSTEM_IMAGE" "$PAGE_SIZE" \
+            android-download/one-more-unity.apk com.onemore.arcade.unity '' auto ONEMORE_MENU_READY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ONE-MORE-Unity-install-${{ matrix.page_size }}
+          path: install-logs/
+          if-no-files-found: warn
+  verified:
+    needs: install
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ONE-MORE-Unity-install-candidate
+          path: verified
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONE-MORE-Unity-verified-apk
+          path: verified/
+          if-no-files-found: error

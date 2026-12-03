@@ -1,6 +1,7 @@
 name: ONE MORE Unity port checks
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - 'one-more/unity/**'
@@ -18,6 +19,26 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Save and simulation parity
         run: dotnet run --project one-more/unity/Tests/OneMore.PortChecks.csproj --configuration Release
+  android-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile the system file picker and verify document limits
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$ANDROID_HOME/platforms/android-31/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-31'
+          fi
+          platform="$ANDROID_HOME/platforms/android-31/android.jar"
+          out=$(mktemp -d)
+          javac --release 8 -cp "$platform" -d "$out" \
+            one-more/unity/Assets/Plugins/Android/ProfileDocuments.java one-more/unity/Tests/ProfileDocumentsCheck.java
+          java -cp "$out:$platform" game.onemore.unity.ProfileDocumentsCheck
   models:
     runs-on: ubuntu-latest
     timeout-minutes: 15

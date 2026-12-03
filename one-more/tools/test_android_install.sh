@@ -6,6 +6,8 @@ expected_page_size="${2:?Pass the Android page size}"
 apk="${3:-}"
 package="${4:-}"
 baseline="${5:-}"
+launcher="${6:-com.godot.game.GodotApp}"
+ready_message="${7:-}"
 [[ -n "$apk" && -n "$package" || -n "$baseline" ]]
 log_dir=install-logs
 avd=one-more-install
@@ -67,7 +69,26 @@ if [[ -z "$apk" ]]; then
 fi
 timeout 90s "$adb" install --no-streaming "$apk" 2>&1 | tee "$log_dir/install.txt"
 grep -Fxq Success "$log_dir/install.txt"
-timeout 45s "$adb" shell am start -W -n "$package/com.godot.game.GodotApp" | tee "$log_dir/launch.txt"
+if [[ "$launcher" == auto ]]; then
+  component="$(timeout 15s "$adb" shell cmd package resolve-activity --brief \
+    -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tail -n 1 | tr -d '\r')"
+  [[ "$component" == "$package/"* ]]
+else
+  component="$package/$launcher"
+fi
+timeout 45s "$adb" shell am start -W -n "$component" | tee "$log_dir/launch.txt"
 grep -Fxq 'Status: ok' "$log_dir/launch.txt"
+if [[ -n "$ready_message" ]]; then
+  for attempt in {1..25}; do
+    pid="$(timeout 5s "$adb" shell pidof "$package" | tr -d '\r')"
+    [[ -n "$pid" ]]
+    timeout 8s "$adb" logcat --pid "$pid" -d > "$log_dir/startup.txt"
+    if grep -Fq "$ready_message" "$log_dir/startup.txt"; then
+      break
+    fi
+    sleep 3
+  done
+  grep -Fq "$ready_message" "$log_dir/startup.txt"
+fi
 sleep 12
 "$adb" shell pidof "$package" | tee "$log_dir/game-pid.txt"

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using System.Text.Json;
 using OneMore.Core;
 
@@ -12,6 +13,11 @@ void Check(bool condition, string name)
 var catalog = JsonSerializer.Deserialize<Catalog>(
     File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog.json")),
     new JsonSerializerOptions { IncludeFields = true });
+Check(catalog.IsPlayable(), "The game catalog satisfies boot-time checks");
+int[] originalIngredients = catalog.recipes[0].ingredients;
+catalog.recipes[0].ingredients = new[] { originalIngredients[0], originalIngredients[0] };
+Check(!catalog.IsPlayable(), "Boot validation catches a recipe that would spend a component twice");
+catalog.recipes[0].ingredients = originalIngredients;
 Check(catalog.heroes.Length == 10 && catalog.heroes[catalog.defaultHero].name == "ВЕГА", "Ten authored heroes and the Vega default");
 Check(catalog.abilities.Length == 16 && catalog.recipes.Length == 10 &&
     catalog.recipes.All(recipe => recipe.ingredients.Length >= 2 && recipe.ingredients.All(id => catalog.abilities[id].rarity == 2)),
@@ -51,12 +57,53 @@ try
     Check(profile.TrySave(path, catalog) && Profile.Load(path, catalog).Best == 810 &&
         File.ReadAllText(Path.Combine(directory, "records.backup.cfg")).Contains("best=765"),
         "Restoring from damage keeps the valid backup");
+    string transferPath = Path.Combine(directory, "transfer", "records.cfg");
+    byte[] document = Encoding.UTF8.GetBytes("\ufeff[records]\nbest=1720\ncredits=99\n[collection]\nowned=[0, 6, 8]\nselected=8\n" +
+        "[awakening]\nlevel=12\n[extension]\nvalue=\"Прогресс Веги\"\n");
+    Check(Profile.TryReadDocument(document, catalog, out Profile imported) && imported.Best == 1720 &&
+        imported.Selected == 8 && Encoding.UTF8.GetString(imported.ExportDocument()).Contains("Прогресс Веги"),
+        "Android import accepts a BOM, legacy hero lists and Cyrillic fields");
+    byte[][] invalidDocuments =
+    {
+        new byte[Profile.MaxDocumentBytes + 1],
+        new byte[] { 0xff, 0x80 },
+        Encoding.UTF8.GetBytes("[records]\nbest=1\0\n"),
+        Encoding.UTF8.GetBytes("[records]\nbest=1\ncredits=broken\n"),
+        Encoding.UTF8.GetBytes("[records]\nbest=1\n[records]\nbest=2\n"),
+        Encoding.UTF8.GetBytes("[records]\nbest=1\n[meta]\nversion=5\n"),
+        Encoding.UTF8.GetBytes("[records]\nbest=1\n[gates]\nwins=Array[int]([0,"),
+    };
+    Check(invalidDocuments.All(bytes => !Profile.TryReadDocument(bytes, catalog, out _)),
+        "Import rejects oversize, wrong encoding, duplicate fields and incomplete or future saves");
+    Check(imported.TryInstall(transferPath, catalog, profile) && Profile.Load(transferPath, catalog).Best == 1720 &&
+        Profile.TryReadBeforeImport(transferPath, catalog, out Profile initial) && initial.Best == 810,
+        "First import backs up the active profile before replacing it");
+    imported.Best = 1770;
+    Check(imported.TrySave(transferPath, catalog) && Profile.TryReadBeforeImport(transferPath, catalog, out Profile prior) &&
+        prior.Best == 810 && prior.TryInstall(transferPath, catalog, imported) &&
+        Profile.Load(transferPath, catalog).Best == 810 && Profile.TryReadBeforeImport(transferPath, catalog, out Profile undo) &&
+        undo.Best == 1770, "A later save keeps the pre-import profile and restore safely swaps it back");
+    string recoveredPath = Path.Combine(directory, "transfer", "damaged", "records.cfg");
+    Check(profile.TrySave(recoveredPath, catalog) && profile.TrySave(recoveredPath, catalog),
+        "Prepare backup for migration from a corrupt current file");
+    File.WriteAllText(recoveredPath, "[records]\nbest=");
+    Check(imported.TryInstall(recoveredPath, catalog, Profile.Load(recoveredPath, catalog)) &&
+        Profile.TryReadBeforeImport(recoveredPath, catalog, out Profile recovered) && recovered.Best == profile.Best,
+        "Import takes its rollback copy from the repaired backup when the current save is corrupt");
+    string invalidPath = Path.Combine(directory, "records.cfg", "records.cfg");
+    Check(!imported.TryInstall(invalidPath, catalog, profile) && Profile.Load(path, catalog).Best == 810,
+        "A failed install leaves the current profile on disk");
     profile.QuestProgress[0] = 45;
     Check(!profile.TryClaimQuest(0, () => false) && profile.QuestProgress[0] == 45 && profile.QuestTiers[0] == 0 &&
         profile.Credits == 700, "A failed quest reward write restores all progress and the wallet");
     Check(profile.TryClaimQuest(0, () => true) && profile.QuestProgress[0] == 25 && profile.QuestTarget(0) == 40 &&
         profile.Credits == 750, "Quest claims preserve overflow and raise the next goal");
     profile.Credits = 700;
+    Profile experience = Profile.New(catalog);
+    experience.AddHunterExperience(50);
+    experience.AddHunterExperience(int.MaxValue);
+    Check(experience.HunterLevel == 1000 && experience.HunterXp == 99999,
+        "Large experience rewards reach the cap without overflowing");
 
     var loadout = new RunLoadout(catalog, catalog.heroes[catalog.defaultHero], new int[5]);
     Check(!loadout.Buy(110, profile, () => true) && profile.Credits == 700, "Cannot buy without components");
@@ -90,6 +137,27 @@ try
     }
     Check(run.Position.X == catalog.bounds && run.Elapsed >= 60 && run.Elapsed < 60.11f, "Movement stays inside 144 units and sprint finishes at 60 seconds");
     Check(shots > 0 && sawBoss, "Autofire and biome-specific boss occur in a live simulation");
+    var lowFps = new RunSimulation(catalog, profile, RunMode.Endless, 0, 17);
+    var highFps = new RunSimulation(catalog, profile, RunMode.Endless, 0, 17);
+    lowFps.Step(.2f, Vector2.UnitX);
+    for (int frame = 0; frame < 4; frame++) highFps.Step(.05f, Vector2.UnitX);
+    Check(MathF.Abs(lowFps.Elapsed - highFps.Elapsed) < .00001f &&
+        Vector2.Distance(lowFps.Position, highFps.Position) < .00001f,
+        "Long frames advance the same clock and movement as short ones");
+    lowFps.Step(float.NaN, Vector2.One);
+    lowFps.Step(.05f, new Vector2(float.NaN, 0));
+    Check(float.IsFinite(lowFps.Position.X) && MathF.Abs(lowFps.Elapsed - .25f) < .00001f,
+        "Invalid frame and input values cannot poison the simulation");
+
+    var gate = new RunSimulation(catalog, profile, RunMode.Gate, 0, 17);
+    var hostiles = (List<Actor>)gate.Enemies;
+    hostiles.Add(new Actor(-1, ActorKind.Enemy, new Vector2(2, 0)) { Health = 100 });
+    gate.Step(.01f, Vector2.Zero); // Autofire is on cooldown during the next tick.
+    hostiles.Clear();
+    hostiles.Add(new Actor(-2, ActorKind.Overlord, new Vector2(1.7f, 0)) { Health = 1 });
+    ((List<Actor>)gate.Items).Add(new Actor(-3, ActorKind.Crate, Vector2.Zero));
+    gate.Step(.01f, Vector2.Zero);
+    Check(gate.Cleared && gate.Finished, "A boss killed by a crate immediately completes the gate");
     run.RecordResult(profile);
     long runs = profile.Runs;
     run.RecordResult(profile);

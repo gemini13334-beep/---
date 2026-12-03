@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using OneMore.Core;
 using OneMore.UnityPort;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -13,11 +14,25 @@ namespace OneMore.Editor
     public static class PrepareProject
     {
         private const string ModelPath = "Assets/Resources/OneMore/Models";
-        private const string ScenePath = "Assets/Scenes/OneMore.unity";
+        internal const string ScenePath = "Assets/Scenes/OneMore.unity";
+        private const string ResourcePath = "Assets/Resources/OneMore";
 
         [MenuItem("ONE MORE/Подготовить проект")]
         public static void Configure()
         {
+            AssetDatabase.Refresh();
+            VerifyGameResources();
+            var surface = Shader.Find("Universal Render Pipeline/Lit");
+            var tracer = Shader.Find("Sprites/Default");
+            if (!surface || !tracer)
+                throw new InvalidOperationException("The ONE MORE surface and shot shaders must exist before preparing the start scene.");
+            var documentPlugin = AssetImporter.GetAtPath("Assets/Plugins/Android/ProfileDocuments.java") as PluginImporter;
+            if (documentPlugin == null)
+                throw new InvalidOperationException("Android profile picker Java source was not imported.");
+            documentPlugin.SetCompatibleWithAnyPlatform(false);
+            documentPlugin.SetCompatibleWithEditor(false);
+            documentPlugin.SetCompatibleWithPlatform(BuildTarget.Android, true);
+            documentPlugin.SaveAndReimport();
             PrepareRenderer();
             ConfigureModels();
             PlayerSettings.productName = "ONE MORE";
@@ -25,18 +40,36 @@ namespace OneMore.Editor
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.onemore.arcade.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel31;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
             PlayerSettings.Android.bundleVersionCode = 11;
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3, GraphicsDeviceType.Vulkan });
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            new GameObject("ONE MORE").AddComponent<OneMoreGame>();
+            var game = new GameObject("ONE MORE").AddComponent<OneMoreGame>();
+            var serialized = new SerializedObject(game);
+            serialized.FindProperty("surfaceShader").objectReferenceValue = surface;
+            serialized.FindProperty("tracerShader").objectReferenceValue = tracer;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
             Directory.CreateDirectory("Assets/Scenes");
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new InvalidOperationException("Failed to save ONE MORE scene.");
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
+        }
+
+        private static void VerifyGameResources()
+        {
+            var source = AssetDatabase.LoadAssetAtPath<TextAsset>(ResourcePath + "/catalog.json");
+            var catalog = source == null ? null : JsonUtility.FromJson<Catalog>(source.text);
+            if (catalog == null || !catalog.IsPlayable())
+                throw new InvalidOperationException("The ONE MORE catalog is missing or incomplete.");
+            foreach (var hero in catalog.heroes)
+                if (!AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath + "/" + hero.model + ".fbx"))
+                    throw new InvalidOperationException("The imported hero model is missing: " + hero.model);
+            if (!AssetDatabase.LoadAssetAtPath<AudioClip>(ResourcePath + "/Imported/vega-signal.ogg"))
+                throw new InvalidOperationException("The game soundtrack is missing.");
         }
 
         private static void PrepareRenderer()

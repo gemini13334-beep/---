@@ -9,7 +9,7 @@ using FieldPoint = System.Numerics.Vector2;
 
 namespace OneMore.UnityPort
 {
-    public sealed class OneMoreGame : MonoBehaviour
+    public sealed partial class OneMoreGame : MonoBehaviour
     {
         private static readonly Color Ink = new Color(.065f, .09f, .12f, .97f);
         private static readonly Color Brass = new Color(.63f, .31f, .18f, 1f);
@@ -17,6 +17,9 @@ namespace OneMore.UnityPort
         private static readonly string[] Vehicles = { "buggy", "hovercraft", "tank", "mech" };
         private static readonly string[] Models = { "enemy", "enemy_fast", "enemy_armored", "boss_overlord", "boss_crystal", "boss_inferno", "crate" };
         private static readonly string[] GateNames = { "E", "D", "C", "B", "A", "S", "SS" };
+
+        [SerializeField] private Shader surfaceShader;
+        [SerializeField] private Shader tracerShader;
 
         private readonly Dictionary<int, GameObject> visibleActors = new Dictionary<int, GameObject>();
         private readonly HashSet<int> visibleIds = new HashSet<int>();
@@ -57,14 +60,18 @@ namespace OneMore.UnityPort
             font = Resources.Load<Font>("OneMore/Imported/Exo2") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             InitInterface();
             var source = Resources.Load<TextAsset>("OneMore/catalog");
-            if (source == null)
+            if (source != null)
+            {
+                try { catalog = JsonUtility.FromJson<Catalog>(source.text); }
+                catch (ArgumentException) { }
+            }
+            if (catalog == null || !catalog.IsPlayable() || !surfaceShader || !tracerShader)
             {
                 NewPage(true);
-                Header("ONE MORE\nНЕТ КАТАЛОГА ИГРЫ");
+                Header("ONE MORE\nНЕПОЛНАЯ СБОРКА ИГРЫ");
                 enabled = false;
                 return;
             }
-            catalog = JsonUtility.FromJson<Catalog>(source.text);
             profilePath = Path.Combine(Application.persistentDataPath, "records.cfg");
             profile = Profile.Load(profilePath, catalog);
             InitWorld();
@@ -74,6 +81,7 @@ namespace OneMore.UnityPort
             music.volume = PlayerPrefs.GetFloat("music-volume", .7f) * .5f;
             if (PlayerPrefs.GetInt("music-on") != 0 && music.clip != null) music.Play();
             ShowMenu();
+            if (hero) Debug.Log("ONEMORE_MENU_READY");
         }
 
         private void InitInterface()
@@ -253,7 +261,9 @@ namespace OneMore.UnityPort
                 ShowSettings();
             });
             audio.interactable = music.clip != null;
-            Button("НАЗАД", 395, ShowMenu);
+            if (AndroidProfileDocuments.Available)
+                Button("СОХРАНЕНИЯ", 395, () => ShowProfileTransfer());
+            Button("НАЗАД", 477, ShowMenu);
         }
 
         private void StartRun(RunMode mode, int gate = 0)
@@ -347,7 +357,9 @@ namespace OneMore.UnityPort
 
         private void Update()
         {
-            if (suspended || run == null || !hero) return;
+            if (suspended) return;
+            PollProfileTransfer();
+            if (run == null || !hero) return;
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 if (run.Choosing) return;
@@ -361,7 +373,7 @@ namespace OneMore.UnityPort
                 if (stick.gameObject.activeSelf)
                     PlaceStick(direction);
             }
-            run.Step(Mathf.Min(Time.deltaTime, .05f), direction);
+            run.Step(Time.deltaTime, direction);
             if (run.Finished)
             {
                 run.RecordResult(profile);
@@ -404,7 +416,11 @@ namespace OneMore.UnityPort
             if (Input.touchCount == 0)
             {
                 fingerId = -1;
-                return new FieldPoint(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+                return new FieldPoint(
+                    (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D) ? 1f : 0f) -
+                        (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A) ? 1f : 0f),
+                    (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W) ? 1f : 0f) -
+                        (Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S) ? 1f : 0f));
             }
             for (int i = 0; i < Input.touchCount; i++)
             {
@@ -425,6 +441,7 @@ namespace OneMore.UnityPort
                 FieldPoint motion = (cursor - stickOrigin) / stickRadius;
                 return motion.LengthSquared() < .0064f ? FieldPoint.Zero : motion;
             }
+            fingerId = -1;
             return FieldPoint.Zero;
         }
 
@@ -599,7 +616,7 @@ namespace OneMore.UnityPort
         private Material tracer;
         private Material ShotMaterial()
         {
-            if (!tracer) tracer = new Material(Shader.Find("Sprites/Default"));
+            if (!tracer) tracer = new Material(tracerShader);
             return tracer;
         }
 
@@ -700,15 +717,17 @@ namespace OneMore.UnityPort
             if (groundMaterial) Destroy(groundMaterial);
             if (groundMesh) Destroy(groundMesh);
             world = new GameObject("Локация ONE MORE");
+            motion = null;
+            clipName = "";
             visibleActors.Clear();
             trails.Clear();
             trailExpiry.Clear();
             trailCursor = 0;
         }
 
-        private static Material Surface(Color color)
+        private Material Surface(Color color)
         {
-            return new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = color, enableInstancing = true };
+            return new Material(surfaceShader) { color = color, enableInstancing = true };
         }
 
         private static Color Html(string value, Color fallback) => ColorUtility.TryParseHtmlString(value, out Color color) ? color : fallback;
@@ -743,6 +762,7 @@ namespace OneMore.UnityPort
             notice = null;
             stick = null;
             knob = null;
+            profileTransferOpen = false;
             page = new GameObject("Панель", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
             page.SetParent(canvas.transform, false);
             Rect safe = Screen.safeArea;

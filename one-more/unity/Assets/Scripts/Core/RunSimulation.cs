@@ -57,6 +57,7 @@ namespace OneMore.Core
         private float comboRemaining;
         private float nextEvent = 15f;
         private bool bossSpawned;
+        private bool fusionDropAdded;
         private bool resultRecorded;
 
         public RunSimulation(Catalog catalog, Profile profile, RunMode mode, int biome, int seed, int gate = 0)
@@ -107,8 +108,21 @@ namespace OneMore.Core
 
         public void Step(float dt, Vector2 direction)
         {
-            if (Finished || Paused || Choosing || dt <= 0)
+            if (!float.IsFinite(dt) || dt <= 0)
                 return;
+            if (!float.IsFinite(direction.X) || !float.IsFinite(direction.Y))
+                direction = Vector2.Zero;
+            dt = Math.Min(dt, .25f);
+            while (dt > 0 && !Finished && !Paused && !Choosing)
+            {
+                float slice = Math.Min(dt, .05f);
+                StepSlice(slice, direction);
+                dt -= slice;
+            }
+        }
+
+        private void StepSlice(float dt, Vector2 direction)
+        {
             Elapsed += dt;
             if (Mode == RunMode.Sprint && Elapsed >= 60 || Mode == RunMode.Gate && Elapsed >= 120)
             {
@@ -137,6 +151,12 @@ namespace OneMore.Core
                 return;
             }
             UpdateItems(dt);
+            TrimFusionDrops();
+            if (Cleared)
+            {
+                Finished = true;
+                return;
+            }
             if (Experience >= Level * 3)
             {
                 Experience -= Level++ * 3;
@@ -263,6 +283,7 @@ namespace OneMore.Core
 
         private void Hit(Actor actor)
         {
+            if (actor.Health <= 0) return;
             actor.Health -= Loadout.Stats.damage;
             if (actor.Health > 0) return;
             enemies.Remove(actor);
@@ -273,12 +294,21 @@ namespace OneMore.Core
                 for (int i = 0; i < 8; i++) AddItem(ActorKind.Experience, actor.Position + new Vector2(Range(2), Range(2)));
             if (loot.NextDouble() < DropChance(actor.Boss, actor.Kind == ActorKind.Armored))
             {
-                if (items.FindAll(item => item.Kind == ActorKind.FusionCell).Count >= 8)
-                    items.Remove(items.Find(item => item.Kind == ActorKind.FusionCell));
                 AddItem(ActorKind.FusionCell, actor.Position).Variant = catalog.recipes[loot.Next(catalog.recipes.Length)].id;
+                fusionDropAdded = true;
             }
             if (Mode == RunMode.Gate && actor.Boss)
                 Cleared = true;
+        }
+
+        private void TrimFusionDrops()
+        {
+            if (!fusionDropAdded) return;
+            fusionDropAdded = false;
+            int count = 0;
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (items[i].Kind == ActorKind.FusionCell && ++count > 8)
+                    items.RemoveAt(i);
         }
 
         private void UpdateItems(float dt)
