@@ -2,7 +2,7 @@
 
 import argparse
 import shutil
-import subprocess
+from array import array
 from pathlib import Path
 
 import bpy
@@ -59,8 +59,21 @@ def copy_art(resource):
             if source.suffix == ".png":
                 shutil.copyfile(source, folder / source.name)
             elif source.suffix == ".webp":
-                subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                                "-i", str(source), str(folder / (source.stem + ".png"))], check=True)
+                original = bpy.data.images.load(str(source))
+                width, height = original.size
+                pixels = array("f", [0.0]) * (width * height * 4)
+                original.pixels.foreach_get(pixels)
+                image = bpy.data.images.new(source.stem, width=width, height=height, alpha=True)
+                image.colorspace_settings.name = original.colorspace_settings.name
+                image.pixels.foreach_set(pixels)
+                image.file_format = "PNG"
+                output = folder / (source.stem + ".png")
+                image.save(filepath=str(output))
+                with output.open("rb") as converted:
+                    if converted.read(8) != b"\x89PNG\r\n\x1a\n":
+                        raise RuntimeError(f"PNG export failed for {source.name}")
+                bpy.data.images.remove(original)
+                bpy.data.images.remove(image)
     print(f"Copied terrain, audio, HUD art and portraits to {destination}")
 
 
