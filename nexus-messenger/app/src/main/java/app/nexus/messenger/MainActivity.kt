@@ -51,16 +51,16 @@ private val glass = RoundedCornerShape(24.dp)
  val themePrefs = remember { activity.getSharedPreferences("nexus_appearance",0) }
  var themeIndex by remember { mutableStateOf(themePrefs.getInt("theme",0).coerceIn(0,3)) }
  var brightness by remember { mutableStateOf(themePrefs.getFloat("brightness",1f).coerceIn(0.35f,1f)) }
- val palettes = listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A))
+ val palettes = remember { listOf(listOf(0xFF52799F,0xFF173653,0xFF091725),listOf(0xFF202020,0xFF080808,0xFF000000),listOf(0xFF76558E,0xFF302044,0xFF130D20),listOf(0xFF537F78,0xFF193B39,0xFF091B1A)) }
  var secure by remember { mutableStateOf(privacy.blockScreenshots) }
  var screen by rememberSaveable { mutableStateOf(0) }
  var commandOrigin by rememberSaveable { mutableStateOf(2) }
  var moduleOrigin by rememberSaveable { mutableStateOf(5) }
  var message by remember { mutableStateOf("") }
  var contact by rememberSaveable { mutableStateOf("Алексей") }
- var search by remember { mutableStateOf("") }
+ var search by rememberSaveable { mutableStateOf("") }
  val chatMessages = remember { mutableStateMapOf<String,List<String>>() }
- val messages = chatMessages.values.flatten().takeLast(1000)
+ val messages = remember { derivedStateOf { chatMessages.values.flatten().takeLast(1000) } }.value
  val currentMessages = chatMessages[contact] ?: listOf("Демонстрационный чат")
  fun back() { screen = when(screen) { 10 -> commandOrigin; in 6..9, in 11..16 -> moduleOrigin; 4 -> 3; 3,5 -> 2; else -> 0 } }
  BackHandler(screen != 0) { back() }
@@ -72,7 +72,7 @@ private val glass = RoundedCornerShape(24.dp)
   val backdrop = Brush.radialGradient(shades, center = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.12f), radius = maxOf(size.width, size.height) * 0.95f)
   onDrawBehind { drawRect(backdrop) }
  }) {
- Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+ key(screen) { Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) TextButton(onClick={back()},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)) { Text("‹  Назад",color=Color(0xFFC3D9F2),fontSize=16.sp) }
  Text(listOf("Nexsus prime","Вход в Telegram","Чаты","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
  when(screen) {
@@ -99,7 +99,7 @@ private val glass = RoundedCornerShape(24.dp)
  }
  } }
  }
- }
+ } }
  }
 }
 
