@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -63,7 +64,11 @@ private val glass = RoundedCornerShape(24.dp)
  var visible by remember(screen) { mutableStateOf(false) }
  LaunchedEffect(screen) { visible = true }
  val opacity by animateFloatAsState(if(visible) 1f else 0f, tween(220), label="screenFade")
- Box(Modifier.fillMaxSize().background(Brush.radialGradient(palettes[themeIndex].map { Color(it).let { shade -> Color(shade.red*brightness,shade.green*brightness,shade.blue*brightness) } },radius=1100f))) {
+ Box(Modifier.fillMaxSize().drawWithCache {
+  val shades = palettes[themeIndex].map { Color(it).let { shade -> Color(shade.red*brightness,shade.green*brightness,shade.blue*brightness) } }
+  val backdrop = Brush.radialGradient(shades, center = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.12f), radius = maxOf(size.width, size.height) * 0.95f)
+  onDrawBehind { drawRect(backdrop) }
+ }) {
  Column(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }.safeDrawingPadding().imePadding().padding(18.dp).then(if(screen==3) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(12.dp)) {
  if(screen != 0) TextButton(onClick={back()},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)) { Text("‹  Назад",color=Color(0xFFC3D9F2),fontSize=16.sp) }
  Text(listOf("Nexsus prime","Вход в Telegram","Чаты","Переписка","Профиль","Настройки","NEXUS Privacy","Private Vault","Ghost Mode","NEXUS Themes","PRIME COMMAND","PRIME MEMORY","PRIME RADAR","PRIME GUARDIAN","PRIME NEXUS","PRIME AGENT","PRIME FLOW")[screen],fontSize=30.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
