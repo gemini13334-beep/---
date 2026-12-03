@@ -452,6 +452,7 @@ namespace OneMore.UnityPort
                 SaveCheckpoint(finished);
                 run = null;
                 if (waveMarker) waveMarker.enabled = false;
+                if (echoMarker) echoMarker.enabled = false;
                 foreach (var line in bossLines) if (line) line.enabled = false;
                 SaveFinishedRun(finished);
                 return;
@@ -472,6 +473,7 @@ namespace OneMore.UnityPort
             if (!run.Paused && Time.realtimeSinceStartup >= nextCheckpointAt) SaveCheckpoint(run);
             UpdateWaveMarker();
             UpdateBossTelegraph();
+            UpdateEchoMarker();
             FadeTrails();
             if ((hudElapsed += Time.deltaTime) >= .1f)
             {
@@ -805,6 +807,7 @@ namespace OneMore.UnityPort
             visibleActors.Clear();
             trails.Clear();
             waveMarker = null;
+            echoMarker = null;
             markedWave = null;
             ClearBossMarkers();
             trailExpiry.Clear();

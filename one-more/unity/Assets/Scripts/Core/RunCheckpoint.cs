@@ -25,6 +25,7 @@ namespace OneMore.Core
         public RunActorSnapshot[] enemies, items;
         public RunGrowthSnapshot growth;
         public RunLoadoutSnapshot loadout;
+        public RunEchoSnapshot echo;
         public bool resultRecorded;
         public RunRewardSnapshot reward;
     }

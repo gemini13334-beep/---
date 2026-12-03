@@ -27,6 +27,9 @@ namespace OneMore.UnityPort
         private Action pageBack;
         private Text synthesisText;
         private LineRenderer waveMarker;
+        private LineRenderer echoMarker;
+        private Button echoButton;
+        private Text echoText;
         private readonly LineRenderer[] bossLines = new LineRenderer[2];
         private float markedTelegraphUntil = -1;
         private GameObject bossHudRoot;
@@ -37,7 +40,7 @@ namespace OneMore.UnityPort
         private bool hasMoved;
         private Texture2D heroShade;
         private Text combatTime, combatScore, combatHealth, combatXp, notice;
-        private RectTransform healthFill, xpFill, pauseControl, fusionControl;
+        private RectTransform healthFill, xpFill, pauseControl, fusionControl, echoControl;
 
         private enum Pin { Top, Bottom }
 
@@ -50,7 +53,9 @@ namespace OneMore.UnityPort
                 Destroy(previous.gameObject);
             }
             combatTime = combatScore = combatHealth = combatXp = notice = null;
-            healthFill = xpFill = stick = knob = pauseControl = fusionControl = null;
+            healthFill = xpFill = stick = knob = pauseControl = fusionControl = echoControl = null;
+            echoButton = null;
+            echoText = null;
             noticeUntil = 0;
             stickHint = null;
             synthesisText = null;
@@ -144,7 +149,8 @@ namespace OneMore.UnityPort
 
         private bool OnCombatControls(Vector2 screenPoint) =>
             (pauseControl && RectTransformUtility.RectangleContainsScreenPoint(pauseControl, screenPoint)) ||
-            (fusionControl && RectTransformUtility.RectangleContainsScreenPoint(fusionControl, screenPoint));
+            (fusionControl && RectTransformUtility.RectangleContainsScreenPoint(fusionControl, screenPoint)) ||
+            (echoControl && echoButton && echoButton.interactable && RectTransformUtility.RectangleContainsScreenPoint(echoControl,screenPoint));
 
         private static Texture2D MakeSignalTexture(bool transparent)
         {
@@ -286,6 +292,15 @@ namespace OneMore.UnityPort
             Control(fusionControl, null, ShowFusion, true);
             synthesisText = Caption(Stretch(fusionControl, "Заряд синтеза", 8, 3, 8, 3),
                 "", 25, Void, TextAnchor.MiddleCenter, true);
+            echoControl = Bottom(page,"Эхо маршрута",.63f,1,110,70,4,18);
+            echoButton = Control(echoControl,null,() =>
+            {
+                if (!run.TriggerEcho()) return;
+                SaveCheckpoint(run);
+                ShowNotice("ЭХО ИДЁТ НАЗАД ПО ТВОЕМУ СЛЕДУ");
+                RefreshHud();
+            }, accented:true);
+            echoText = Caption(Stretch(echoControl,"Заряд эха",8,3,8,3),"",21,Ion,TextAnchor.MiddleCenter,true);
             if (!hasMoved)
             {
                 var hint = Bottom(page, "Подсказка движения", 0, .59f, 23, 64, 18, 5);
@@ -417,6 +432,51 @@ namespace OneMore.UnityPort
             SetMeter(bossHealthFill,boss.Health,boss.Maximum);
         }
 
+        private void UpdateEchoMarker()
+        {
+            if (!run.Echo.IsActive)
+            {
+                if (echoMarker) echoMarker.enabled = false;
+                return;
+            }
+            if (!echoMarker)
+            {
+                var go = new GameObject("Эхо маршрута");
+                go.transform.SetParent(world.transform,false);
+                echoMarker = go.AddComponent<LineRenderer>();
+                echoMarker.sharedMaterial = ShotMaterial();
+                echoMarker.positionCount = 16;
+                echoMarker.loop = true;
+                echoMarker.useWorldSpace = true;
+                echoMarker.alignment = LineAlignment.View;
+            }
+            echoMarker.enabled = true;
+            float ratio = Mathf.Clamp01(run.Echo.Remaining / RunEcho.ReplaySeconds);
+            var center = run.Echo.Position;
+            float radius = .63f + (1f-ratio) * .29f;
+            for (int i = 0; i < echoMarker.positionCount; i++)
+            {
+                float angle = 2f * Mathf.PI * i / echoMarker.positionCount;
+                echoMarker.SetPosition(i,Point(center + new FieldPoint(Mathf.Cos(angle),Mathf.Sin(angle)) * radius) + Vector3.up * .25f);
+            }
+            echoMarker.startWidth = echoMarker.endWidth = .12f;
+            echoMarker.startColor = echoMarker.endColor = new Color(.29f,.93f,.88f,Mathf.Lerp(.3f,.86f,ratio));
+        }
+
+        private void UpdateEchoHud()
+        {
+            if (!echoButton || !echoText) return;
+            var echo = run.Echo;
+            bool can = echo.CanTrigger(run.Position);
+            echoButton.interactable = can;
+            echoButton.targetGraphic.raycastTarget = can;
+            echoText.color = can ? Ion : Mist;
+            string caption = echo.IsActive ? $"Эхо  {Mathf.CeilToInt(echo.Remaining)} с" :
+                echo.Used >= RunEcho.UsesPerRun ? "Эхо использовано" :
+                can ? "Выпустить эхо" : echo.IsCharged ? "Эхо: пройди дальше" : $"Эхо  {echo.Earned}/{RunEcho.KillsRequired}";
+            if (caption != echoText.text) echoText.text = caption;
+        }
+
         private void RefreshHud()
         {
             if (!combatTime || run == null) return;
@@ -440,6 +500,7 @@ namespace OneMore.UnityPort
                 synthesisText.text = $"Синтез  {displayedCharge}  ›";
             }
             UpdateBossHud();
+            UpdateEchoHud();
             if (notice && Time.unscaledTime > noticeUntil && notice.text.Length != 0) notice.text = "";
         }
 

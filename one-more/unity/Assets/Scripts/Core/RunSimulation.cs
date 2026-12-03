@@ -61,6 +61,7 @@ namespace OneMore.Core
         private readonly List<Actor> items = new List<Actor>();
         private readonly List<int> offers = new List<int>(3);
         private readonly RunGrowth growth = new RunGrowth();
+        public RunEcho Echo { get; } = new RunEcho();
         private readonly CheckpointRandom upgradeRandom;
         private int sequence;
         private int waves;
@@ -193,6 +194,7 @@ namespace OneMore.Core
             float boost = vehicleRemaining > 0 ? VehicleSpeed[vehicleKind] : 0f;
             Vector2 movement = direction * dt * (6f + stats.speed + boost);
             Position = Clamp(arena == null ? Position + movement : arena.Move(Position, movement, PlayerRadius), catalog.bounds);
+            Echo.Step(dt,Position);
             int stage = Stage(Level);
             TickWave(dt,stage);
             if (Elapsed >= 45 && !bossSpawned)
@@ -221,6 +223,8 @@ namespace OneMore.Core
                 RollOffers();
             }
         }
+
+        public bool TriggerEcho() => !Finished && !Paused && !Choosing && Echo.Trigger(Position);
 
         public void Choose(int slot)
         {
@@ -358,14 +362,15 @@ namespace OneMore.Core
             BossProfile boss = BossRules.ForBiome(Biome);
             foreach (Actor actor in enemies)
             {
-                Vector2 offset = Position - actor.Position;
+                Vector2 target = !actor.Boss && Echo.Distracts(actor.Position,Position,arena) ? Echo.Position : Position;
+                Vector2 offset = target - actor.Position;
                 float distance = offset.Length();
                 float speed = actor.Boss ? boss.MoveSpeed : actor.Kind == ActorKind.Fast ? 3.8f : actor.Kind == ActorKind.Armored ? 1.3f : 2f;
                 if (distance > .01f && !actor.TelegraphActive)
                 {
                     float stride = Math.Min(distance, dt * (speed + Math.Min(Elapsed / 90, 2f)) * (1f + Math.Min(.65f, stage * .065f)));
                     actor.Position = arena == null ? actor.Position + offset / distance * stride
-                        : arena.Steer(actor.Position, Position, stride, EnemyRadius);
+                        : arena.Steer(actor.Position, target, stride, EnemyRadius);
                 }
                 // Contact, pulse damage and targeting must all use the post-movement position.
                 distance = Vector2.Distance(actor.Position, Position);
@@ -430,6 +435,7 @@ namespace OneMore.Core
             if (actor.Health > 0) return;
             enemies.Remove(actor);
             Kills++;
+            Echo.AddKill();
             growth.RegisterKill(actor.Boss, actor.Kind == ActorKind.Armored);
             Loadout.EarnCharge(2);
             Award(actor.Boss ? 1500 : 100);

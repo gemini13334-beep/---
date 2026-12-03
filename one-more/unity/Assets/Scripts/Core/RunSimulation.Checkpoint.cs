@@ -24,7 +24,7 @@ namespace OneMore.Core
             lastWaveZ = LastWavePoint.GetValueOrDefault().Y, lastWaveRole = LastWaveRole,
             mainRandom = random.State, lootRandom = loot.State, upgradeRandom = upgradeRandom.State, spawnRandom = spawnRandom.State,
             offers = offers.ToArray(), enemies = SaveActors(enemies), items = SaveActors(items),
-            growth = growth.CaptureCheckpoint(), loadout = Loadout.CaptureCheckpoint(), resultRecorded = resultRecorded,
+            growth = growth.CaptureCheckpoint(), loadout = Loadout.CaptureCheckpoint(), echo = Echo.Capture(), resultRecorded = resultRecorded,
             reward = resultRecorded ? new RunRewardSnapshot
             {
                 combat = recordedReward.Combat, survival = recordedReward.Survival, objective = recordedReward.Objective,
@@ -78,7 +78,7 @@ namespace OneMore.Core
                 saved.runId, saved.hero, saved.loadout.startingStats, false);
             if (saved.usesArena != (restored.arena != null) || saved.usesSpawnLayout != (restored.spawnLayout != null) ||
                 !restored.growth.TryLoadCheckpoint(saved.growth, saved.elapsed, saved.kills, saved.collected) ||
-                !restored.Loadout.TryLoadCheckpoint(saved.loadout) ||
+                !restored.Loadout.TryLoadCheckpoint(saved.loadout) || !restored.Echo.TryLoad(saved.echo,catalog.bounds,saved.kills) ||
                 !saved.finished && restored.Loadout.Health <= 0 ||
                 restored.arena != null && !restored.arena.IsFree(new Vector2(saved.x, saved.z), PlayerRadius - .001f))
                 return false;

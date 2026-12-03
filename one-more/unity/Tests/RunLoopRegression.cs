@@ -70,6 +70,32 @@ internal static class RunLoopRegression
             escape.Loadout.Health > trapped.Loadout.Health,
             "Boss deals no telegraph damage and the corridor can be dodged by changing route");
 
+        var echo = new RunEcho();
+        for (int i = 0; i < RunEcho.KillsRequired; i++) echo.AddKill();
+        for (int i = 0; i <= 20; i++) echo.Step(.15f,Vector2.Zero);
+        report(!echo.Trigger(Vector2.Zero) && echo.IsCharged, "Echo charges but does not consume a use if the player stood still");
+        for (int i = 0; i <= 20; i++) echo.Step(.15f,new Vector2(i*.5f,0));
+        bool activated = echo.Trigger(new Vector2(10,0));
+        Vector2 startEcho = echo.Position;
+        for (int i = 0; i < 30; i++) echo.Step(.05f,new Vector2(13,0));
+        var center = echo.Position;
+        report(activated && startEcho.X >= 9.5f && center.X < 8f && center.X > 2f && echo.Used == 1 &&
+            !echo.Trigger(new Vector2(13,0)), "Echo follows the actual route backward and cannot be stacked");
+        report(echo.Distracts(center - Vector2.UnitX,new Vector2(13,0),null) &&
+            !echo.Distracts(new Vector2(12.5f,0),new Vector2(13,0),null),
+            "Echo attracts nearby pursuers but cannot cancel immediate contact beside the player");
+        var shadow = new RunEcho();
+        report(shadow.TryLoad(echo.Capture(),72,RunEcho.KillsRequired) && shadow.Position == center &&
+            shadow.Remaining == echo.Remaining && !new RunEcho().TryLoad(echo.Capture(),72,1),
+            "Active Echo resumes in the exact position, and impossible kill credit is rejected");
+        for (int i = 0; i < 40; i++) echo.Step(.05f,new Vector2(14+i*.05f,0));
+        for (int i = 0; i < RunEcho.KillsRequired; i++) echo.AddKill();
+        bool secondEcho = echo.Trigger(new Vector2(16,0));
+        for (int i = 0; i < 62; i++) echo.Step(.05f,new Vector2(16+i*.09f,0));
+        for (int i = 0; i < RunEcho.KillsRequired; i++) echo.AddKill();
+        report(secondEcho && echo.Used == 2 && !echo.Trigger(new Vector2(22,0)),
+            "Two tactical uses per run cap Echo without adding a permanent stat");
+
         var melee = new RunSimulation(catalog, Profile.New(catalog), RunMode.Sprint, 1, 17);
         var fast = new Actor(-1, ActorKind.Fast, new Vector2(1f, 0)) { Health = 50 };
         ((List<Actor>)melee.Enemies).Add(fast);
