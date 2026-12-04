@@ -223,6 +223,22 @@ internal static class RunLoopRegression
         }
         report(followedCorner && !aroundCorner.IsActive, "Echo follows a tight turn around a rotated collider without cutting through it");
 
+        var decoyRun = new RunSimulation(catalog, Profile.New(catalog), RunMode.Sprint, 1, 17);
+        for (int i = 0; i < RunEcho.KillsRequired; i++) decoyRun.Echo.AddKill();
+        for (int i = 0; i <= 20; i++) decoyRun.Echo.Step(.15f, new Vector2((i - 20) * .75f, 0));
+        bool echoUsed = decoyRun.TriggerEcho();
+        for (int i = 0; i < 30; i++) decoyRun.Echo.Step(.05f, decoyRun.Position);
+        var chaser = new Actor(-42, ActorKind.Fast, new Vector2(-5.5f, 0)) { Health = 100 };
+        var immuneBoss = new Actor(-43, ActorKind.Overlord, chaser.Position) { Health = 100, NextPulse = 10 };
+        ((List<Actor>)decoyRun.Enemies).Add(chaser);
+        ((List<Actor>)decoyRun.Enemies).Add(immuneBoss);
+        int shots = 0;
+        decoyRun.Fired += (_, _, _) => shots++;
+        decoyRun.Step(.05f, Vector2.Zero);
+        report(echoUsed && decoyRun.Echo.IsActive && chaser.Position.X < -5.5f && immuneBoss.Position.X > -5.5f &&
+            chaser.Health == 100 && immuneBoss.Health == 100 && shots == 0,
+            "The Echo lures a regular enemy, the boss keeps chasing the player, and the Echo deals no damage");
+
         var melee = new RunSimulation(catalog, Profile.New(catalog), RunMode.Sprint, 1, 17);
         var fast = new Actor(-1, ActorKind.Fast, new Vector2(1f, 0)) { Health = 50 };
         ((List<Actor>)melee.Enemies).Add(fast);

@@ -5,6 +5,59 @@ using OneMore.Core;
 
 internal static class BossRulesRegression
 {
+    public static void CheckDamage(Catalog catalog, Action<bool, string> report)
+    {
+        var profile = Profile.New(catalog);
+        for (int biome = 0; biome < catalog.biomes.Length; biome++)
+        {
+            var boss = BossRules.ForBiome(biome);
+            var initial = new RunSimulation(catalog, profile, RunMode.Sprint, biome, 151).CaptureCheckpoint();
+            initial.items = Array.Empty<RunActorSnapshot>();
+            initial.nextSpawn = 10;
+            initial.nextShot = 10;
+            initial.enemies = new[] { new RunActorSnapshot
+            {
+                id = ++initial.sequence, kind = (int)boss.Kind, x = 3, health = 100, maximum = 100
+            } };
+            string title = boss.Name + ": health only drops inside the warning when the attack lands";
+            if (!RunSimulation.TryRestore(initial, catalog, profile, null, null, out var inZone))
+            {
+                report(false, title);
+                continue;
+            }
+            float health = inZone.Loadout.Health;
+            inZone.Step(.05f, Vector2.Zero);
+            var actor = inZone.Enemies[0];
+            var safePoint = boss.Shape switch
+            {
+                BossAttackShape.Ring => actor.Position + new Vector2(0, 1.4f),
+                BossAttackShape.Corridor => new Vector2(0, 2),
+                BossAttackShape.Cross => new Vector2(0, 3),
+                _ => new Vector2(0, 5)
+            };
+            var savedWarning = inZone.CaptureCheckpoint();
+            savedWarning.x = safePoint.X;
+            savedWarning.z = safePoint.Y;
+            if (!RunSimulation.TryRestore(savedWarning, catalog, profile, null, null, out var safe))
+            {
+                report(false, title);
+                continue;
+            }
+            bool correctZone = actor.TelegraphActive && actor.Telegraph.Contains(inZone.Position) &&
+                !actor.Telegraph.Contains(safePoint);
+            bool noEarlyDamage = inZone.Loadout.Health == health && safe.Loadout.Health == health;
+            for (int step = 0; step < 32 && actor.TelegraphActive; step++)
+            {
+                inZone.Step(.05f, Vector2.Zero);
+                safe.Step(.05f, Vector2.Zero);
+                if (actor.TelegraphActive)
+                    noEarlyDamage &= inZone.Loadout.Health == health && safe.Loadout.Health == health;
+            }
+            report(correctZone && noEarlyDamage && !actor.TelegraphActive && !safe.Enemies[0].TelegraphActive &&
+                inZone.Loadout.Health < health && safe.Loadout.Health == health, title);
+        }
+    }
+
     public static void Check(Action<bool, string> report)
     {
         var kinds = new HashSet<ActorKind>();

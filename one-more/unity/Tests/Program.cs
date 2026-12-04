@@ -61,6 +61,7 @@ Check(city.IsFree(depotRun.Position,.43f) && depotRun.Enemies.All(e => city.IsFr
 ArenaCollisionRegression.Check(city, Check);
 RunCheckpointRegression.Check(catalog, city, Check);
 BossRulesRegression.Check(Check);
+BossRulesRegression.CheckDamage(catalog, Check);
 SpawnNetworkRegression.Check(catalog, Check);
 ArenaCollisionRegression.CheckBiomes(city, catalog.bounds, Check);
 RunLoopRegression.Check(catalog, Check);
