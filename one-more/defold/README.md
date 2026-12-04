@@ -13,7 +13,7 @@ java -jar /path/to/bob.jar --platform arm64-android --architectures arm64-androi
   --variant release --archive --bundle-format apk --bundle-output bundles build bundle
 ```
 
-Сценарий `tools/verify_android.sh` проверяет минимальный API 31 и целевой API 36, ARM64, подпись и 16-КБ выравнивание. Workflow **ONE MORE Defold preview** по push выполняет только проверки Lua и исходных данных. При ручном запуске он также собирает APK и проверяет запуск на Android 12 и Android 15. Сборку для устройств следует брать из релиза с постоянной подписью. Артефакты каждого CI-запуска имеют отдельную тестовую подпись.
+Сценарий `tools/verify_android.sh` проверяет минимальный API 31 и целевой API 36, ARM64, подпись и 16-КБ выравнивание. Workflow **ONE MORE Defold preview** по push выполняет проверки Lua и исходных данных. При ручном запуске он собирает APK и проверяет запуск на Android 12 и Android 15. Чтобы повторно проверить именно тот же подписанный файл, укажите номер исходного запуска в `package_run_id`.
 
 ## Источники искусства
 

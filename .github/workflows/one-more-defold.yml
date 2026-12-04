@@ -1,11 +1,17 @@
 name: ONE MORE Defold preview
 on:
   workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: Reuse the signed Defold APK artifact from a previous workflow run
+        required: false
+        type: string
   push:
     paths:
       - 'one-more/defold/**'
       - '.github/workflows/one-more-defold.yml'
 permissions:
+  actions: read
   contents: read
 jobs:
   tests:
@@ -23,7 +29,7 @@ jobs:
           find depot ui -type f \( -name '*.lua' -o -name '*.script' -o -name '*.gui_script' \) -print0 | xargs -0 -n 1 luac5.1 -p
           python3 tools/prepare_data.py
   package:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.package_run_id
     needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 22
@@ -66,7 +72,10 @@ jobs:
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
   install:
-    needs: package
+    needs: [tests, package]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && needs.tests.result == 'success' &&
+      (needs.package.result == 'success' || (inputs.package_run_id && needs.package.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -86,10 +95,14 @@ jobs:
         with:
           name: ONE-MORE-Defold-preview
           path: android-download
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.package_run_id || github.run_id }}
       - name: Enable the Android emulator
         run: |
           sudo chmod a+rw /dev/kvm
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
       - name: Install the APK and open the activity
         env:
           SYSTEM_IMAGE: ${{ matrix.image }}
