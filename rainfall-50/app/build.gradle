@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'ru.rainfall.game'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ru.rainfall.game'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
