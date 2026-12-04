@@ -1,0 +1,28 @@
+{
+  "biome": 4,
+  "obstacles": [
+    {"kit":"basalt","x":-6.2,"z":7.5,"width":4.3,"depth":3.0,"height":2.6,"yaw":-19},
+    {"kit":"basalt","x":6.5,"z":7.2,"width":4.6,"depth":3.5,"height":2.9,"yaw":-14},
+    {"kit":"extractor","x":-14.2,"z":15.5,"width":6.4,"depth":4.5,"height":3.4,"yaw":11},
+    {"kit":"thermal_station","x":14,"z":14.8,"width":6.3,"depth":5.5,"height":3.6,"yaw":7},
+    {"kit":"basalt","x":-17.5,"z":4,"width":5.7,"depth":3.2,"height":3.1,"yaw":-18},
+    {"kit":"basalt","x":18.4,"z":4.5,"width":6.2,"depth":3.2,"height":3.2,"yaw":0},
+    {"kit":"thermal_station","x":-12.5,"z":-9.4,"width":6.6,"depth":5.1,"height":3.7,"yaw":3},
+    {"kit":"extractor","x":11.9,"z":-10,"width":6.6,"depth":4.7,"height":3.45,"yaw":7},
+    {"kit":"basalt","x":-6.7,"z":-19.2,"width":4.2,"depth":3.5,"height":2.45,"yaw":14},
+    {"kit":"basalt","x":6.4,"z":-18.5,"width":4.3,"depth":3.6,"height":2.85,"yaw":24},
+    {"kit":"basalt","x":1.1,"z":24.6,"width":5.0,"depth":3.4,"height":2.3,"yaw":-14},
+    {"kit":"extractor","x":-24.8,"z":26.1,"width":6.4,"depth":4.8,"height":3.4,"yaw":-9},
+    {"kit":"basalt","x":26.6,"z":25.5,"width":5.9,"depth":4.6,"height":3.45,"yaw":-17},
+    {"kit":"thermal_station","x":-32.5,"z":9.2,"width":6.8,"depth":5.6,"height":3.7,"yaw":7},
+    {"kit":"extractor","x":31.5,"z":-2.7,"width":6.3,"depth":4.9,"height":3.2,"yaw":5},
+    {"kit":"basalt","x":-26.9,"z":-13.6,"width":6.0,"depth":4.2,"height":3.3,"yaw":0},
+    {"kit":"basalt","x":28,"z":-19.1,"width":6.1,"depth":3.8,"height":3.0,"yaw":27},
+    {"kit":"thermal_station","x":-22.1,"z":-27.4,"width":6.9,"depth":5.6,"height":3.5,"yaw":8},
+    {"kit":"extractor","x":19.2,"z":-29.1,"width":6.8,"depth":5.0,"height":3.55,"yaw":7},
+    {"kit":"basalt","x":-13,"z":41.9,"width":4.8,"depth":4.4,"height":2.8,"yaw":16},
+    {"kit":"thermal_station","x":17.4,"z":38.2,"width":7.4,"depth":5.5,"height":3.7,"yaw":4},
+    {"kit":"basalt","x":-11.2,"z":-43,"width":5.0,"depth":4.5,"height":2.65,"yaw":-13},
+    {"kit":"basalt","x":13.6,"z":-43.9,"width":5.2,"depth":4.9,"height":3.2,"yaw":-21}
+  ]
+}

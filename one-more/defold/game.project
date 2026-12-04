@@ -1,0 +1,46 @@
+[project]
+title = ONE MORE - Depot Nine
+version = 0.3.0
+custom_resources = /assets/depot-layout.json,/assets/catalog.json
+
+[bootstrap]
+main_collection = /depot/depot.collectionc
+render = /example/directional_light_shadows.renderc
+
+[input]
+game_binding = /depot/control.input_bindingc
+
+[display]
+width = 576
+height = 1024
+high_dpi = 1
+vsync = 1
+update_frequency = 60
+
+[android]
+manifest = /android/AndroidManifest.xml
+package = com.onemore.arcade.defoldpreview
+minimum_sdk_version = 31
+target_sdk_version = 36
+version_code = 30
+
+[script]
+shared_state = 1
+
+[model]
+max_count = 128
+
+[light]
+max_count = 4
+
+[collection]
+max_instances = 192
+
+[render]
+clear_color_red = 0.078
+clear_color_green = 0.095
+clear_color_blue = 0.116
+clear_color_alpha = 1.0
+
+[sound]
+max_sound_instances = 24

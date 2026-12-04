@@ -1,0 +1,273 @@
+local V = vmath.vector3
+local W,H = 576,1024
+local PAPER = vmath.vector4(.94,.94,.9,1)
+local SUB = vmath.vector4(.64,.74,.78,1)
+local GOLD = vmath.vector4(1,.70,.30,1)
+local ICE = vmath.vector4(.42,.85,.96,1)
+local FRAME = vmath.vector4(.30,.39,.45,1)
+local PANEL = vmath.vector4(.025,.051,.07,.94)
+local DEEP = vmath.vector4(.016,.03,.044,.98)
+local RED = vmath.vector4(.96,.41,.27,1)
+local AXIS = V(1,1,1)
+local TOUCH = hash("touch")
+local CONTROLS = "/arena#arena"
+local hud_nodes
+
+local function track(node)
+    if hud_nodes then hud_nodes[#hud_nodes+1]=node end
+    return node
+end
+
+local function box(x,y,w,h,paint)
+    local n=gui.new_box_node(V(x,y,0),V(w,h,0))
+    gui.set_color(n,paint)
+    return track(n)
+end
+
+local function text(x,y,value,size,color,align)
+    local n=gui.new_text_node(V(x,y,0),value)
+    gui.set_font(n,"exo")
+    gui.set_scale(n,AXIS*(size/40))
+    gui.set_color(n,color or PAPER)
+    if align then gui.set_pivot(n,align) end
+    return track(n)
+end
+
+local function panel(x,y,w,h,accent,body)
+    local rim=box(x,y,w,h,accent or FRAME)
+    local base=box(x,y,w-2,h-2,body or PANEL)
+    return rim,base
+end
+
+local function button(x,y,w,h,title,sub,accent)
+    local rim,base=panel(x,y,w,h,accent,DEEP)
+    local line=box(x,y+h/2-2,w-5,2,accent)
+    local label=text(x,y+(sub and 8 or 0),title,sub and 25 or 23,accent)
+    local note=sub and text(x,y-15,sub,14,SUB) or nil
+    return {hit=base,rim=rim,base=base,line=line,label=label,note=note}
+end
+
+local function show_button(button,enabled)
+    for key,node in pairs(button) do
+        if key~="hit" then gui.set_enabled(node,enabled) end
+    end
+end
+
+local function show(nodes,enabled)
+    for _,n in ipairs(nodes) do gui.set_enabled(n,enabled) end
+end
+
+local function send(cmd) msg.post(CONTROLS,"control",{command=cmd}) end
+
+local function stick(x,y,active)
+    msg.post(CONTROLS,"stick",{x=x,y=y,active=active})
+end
+
+local function bar(node,x,y,width,h,amount)
+    local length=math.max(1,width*math.max(0,math.min(1,amount)))
+    gui.set_size(node,V(length,h,0))
+    gui.set_position(node,V(x+length*.5,y,0))
+end
+
+local function build_hud(self)
+    panel(288,980,550,60,nil,DEEP)
+    box(288,1009,545,2,GOLD)
+    text(32,982,"ONE MORE",28,PAPER,gui.PIVOT_W)
+    self.timer=text(288,982,"01:00",30,GOLD)
+    self.fps=text(440,982,"60 FPS",15,ICE)
+    self.pause=button(513,982,78,40,"II",nil,FRAME)
+    self.music=button(384,982,32,40,"M",nil,FRAME)
+    panel(112,908,198,66,nil,DEEP)
+    box(29,908,3,44,GOLD)
+    local portrait=box(56,908,43,47,PAPER)
+    gui.set_texture(portrait,"portraits")
+    gui.play_flipbook(portrait,"vega-face")
+    self.level=text(86,920,"ВЕГА",23,PAPER,gui.PIVOT_W)
+    self.focus=text(86,895,"СПРИНТ",15,SUB,gui.PIVOT_W)
+    panel(465,908,195,66,nil,DEEP)
+    box(553,908,3,44,ICE)
+    self.score=text(533,920,"СЧЁТ 0",22,PAPER,gui.PIVOT_E)
+    self.combo=text(533,895,"КОМБО ×0",15,GOLD,gui.PIVOT_E)
+    self.notice=text(288,853,"",18,GOLD)
+    self.boss_group={box(288,824,275,26,PANEL),text(288,825,"НАЧАЛЬНИК ДЕПО",16,PAPER),box(288,807,275,5,PANEL)}
+    self.boss_fill=box(288,807,275,4,RED)
+    panel(288,55,550,83,nil,DEEP)
+    box(288,98,546,2,GOLD)
+    self.hp_text=text(32,75,"ЗДОРОВЬЕ",16,PAPER,gui.PIVOT_W)
+    self.xp_text=text(544,73,"ОПЫТ",16,ICE,gui.PIVOT_E)
+    box(288,54,514,8,FRAME)
+    self.hp=box(288,54,514,7,GOLD)
+    box(288,33,514,5,FRAME)
+    self.xp=box(288,33,514,4,ICE)
+    self.stick_nodes={}
+    for i=0,15 do
+        local angle=i*math.pi/8
+        local tick=box(102+math.cos(angle)*62,188+math.sin(angle)*62,8,4,i%4==0 and GOLD or FRAME)
+        gui.set_euler(tick,V(0,0,angle*180/math.pi+90))
+        self.stick_nodes[#self.stick_nodes+1]=tick
+    end
+    local center=box(102,188,28,28,PANEL)
+    gui.set_euler(center,V(0,0,45))
+    self.stick_nodes[#self.stick_nodes+1]=center
+    self.knob=box(102,188,22,22,ICE)
+    gui.set_euler(self.knob,V(0,0,45))
+    self.stick_nodes[#self.stick_nodes+1]=self.knob
+end
+
+local function build_modal(self)
+    self.shade=box(288,512,576,1024,vmath.vector4(.012,.026,.041,.65))
+    local a,b=panel(288,459,504,395,GOLD,DEEP)
+    self.modal={a,b,box(288,656,500,3,GOLD),box(288,340,442,1,FRAME)}
+    self.ready_top={box(288,948,552,125,vmath.vector4(.018,.038,.06,.79)),box(288,1010,550,2,GOLD),box(288,884,507,1,FRAME)}
+    self.ready_base={box(288,251,526,153,vmath.vector4(.018,.035,.047,.92)),box(288,327,525,2,GOLD)}
+    self.kicker=text(288,611,"ДЕВЯТОЕ ДЕПО",19,GOLD)
+    self.title=text(288,558,"ONE MORE",52,PAPER)
+    self.subtitle=text(288,503,"СПРИНТ  ·  60 СЕКУНД",23,ICE)
+    self.detail=text(288,445,"",17,SUB)
+    self.record=text(288,372,"",18,GOLD)
+    self.action=button(288,308,441,52,"НАЧАТЬ ЗАБЕГ",nil,GOLD)
+    self.dock_action=button(288,220,455,56,"НАЧАТЬ ЗАБЕГ",nil,GOLD)
+    self.quality=button(288,147,313,42,"ГРАФИКА",nil,FRAME)
+    gui.set_color(self.dock_action.base,vmath.vector4(.87,.75,.51,1))
+    gui.set_color(self.dock_action.label,DEEP)
+    gui.set_scale(self.dock_action.label,AXIS*.70)
+    self.options={
+        assault=button(288,496,440,53,"ШТУРМ","Опыт за победы · враги из проходов",GOLD),
+        endurance=button(288,430,440,53,"СТОЙКОСТЬ","Защита и лечение · враги с флангов",ICE),
+        scavenge=button(288,364,440,53,"ПОИСК","Больше опыта за осколки · враги у добычи",GOLD),
+    }
+end
+
+local function update_modal(self,m)
+    local state=m.state
+    local changed=state~=self.state
+    self.state=state
+    local visible=state~="running"
+    local choice=state=="choice"
+    local ready=state=="ready"
+    gui.set_enabled(self.hangar,ready)
+    show(self.hud_parts,not ready)
+    if not ready and state=="running" then
+        show(self.stick_nodes,true)
+        show(self.boss_group,m.boss>0)
+        gui.set_enabled(self.boss_fill,m.boss>0)
+    elseif not ready then
+        show(self.stick_nodes,false)
+        show(self.boss_group,false)
+        gui.set_enabled(self.boss_fill,false)
+    end
+    if ready then gui.set_enabled(self.boss_fill,false) end
+    local terminal=state=="down" or state=="clear"
+    self.command=(state=="paused" and "pause" or "start")
+    gui.set_enabled(self.shade,visible)
+    show(self.modal,visible and not ready)
+    show(self.ready_top,ready)
+    show(self.ready_base,ready)
+    show_button(self.dock_action,ready)
+    show_button(self.quality,ready)
+    gui.set_text(self.quality.label,"ГРАФИКА · "..(m.quality or "МАКСИМУМ"))
+    gui.set_scale(self.quality.label,AXIS*.44)
+    gui.set_color(self.quality.label,ICE)
+    show({self.kicker,self.title},visible)
+    show({self.subtitle,self.detail,self.record},visible and not choice)
+    show_button(self.action,visible and not choice and not ready)
+    for _,button in pairs(self.options) do show_button(button,choice) end
+    if choice then
+        gui.set_text(self.kicker,"УРОВЕНЬ "..m.level)
+        gui.set_position(self.kicker,V(288,611,0))
+        gui.set_text(self.title,"УСИЛЕНИЕ")
+        gui.set_position(self.title,V(288,566,0))
+        gui.set_scale(self.title,AXIS*.90)
+    elseif visible then
+        gui.set_text(self.kicker,state=="ready" and "ДЕВЯТОЕ ДЕПО" or "ONE MORE  /  ДЕВЯТОЕ ДЕПО")
+        gui.set_text(self.title,state=="ready" and "ONE MORE" or state=="paused" and "ПАУЗА" or state=="clear" and "ГОТОВО" or "ЗАБЕГ ЗАВЕРШЁН")
+        gui.set_position(self.kicker,V(288,ready and 989 or 611,0))
+        gui.set_position(self.title,V(288,ready and 946 or 558,0))
+        gui.set_position(self.subtitle,V(288,ready and 902 or 503,0))
+        gui.set_position(self.detail,V(288,ready and 303 or 445,0))
+        gui.set_position(self.record,V(288,ready and 269 or 372,0))
+        gui.set_scale(self.title,AXIS*(terminal and .95 or 1.30))
+        gui.set_text(self.subtitle,state=="paused" and "ВЕГА В УКРЫТИИ" or terminal and ("СЧЁТ  "..m.score) or "СПРИНТ  ·  60 СЕКУНД")
+        gui.set_text(self.detail,terminal and ("Враги "..m.kills.."   /   уровень "..m.level) or state=="paused" and "Таймер и бой остановлены" or "Двигайтесь пальцем. Вега стреляет сама.")
+        gui.set_text(self.record,"РЕКОРД  "..m.best)
+        gui.set_text(self.action.label,state=="paused" and "ПРОДОЛЖИТЬ" or terminal and "ЕЩЁ ОДИН ЗАБЕГ" or "НАЧАТЬ ЗАБЕГ")
+    end
+    if changed and visible then
+        gui.set_color(self.shade,vmath.vector4(.012,.026,.041,.1))
+        gui.animate(self.shade,"color.w",ready and .14 or .68,gui.EASING_OUTQUAD,.18)
+    end
+end
+
+function init(self)
+    msg.post(".","acquire_input_focus")
+    self.state=false
+    self.touch_active=false
+    -- Frame the supplied art in the viewport. The sample text and mockup buttons
+    -- sit outside the camera crop. The foreground controls are live Defold nodes.
+    self.hangar=box(288,347,744,1320,PAPER)
+    gui.set_texture(self.hangar,"hangar")
+    gui.play_flipbook(self.hangar,"vega-hangar")
+    self.hud_parts={}
+    hud_nodes=self.hud_parts
+    build_hud(self)
+    hud_nodes=nil
+    build_modal(self)
+    update_modal(self,{state="ready",best=0})
+end
+
+function on_message(self,id,m)
+    if id~=hash("status") then return end
+    gui.set_text(self.timer,string.format("%02d:%02d", math.floor(m.time/60),m.time%60))
+    gui.set_text(self.fps,m.fps.." FPS")
+    gui.set_text(self.score,"СЧЁТ "..m.score)
+    gui.set_text(self.combo,"КОМБО ×"..m.combo)
+    gui.set_text(self.level,"ВЕГА · "..m.level)
+    gui.set_text(self.focus,m.focus=="" and "СПРИНТ" or m.focus)
+    gui.set_text(self.hp_text,math.ceil(m.hp).." / "..m.max_hp.." ОЗ")
+    gui.set_text(self.xp_text,m.xp.." / "..m.target_xp.." ОПЫТ")
+    gui.set_color(self.hp,m.hp/m.max_hp<.3 and RED or GOLD)
+    gui.set_color(self.music.label,m.music and ICE or SUB)
+    bar(self.hp,31,54,514,7,m.hp/m.max_hp)
+    bar(self.xp,31,33,514,4,m.xp/m.target_xp)
+    gui.set_text(self.notice,m.aim and "ОТОЙДИТЕ ИЗ ЗОНЫ АТАКИ" or m.warning and ("ПРИБЛИЖАЕТСЯ ВОЛНА "..m.wave) or "")
+    show(self.boss_group,m.boss>0 and m.state=="running")
+    gui.set_enabled(self.boss_fill,m.boss>0 and m.state=="running")
+    bar(self.boss_fill,150.5,807,275,4,m.boss)
+    show(self.stick_nodes,m.state=="running")
+    gui.set_position(self.knob,V(102+m.stick_x*44,188+m.stick_y*44,0))
+    update_modal(self,m)
+    if m.state~="running" then self.touch_active=false end
+end
+
+function on_input(self,id,a)
+    if id~=TOUCH and not(self.touch_active and id==nil) then return end
+    if a.pressed then
+        if self.state=="choice" then
+            for key,button in pairs(self.options) do
+                if gui.pick_node(button.hit,a.x,a.y) then send(key); return true end
+            end
+        elseif self.state~="running" then
+            if self.state=="ready" and gui.pick_node(self.quality.hit,a.x,a.y) then send("quality"); return true end
+            local button=self.state=="ready" and self.dock_action or self.action
+            if gui.pick_node(button.hit,a.x,a.y) then send(self.command); return true end
+        else
+            if gui.pick_node(self.pause.hit,a.x,a.y) then send("pause"); return true end
+            if gui.pick_node(self.music.hit,a.x,a.y) then send("music"); return true end
+            if a.y<820 and a.y>105 then
+                self.touch_active=true
+                self.origin_x,self.origin_y=a.x,a.y
+                stick(0,0,true)
+                return true
+            end
+        end
+    end
+    if self.touch_active then
+        if a.released then self.touch_active=false; stick(0,0,false); return true end
+        if a.x and a.y then
+            local dx,dy=(a.x-self.origin_x)/56,(a.y-self.origin_y)/56
+            local d=math.sqrt(dx*dx+dy*dy)
+            if d<.08 then stick(0,0,true) else stick(dx/math.max(1,d),dy/math.max(1,d),true) end
+            return true
+        end
+    end
+end

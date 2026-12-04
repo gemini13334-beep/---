@@ -1,0 +1,7 @@
+script: "/ui/hud.gui_script"
+fonts { name: "exo" font: "/ui/exo.font" }
+material: "/builtins/materials/gui.material"
+max_nodes: 170
+
+textures { name: "portraits" texture: "/ui/portrait.atlas" }
+textures { name: "hangar" texture: "/ui/hangar.atlas" }

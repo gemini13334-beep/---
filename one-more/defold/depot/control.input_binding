@@ -1,0 +1,14 @@
+key_trigger { input: KEY_W action: "up" }
+key_trigger { input: KEY_UP action: "up" }
+key_trigger { input: KEY_A action: "left" }
+key_trigger { input: KEY_LEFT action: "left" }
+key_trigger { input: KEY_S action: "down" }
+key_trigger { input: KEY_DOWN action: "down" }
+key_trigger { input: KEY_D action: "right" }
+key_trigger { input: KEY_RIGHT action: "right" }
+key_trigger { input: KEY_ENTER action: "confirm" }
+key_trigger { input: KEY_ESC action: "pause" }
+key_trigger { input: KEY_1 action: "assault" }
+key_trigger { input: KEY_2 action: "endurance" }
+key_trigger { input: KEY_3 action: "scavenge" }
+mouse_trigger { input: MOUSE_BUTTON_1 action: "touch" }

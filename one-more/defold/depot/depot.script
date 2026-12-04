@@ -1,0 +1,314 @@
+local Run = require("depot.run")
+local vec, rotation = vmath.vector3, vmath.quat_rotation_y
+local hud = "/ui#hud"
+local camera_id, sun_id, vega = hash("/view"), hash("/sun"), hash("/vega")
+local orbit = vec(9,12.0,15.5)
+local sun_offset = vec(-27,36,19)
+local zero = vec(0,0,0)
+local MOVE = { [hash("up")]="up",[hash("down")]="down",[hash("left")]="left",[hash("right")]="right" }
+local STYLE = { [hash("assault")]="assault",[hash("endurance")]="endurance",[hash("scavenge")]="scavenge" }
+local SAVE = sys.get_save_file("one-more-depot-preview", "records")
+local QUALITY = {
+    { label="НИЗКАЯ", map=512, kernel=1 },
+    { label="ВЫСОКАЯ", map=1024, kernel=3 },
+    { label="МАКСИМУМ", map=2048, kernel=5 },
+}
+
+local function save(self)
+    sys.save(SAVE,{best=self.best,music=self.music,quality=self.quality})
+end
+
+local function shadows(self)
+    local q=QUALITY[self.quality]
+    msg.post("@render:","set_directional_shadow",{camera=msg.url("/sun#shadow"),resolution=q.map,pcf_kernel_size=q.kernel,
+        pcf_sample_spacing=1.05,polygon_offset_factor=2.0,polygon_offset_units=4.0,receiver_min_bias=.00035,receiver_slope_bias=.002})
+end
+
+local function resources(path)
+    local bytes = assert(sys.load_resource(path),"Missing ONE MORE resource "..path)
+    return json.decode(bytes)
+end
+
+local function orient(id, eye, aim)
+    go.set_position(eye,id)
+    go.set_rotation(vmath.quat_matrix4(vmath.inv(vmath.matrix4_look_at(eye,aim,vec(0,1,0)))),id)
+end
+
+local function place_camera(self, dt)
+    local r=self.run
+    local target=vec(r.x, .55, r.z-1.6)
+    self.camera_target=vmath.lerp(1-math.exp(-dt*7), self.camera_target, target)
+    orient(camera_id, self.camera_target+orbit, self.camera_target)
+    orient(sun_id, self.camera_target+sun_offset, self.camera_target)
+end
+
+local function play(self, clip, mode, forced)
+    if clip==self.clip and not forced then return end
+    self.clip=clip
+    model.play_anim("/vega#model",clip,mode,{blend_duration=.15})
+end
+
+local function create(self, name, p, yaw, scale)
+    return factory.create("#"..name,p,rotation(yaw or 0),nil,scale)
+end
+
+local function remove(objects, id)
+    local object=objects[id]
+    if object then
+        go.delete(object)
+        objects[id]=nil
+    end
+end
+
+local function pulse(self, name, place, angle, scale, duration)
+    if #self.fx>=22 then return end
+    local id = create(self,name,place,angle,scale)
+    self.fx[#self.fx+1]={id=id,expires=self.clock+duration}
+    return id
+end
+
+local function beam(self, x, z, tx, tz, y, duration)
+    local dx,dz=tx-x,tz-z
+    local length=math.sqrt(dx*dx+dz*dz)
+    if length<.05 then return end
+    pulse(self,"shot",vec((x+tx)*.5,y,(z+tz)*.5),math.atan2(dx,dz),vec(.65,1,length/1.2),duration)
+end
+
+local function bounds(self,a)
+    local r=vec(a.dz*1.25,0,-a.dx*1.25)
+    local start=vec(a.x,.17,a.z)
+    local finish=start+vec(a.dx,0,a.dz)*7.5
+    local p1,p2,p3,p4=start+r,start-r,finish+r,finish-r
+    for _,pair in ipairs({{p1,p2},{p2,p4},{p4,p3},{p3,p1}}) do
+        beam(self,pair[1].x,pair[1].z,pair[2].x,pair[2].z,.17,1.05)
+    end
+end
+
+local function face(self, dx, dz, dt)
+    if dx*dx+dz*dz<.011 then return end
+    self.hero_facing=vmath.slerp(1-math.exp(-dt*16),self.hero_facing,rotation(math.atan2(dx,dz)))
+    go.set_rotation(self.hero_facing,vega)
+end
+
+local function records(self)
+    local r=self.run
+    if r.score>self.best then
+        self.best=r.score
+        save(self)
+    end
+end
+
+local function publish(self)
+    local r=self.run
+    msg.post(hud,"status",{state=r.state, hp=r.hp, max_hp=r.max_hp, xp=r.xp, target_xp=Run.required(r.level),
+        level=r.level, score=r.score, time=math.max(0,math.ceil(Run.seconds-r.elapsed)),
+        combo=r.combo, best=self.best, wave=r.wave, warning=r.pending~=false, kills=r.kills,
+        fps=math.floor(self.fps+.5), quality=QUALITY[self.quality].label, focus=r.style and Run.styles[r.style].name or "", music=self.music,
+        aim=r.boss and r.boss.pulse~=false and r.boss.pulse~=nil or false,
+        boss=r.boss and math.max(0,r.boss.hp)/r.boss.max_hp or 0,
+        stick_x=self.touch_x, stick_y=self.touch_y, stick=self.stick})
+end
+
+local function begin(self)
+    for id in pairs(self.actor_objects) do remove(self.actor_objects,id) end
+    for id in pairs(self.shard_objects) do remove(self.shard_objects,id) end
+    for _,fx in ipairs(self.fx) do go.delete(fx.id) end
+    self.fx={}
+    self.keys={}
+    self.stick=false
+    self.touch_x,self.touch_y=0,0
+    self.run=Run.new(self.layout,self.base_health,self.base_power)
+    self.run.state="running"
+    self.fired=false
+    print("ONEMORE_DEFOLD_SPRINT_STARTED")
+    self.hero_facing=rotation(math.pi)
+    self.fire_until=0
+    self.hurt_until=0
+    go.set_position(zero,vega)
+    go.set_scale(1,vega)
+    go.set_rotation(self.hero_facing,vega)
+    self.camera_target=vec(0,.55,-2)
+    play(self,"Idle",go.PLAYBACK_LOOP_FORWARD,true)
+    publish(self)
+end
+
+local function input(self)
+    local k=self.keys
+    local dx=(k.right and 1 or 0)-(k.left and 1 or 0)
+    local dz=(k.down and 1 or 0)-(k.up and 1 or 0)
+    if self.stick then dx,dz=self.touch_x,-self.touch_y end
+    return dx*.865+dz*.502, -dx*.502+dz*.865
+end
+
+local function visible_events(self, dt)
+    local run=self.run
+    for i,evt in ipairs(run.events) do
+        local v, kind=evt.value,evt.kind
+        if kind=="enemy" then self.actor_objects[v.id]=create(self,v.kind,vec(v.x,0,v.z),0,v.kind=="boss" and 1.14 or 1)
+        elseif kind=="death" then
+            remove(self.actor_objects,v.id)
+            pulse(self,"flash",vec(v.x,.45,v.z),0,v.kind=="boss" and 4 or 1.8,.18)
+        elseif kind=="shard" then self.shard_objects[v.id]=create(self,"shard",vec(v.x,.2,v.z))
+        elseif kind=="collect" or kind=="expire" then
+            remove(self.shard_objects,v.id)
+            if kind=="collect" and self.music then sound.play("#pickup",{gain=.35,speed=1.0+(v.id%4)*.035}) end
+        elseif kind=="warning" then
+            pulse(self,"flash",vec(v.x,.065,v.z),0,vec(2.4,.28,2.4),.75)
+        elseif kind=="boss_warning" then bounds(self,v)
+        elseif kind=="level" then pulse(self,"shard",vec(run.x,.8,run.z),0,4,.28)
+        elseif kind=="hurt" then
+            self.hurt_until=self.clock+.20
+            if self.music then sound.play("#impact",{gain=.4}) end
+            play(self,"Hit",go.PLAYBACK_ONCE_FORWARD,true)
+        elseif kind=="shot" then
+            if not self.fired then
+                self.fired=true
+                print("ONEMORE_DEFOLD_FIRST_SHOT")
+            end
+            if self.music then sound.play("#rifle",{gain=.32,speed=.95+(v.actor.id%6)*.024}) end
+            local dir=vec(v.x-run.x,0,v.z-run.z)
+            if vmath.length_sqr(dir)>.05 then dir=vmath.normalize(dir) end
+            local origin=vec(run.x,.91,run.z)+dir*.58
+            beam(self,origin.x,origin.z,v.x,v.z,.89,.075)
+            local flash=pulse(self,"flash",origin,0,1.4,.085)
+            if flash then go.animate(flash,"scale",go.PLAYBACK_ONCE_FORWARD,vec(.03,.03,.03),go.EASING_OUTQUAD,.081) end
+            face(self,dir.x,dir.z,dt*4)
+            self.fire_until=self.clock+.125
+            play(self,"Fire",go.PLAYBACK_ONCE_FORWARD,true)
+        end
+        run.events[i]=nil
+    end
+end
+
+function init(self)
+    self.layout=Run.prepare(resources("/assets/depot-layout.json"))
+    local catalog=resources("/assets/catalog.json")
+    local chosen=catalog.heroes[catalog.defaultHero+1]
+    assert(chosen.model=="vega","The default ONE MORE operator changed")
+    self.base_health=chosen.health+25
+    self.base_power=math.max(4,chosen.power+1)
+    local previous=sys.load(SAVE)
+    self.best=tonumber(previous.best) or 0
+    self.music=previous.music~=false
+    self.quality=QUALITY[previous.quality] and previous.quality or #QUALITY
+    self.run=Run.new(self.layout,self.base_health,self.base_power)
+    self.cam=msg.url("/view#lens")
+    self.clock,self.next_hud,self.fps=0,0,60
+    self.keys,self.actor_objects,self.shard_objects,self.fx={},{},{},{}
+    self.stick,self.touch_x,self.touch_y=false,0,0
+    self.hero_facing=rotation(math.pi)
+    self.camera_target=vec(0,.55,-2)
+    self.fire_until,self.hurt_until=0,0
+    go.set_rotation(self.hero_facing,vega)
+    msg.post(".","acquire_input_focus")
+    place_camera(self,1)
+    shadows(self)
+    play(self,"Idle",go.PLAYBACK_LOOP_FORWARD)
+    if self.music then sound.play("#music") end
+    for i, p in ipairs({{-4,-5},{6,5},{-12,9},{12,-4},{-6,21},{7,-14}}) do
+        create(self,"crate",vec(p[1],0,p[2]),i*.41)
+    end
+    window.set_listener(function(_, event)
+        if event==window.WINDOW_EVENT_FOCUS_LOST and self.run.state=="running" then
+            self.run.state="paused"
+            self.keys,self.stick={},false
+            publish(self)
+        end
+    end)
+    print("ONEMORE_DEFOLD_MENU_READY")
+    publish(self)
+end
+
+function update(self,dt)
+    self.clock=self.clock+dt
+    if dt>0 then self.fps=self.fps+(1/dt-self.fps)*.07 end
+    for i=#self.fx,1,-1 do
+        if self.clock>=self.fx[i].expires then
+            go.delete(self.fx[i].id)
+            table.remove(self.fx,i)
+        end
+    end
+    local r=self.run
+    if r.state=="running" then
+        local dx,dz=input(self)
+        local step=math.min(dt,.1)
+        while step>0 do
+            local slice=math.min(step,.033)
+            Run.step(r,slice,dx,dz)
+            step=step-slice
+        end
+        visible_events(self,dt)
+        local p=vec(r.x,.03,r.z)
+        go.set_position(p,vega)
+        go.set_scale(1+math.min(.15,(r.level-1)*.025),vega)
+        if self.clock>=math.max(self.fire_until,self.hurt_until) then
+            if dx*dx+dz*dz>.014 then
+                face(self,dx,dz,dt)
+                play(self,"Run",go.PLAYBACK_LOOP_FORWARD)
+            else play(self,"Idle",go.PLAYBACK_LOOP_FORWARD) end
+        end
+        for _,actor in ipairs(r.enemies) do
+            local id=self.actor_objects[actor.id]
+            local lift=.04+math.sin(r.elapsed*6+actor.id)*.045
+            go.set_position(vec(actor.x,lift,actor.z),id)
+            if actor.dx then go.set_rotation(rotation(math.atan2(actor.dx,actor.dz)),id) end
+        end
+        for _,shard in ipairs(r.shards) do
+            local id=self.shard_objects[shard.id]
+            go.set_position(vec(shard.x,.23+math.sin(r.elapsed*3+shard.id)*.11,shard.z),id)
+            go.set_rotation(rotation(r.elapsed*2.7),id)
+        end
+        if r.state=="clear" or r.state=="down" then
+            self.stick=false
+            records(self)
+            play(self,r.state=="down" and "Fall" or "Idle",r.state=="down" and go.PLAYBACK_ONCE_FORWARD or go.PLAYBACK_LOOP_FORWARD,true)
+            publish(self)
+        elseif r.state=="choice" then
+            self.stick=false
+            publish(self)
+        end
+    end
+    place_camera(self,dt)
+    if self.clock>=self.next_hud then
+        self.next_hud=self.clock+.10
+        publish(self)
+    end
+end
+
+local function control(self, cmd)
+    local r=self.run
+    if cmd=="music" then
+        self.music=not self.music
+        if self.music then sound.play("#music") else sound.stop("#music") end
+        save(self)
+    elseif cmd=="quality" then
+        self.quality=self.quality%#QUALITY+1
+        shadows(self)
+        save(self)
+    elseif (r.state=="ready" or r.state=="clear" or r.state=="down") and cmd=="start" then begin(self)
+    elseif cmd=="pause" and (r.state=="running" or r.state=="paused") then
+        r.state=r.state=="running" and "paused" or "running"
+        self.stick=false
+        self.keys={}
+    elseif r.state=="choice" then Run.choose(r,cmd) end
+    publish(self)
+end
+
+function on_message(self,id,m)
+    if id==hash("control") then control(self,m.command)
+    elseif id==hash("stick") then
+        self.stick=m.active
+        self.touch_x,self.touch_y=m.x or 0,m.y or 0
+    end
+end
+
+function on_input(self,id,a)
+    if MOVE[id] then
+        if a.pressed then self.keys[MOVE[id]]=true end
+        if a.released then self.keys[MOVE[id]]=nil end
+        return true
+    end
+    if a.pressed and STYLE[id] then control(self,STYLE[id]); return true end
+    if a.pressed and id==hash("confirm") then control(self,self.run.state=="paused" and "pause" or "start"); return true end
+    if a.pressed and id==hash("pause") then control(self,"pause"); return true end
+end

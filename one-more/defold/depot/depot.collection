@@ -1,0 +1,7 @@
+name: "depot"
+instances { id: "arena" prototype: "/assets/models/arena_control.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }
+instances { id: "view" prototype: "/assets/models/view.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }
+instances { id: "sun" prototype: "/assets/models/sun.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }
+instances { id: "vega" prototype: "/assets/models/vega.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }
+instances { id: "yard" prototype: "/assets/models/depot.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }
+instances { id: "ui" prototype: "/assets/models/ui_control.go" position { x: 0 y: 0 z: 0 } rotation { x: 0 y: 0 z: 0 w: 1 } }

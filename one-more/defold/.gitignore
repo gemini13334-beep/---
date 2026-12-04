@@ -1,0 +1,8 @@
+/.internal/
+/.editor_settings
+/build/
+/bundles/
+/debug.keystore*
+/assets/
+__pycache__/
+*.blend1

@@ -1,0 +1,4 @@
+sound: "/assets/vega-signal.ogg"
+looping: 1
+loopcount: 0
+gain: 0.36
