@@ -118,7 +118,7 @@ local function build_modal(self)
     self.shade=box(288,512,576,1024,vmath.vector4(.012,.026,.041,.65))
     local a,b=panel(288,459,504,395,GOLD,DEEP)
     self.modal={a,b,box(288,656,500,3,GOLD),box(288,340,442,1,FRAME)}
-    self.ready_top={box(288,948,552,125,vmath.vector4(.018,.038,.06,.79)),box(288,1010,550,2,GOLD),box(288,884,507,1,FRAME)}
+    self.ready_top={box(288,956,576,142,vmath.vector4(.018,.038,.06,1)),box(288,1010,550,2,GOLD),box(288,884,507,1,FRAME)}
     self.ready_base={box(288,251,526,153,vmath.vector4(.018,.035,.047,.92)),box(288,327,525,2,GOLD)}
     self.kicker=text(288,611,"ДЕВЯТОЕ ДЕПО",19,GOLD)
     self.title=text(288,558,"ONE MORE",52,PAPER)

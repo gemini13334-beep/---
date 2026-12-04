@@ -120,6 +120,7 @@ local function begin(self)
     self.run=Run.new(self.layout,self.base_health,self.base_power)
     self.run.state="running"
     self.fired=false
+    msg.post("@render:","menu_art",{active=false})
     print("ONEMORE_DEFOLD_SPRINT_STARTED")
     self.hero_facing=rotation(math.pi)
     self.fire_until=0

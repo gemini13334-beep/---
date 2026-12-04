@@ -18,6 +18,7 @@ local shadow_mapping = require("example.shadow_mapping")
 --
 -- message constants
 --
+local MSG_MENU_ART = hash("menu_art")
 local MSG_CLEAR_COLOR =         hash("clear_color")
 local MSG_WINDOW_RESIZED =      hash("window_resized")
 local MSG_SET_VIEW_PROJ =       hash("set_view_projection")
@@ -175,6 +176,7 @@ local function reset_camera_world(state)
 end
 
 function init(self)
+	self.menu_art = true
 	self.predicates = create_predicates("tile", "gui", "particle", "model", "debug_text")
 
 	-- Create the directional-shadow module state.
@@ -215,39 +217,47 @@ function update(self)
 	render.set_stencil_mask(0xff)
 	render.clear(state.clear_buffers)
 
-	-- Render the shadow depth map before selecting the display camera.
-	-- The module reads the current light-camera matrices for this frame.
-	shadow_mapping.render_depth(self.shadows, predicates.model)
+	if not self.menu_art then
+		-- Render the shadow depth map before selecting the display camera.
+		-- The module reads the current light-camera matrices for this frame.
+		shadow_mapping.render_depth(self.shadows, predicates.model)
 
-	-- setup camera view and projection
-	--
-	local draw_options_world = set_camera_world(state, self.shadows)
-	render.set_viewport(0, 0, state.window_width, state.window_height)
+		-- setup camera view and projection
+		--
+		local draw_options_world = set_camera_world(state, self.shadows)
+		render.set_viewport(0, 0, state.window_width, state.window_height)
 
-	-- set states used for all the world predicates
-	render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-	render.enable_state(graphics.STATE_DEPTH_TEST)
+		-- set states used for all the world predicates
+		render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+		render.enable_state(graphics.STATE_DEPTH_TEST)
 
-	-- render `model` predicate for default 3D material
-	--
-	render.enable_state(graphics.STATE_CULL_FACE)
+		-- render `model` predicate for default 3D material
+		--
+		render.enable_state(graphics.STATE_CULL_FACE)
 
-	-- The module temporarily binds the shadow depth texture and receiver material.
-	shadow_mapping.render_models(self.shadows, predicates.model, draw_options_world)
+		-- The module temporarily binds the shadow depth texture and receiver material.
+		shadow_mapping.render_models(self.shadows, predicates.model, draw_options_world)
 
-	render.set_depth_mask(false)
-	render.disable_state(graphics.STATE_CULL_FACE)
+		render.set_depth_mask(false)
+		render.disable_state(graphics.STATE_CULL_FACE)
 
-	-- render the other components: sprites, tilemaps, particles etc
-	--
-	render.enable_state(graphics.STATE_BLEND)
-	render.draw(predicates.tile, draw_options_world)
-	render.draw(predicates.particle, draw_options_world)
-	render.disable_state(graphics.STATE_DEPTH_TEST)
+		-- render the other components: sprites, tilemaps, particles etc
+		--
+		render.enable_state(graphics.STATE_BLEND)
+		render.draw(predicates.tile, draw_options_world)
+		render.draw(predicates.particle, draw_options_world)
+		render.disable_state(graphics.STATE_DEPTH_TEST)
 
-	render.draw_debug3d()
+		render.draw_debug3d()
 
-	reset_camera_world(state)
+		reset_camera_world(state)
+
+	else
+		render.set_viewport(0, 0, state.window_width, state.window_height)
+		render.set_depth_mask(false)
+		render.enable_state(graphics.STATE_BLEND)
+		render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+	end
 
 	-- render GUI
 	--
@@ -276,7 +286,9 @@ function on_message(self, message_id, message)
 	local state = self.state
 	local camera = state.main_camera
 
-	if message_id == MSG_CLEAR_COLOR then
+	if message_id == MSG_MENU_ART then
+		self.menu_art = message.active
+	elseif message_id == MSG_CLEAR_COLOR then
 		update_clear_color(state, message.color)
 	elseif message_id == MSG_WINDOW_RESIZED then
 		update_state(state)
