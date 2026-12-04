@@ -2,6 +2,20 @@ name: ONE MORE Unity Android APK
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      activation_only:
+        type: boolean
+        default: false
+    secrets:
+      UNITY_LICENSE:
+        required: false
+      UNITY_SERIAL:
+        required: false
+      UNITY_EMAIL:
+        required: false
+      UNITY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -21,8 +35,9 @@ jobs:
             exit 1
           fi
   assets:
+    if: github.event_name == 'workflow_dispatch' && inputs.activation_only != true
     needs: license
-    uses: ./.github/workflows/one-more-unity-checks.yml
+    uses: ./.github/workflows/one-more-unity-verify.yml
   build:
     needs: assets
     runs-on: ubuntu-24.04

@@ -1,71 +1,35 @@
 name: ONE MORE Unity port checks
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        description: Run port checks, check Unity activation, or build the Android APK
+        type: choice
+        options:
+          - checks
+          - activation
+          - apk
+        default: checks
   workflow_call:
   push:
     paths:
       - 'one-more/unity/**'
       - '.github/workflows/one-more-unity-checks.yml'
+      - '.github/workflows/one-more-unity-verify.yml'
+      - '.github/workflows/one-more-unity-android.yml'
 permissions:
   contents: read
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-      - name: Save and simulation parity
-        run: dotnet run --project one-more/unity/Tests/OneMore.PortChecks.csproj --configuration Release
-  android-plugin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Compile the system file picker and verify document limits
-        run: |
-          set -euo pipefail
-          if [[ ! -s "$ANDROID_HOME/platforms/android-31/android.jar" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-31'
-          fi
-          platform="$ANDROID_HOME/platforms/android-31/android.jar"
-          out=$(mktemp -d)
-          javac --release 8 -cp "$platform" -d "$out" \
-            one-more/unity/Assets/Plugins/Android/ProfileDocuments.java one-more/unity/Tests/ProfileDocumentsCheck.java
-          java -cp "$out:$platform" game.onemore.unity.ProfileDocumentsCheck
-  models:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Blender 4.3.2 and verify its checksum
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          archive=blender-4.3.2-linux-x64.tar.xz
-          if ! curl -fsSL --retry 1 --max-time 150 "https://mirror.blender.org/release/Blender4.3/$archive" -o "$archive"; then
-            curl -fsSL --retry 1 --max-time 150 "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.3/$archive" -o "$archive"
-          fi
-          printf '4da1c956673c0485e63054e563ee69198cc8f80d8157dd7592dffc8a6a5592e6  %s\n' "$archive" | sha256sum --check
-          tar -xJf "$archive"
-          echo "$RUNNER_TEMP/blender-4.3.2-linux-x64" >> "$GITHUB_PATH"
-      - name: Verify the FBX and animation transfer
-        run: |
-          set -euo pipefail
-          blender -b -t 2 --python-exit-code 1 -P one-more/tools/generate_assets.py
-          blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/prepare_art.py -- --resource "$RUNNER_TEMP/one-more-unity"
-          blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_fbx.py -- "$RUNNER_TEMP/one-more-unity/Models"
-          test "$(find "$RUNNER_TEMP/one-more-unity/Models" -name '*.fbx' | wc -l)" -eq 32
-      - name: Verify the five environment layouts and FBX kits
-        run: blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_arenas.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ONE-MORE-Unity-import-assets
-          path: ${{ runner.temp }}/one-more-unity/
-          if-no-files-found: error
+  checks:
+    if: github.event_name != 'workflow_dispatch' || inputs.task == 'checks'
+    uses: ./.github/workflows/one-more-unity-verify.yml
+  android:
+    if: github.event_name == 'workflow_dispatch' && (inputs.task == 'activation' || inputs.task == 'apk')
+    uses: ./.github/workflows/one-more-unity-android.yml
+    with:
+      activation_only: ${{ inputs.task == 'activation' }}
+    secrets:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
