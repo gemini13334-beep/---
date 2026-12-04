@@ -3,11 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: Run port checks, check Unity activation, or build the Android APK
+        description: Run port checks, check Unity activation, run Play Mode, or build the Android APK
         type: choice
         options:
           - checks
           - activation
+          - playmode
           - apk
         default: checks
   workflow_call:
@@ -24,10 +25,10 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.task == 'checks'
     uses: ./.github/workflows/one-more-unity-verify.yml
   android:
-    if: github.event_name == 'workflow_dispatch' && (inputs.task == 'activation' || inputs.task == 'apk')
+    if: github.event_name == 'workflow_dispatch' && inputs.task != 'checks'
     uses: ./.github/workflows/one-more-unity-android.yml
     with:
-      activation_only: ${{ inputs.task == 'activation' }}
+      task: ${{ inputs.task }}
     secrets:
       UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}

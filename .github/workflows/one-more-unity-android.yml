@@ -2,11 +2,20 @@ name: ONE MORE Unity Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        description: Check Unity activation, run Play Mode, or build the Android APK
+        type: choice
+        options:
+          - activation
+          - playmode
+          - apk
+        default: apk
   workflow_call:
     inputs:
-      activation_only:
-        type: boolean
-        default: false
+      task:
+        type: string
+        default: apk
     secrets:
       UNITY_LICENSE:
         required: false
@@ -35,11 +44,44 @@ jobs:
             exit 1
           fi
   assets:
-    if: github.event_name == 'workflow_dispatch' && inputs.activation_only != true
+    if: github.event_name == 'workflow_dispatch' && (inputs.task == 'playmode' || inputs.task == 'apk')
     needs: license
     uses: ./.github/workflows/one-more-unity-verify.yml
-  build:
+  playmode:
     needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ONE-MORE-Unity-import-assets
+          path: one-more/unity/Assets/Resources/OneMore
+      - name: Import the project and run Play Mode smoke tests
+        uses: game-ci/unity-test-runner@32e57712352b500e17974b245a6dce9e11a73213
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          cliVersion: v0.1.77
+          projectPath: one-more/unity
+          testMode: playmode
+          coverageEnabled: false
+          githubToken: ''
+          artifactsPath: playmode-results
+      - name: Require a passing run-loop smoke test
+        run: python3 one-more/unity/Tools/verify_playmode.py playmode-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ONE-MORE-Unity-PlayMode
+          path: playmode-results/
+          if-no-files-found: warn
+  build:
+    if: inputs.task == 'apk'
+    needs: playmode
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

@@ -66,7 +66,12 @@ namespace OneMore.UnityPort
                 enabled = false;
                 return;
             }
-            profilePath = Path.Combine(Application.persistentDataPath, "records.cfg");
+            string saveDirectory = Application.persistentDataPath;
+#if UNITY_EDITOR
+            string testDirectory = Environment.GetEnvironmentVariable("ONE_MORE_PLAYMODE_SAVE_DIR");
+            if (!string.IsNullOrEmpty(testDirectory)) saveDirectory = testDirectory;
+#endif
+            profilePath = Path.Combine(saveDirectory, "records.cfg");
             profile = Profile.Load(profilePath, catalog);
             OpenCheckpointStore();
             InitWorld();

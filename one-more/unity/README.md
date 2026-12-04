@@ -27,7 +27,9 @@ blender -b -t 2 --python-exit-code 1 -P one-more/unity/Tools/verify_fbx.py -- on
 
 Локальная сборка требует активированного Unity Editor 6000.0.85f2 с Android Build Support, SDK, NDK и OpenJDK. Откройте проект с целевой платформой Android и запустите **ONE MORE → Собрать тестовый APK**. Unity запишет файл в `Builds/one-more-unity.apk`.
 
-Ручная сборка `one-more-unity-android.yml` использует GameCI с настроенной активацией Unity. На ветке порта выберите её при запуске **ONE MORE Unity port checks**. Параметр `task=activation` проверяет наличие настройки активации, `task=apk` запускает проверки и сборку. Обычный push и вариант `task=checks` запускают только проверки.
+Ручная сборка `one-more-unity-android.yml` использует GameCI с настроенной активацией Unity. При запуске **ONE MORE Unity port checks** выберите ветку Unity. `task=activation` проверяет наличие настройки активации, `task=playmode` проверяет импорт и запускает Play Mode без сборки, `task=apk` собирает пакет после успешного Play Mode. Обычный push и вариант `task=checks` запускают проверки C#, плагина и ресурсов.
+
+Play Mode запускает стартовую сцену и проверяет спринт на «Девятом депо», автосохранение, обработчик сворачивания, резервную копию и кнопку «Продолжить» после перезагрузки сцены. Тест использует временный профиль. Отчёт сохраняется в артефакте `ONE-MORE-Unity-PlayMode`. Для локального запуска после импорта ресурсов используется тест `DepotSprintRestoresBackupAfterSceneReload` во вкладке **PlayMode** окна **Test Runner**.
 
 Сборка проверяет подпись, минимальную и целевую версии Android, ABI и выравнивание на 16 КиБ. Затем один и тот же APK устанавливается и открывает меню в эмуляторах Android 12 и Android 15. Артефакт `ONE-MORE-Unity-verified-apk` появляется после двух успешных проверок установки.
 

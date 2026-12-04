@@ -1,0 +1,5 @@
+{
+    "name": "OneMore.PlayModeTests",
+    "references": ["UnityEngine.UI"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}

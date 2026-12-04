@@ -23,7 +23,7 @@ namespace OneMore.UnityPort
 
         private void OpenCheckpointStore()
         {
-            checkpointStore = new RunCheckpointStore(Path.Combine(Application.persistentDataPath, "active-run.save"));
+            checkpointStore = new RunCheckpointStore(Path.Combine(Path.GetDirectoryName(profilePath), "active-run.save"));
             pendingCheckpoint = null;
             preserveCheckpointBackup = false;
             foreach (string text in checkpointStore.ReadCandidates())

@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 namespace OneMore.Editor
 {
@@ -15,10 +16,15 @@ namespace OneMore.Editor
     {
         private const string ModelPath = "Assets/Resources/OneMore/Models";
         internal const string ScenePath = "Assets/Scenes/OneMore.unity";
+        private const string PlayModeScenePath = "Assets/Scenes/OneMorePlayMode.unity";
         private const string ResourcePath = "Assets/Resources/OneMore";
 
         [MenuItem("ONE MORE/Подготовить проект")]
-        public static void Configure()
+        public static void Configure() => ConfigureProject(android: true);
+
+        internal static void ConfigurePlayMode() => ConfigureProject(android: false);
+
+        private static void ConfigureProject(bool android)
         {
             AssetDatabase.Refresh();
             VerifyGameResources();
@@ -26,6 +32,41 @@ namespace OneMore.Editor
             var tracer = Shader.Find("Sprites/Default");
             if (!surface || !tracer)
                 throw new InvalidOperationException("The ONE MORE surface and shot shaders must exist before preparing the start scene.");
+            if (android) ConfigureAndroid();
+            PrepareRenderer();
+            ConfigureModels();
+            PlayerSettings.productName = "ONE MORE";
+            PlayerSettings.bundleVersion = "0.2.9";
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            var previousScene = SceneManager.GetActiveScene();
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
+                android ? NewSceneMode.Single : NewSceneMode.Additive);
+            try
+            {
+                SceneManager.SetActiveScene(scene);
+                var game = new GameObject("ONE MORE").AddComponent<OneMoreGame>();
+                var serialized = new SerializedObject(game);
+                serialized.FindProperty("surfaceShader").objectReferenceValue = surface;
+                serialized.FindProperty("tracerShader").objectReferenceValue = tracer;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                Directory.CreateDirectory("Assets/Scenes");
+                if (!EditorSceneManager.SaveScene(scene, android ? ScenePath : PlayModeScenePath))
+                    throw new InvalidOperationException("Failed to save ONE MORE scene.");
+                if (android) EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            }
+            finally
+            {
+                if (!android)
+                {
+                    if (previousScene.IsValid() && previousScene.isLoaded) SceneManager.SetActiveScene(previousScene);
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigureAndroid()
+        {
             var documentPlugin = AssetImporter.GetAtPath("Assets/Plugins/Android/ProfileDocuments.java") as PluginImporter;
             if (documentPlugin == null)
                 throw new InvalidOperationException("Android profile picker Java source was not imported.");
@@ -33,11 +74,6 @@ namespace OneMore.Editor
             documentPlugin.SetCompatibleWithEditor(false);
             documentPlugin.SetCompatibleWithPlatform(BuildTarget.Android, true);
             documentPlugin.SaveAndReimport();
-            PrepareRenderer();
-            ConfigureModels();
-            PlayerSettings.productName = "ONE MORE";
-            PlayerSettings.bundleVersion = "0.2.9";
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.onemore.arcade.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel31;
@@ -46,17 +82,6 @@ namespace OneMore.Editor
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3, GraphicsDeviceType.Vulkan });
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            var game = new GameObject("ONE MORE").AddComponent<OneMoreGame>();
-            var serialized = new SerializedObject(game);
-            serialized.FindProperty("surfaceShader").objectReferenceValue = surface;
-            serialized.FindProperty("tracerShader").objectReferenceValue = tracer;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-            Directory.CreateDirectory("Assets/Scenes");
-            if (!EditorSceneManager.SaveScene(scene, ScenePath))
-                throw new InvalidOperationException("Failed to save ONE MORE scene.");
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
-            AssetDatabase.SaveAssets();
         }
 
         private static void VerifyGameResources()
