@@ -3,6 +3,7 @@ package com.onemore.arcade.filament.ui
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -11,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +33,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,11 +80,12 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-// Tactical Obsidian + Warm Gold + Cyan Palette (aligned with depot-menu.png & depot-combat.png)
 private val Obsidian = Color(0xFF0A0E16)
-private val ObsidianGlass = Color(0xD90D131E)
-private val PanelBg = Color(0xE8121926)
-private val CardBg = Color(0xCC172133)
+private val ObsidianGlass = Color(0xDF0D131E)
+private val OverlayTop = Color(0xF5090D15)
+private val OverlayBottom = Color(0xFC0E1522)
+private val PanelBg = Color(0xF2121A28)
+private val CardBg = Color(0xE6172234)
 private val Gold = Color(0xFFE8AE45)
 private val GoldBright = Color(0xFFF6C96A)
 private val GoldDim = Color(0xFF7D5C24)
@@ -88,7 +94,7 @@ private val Crimson = Color(0xFFEF4444)
 private val Emerald = Color(0xFF34D399)
 private val TextMain = Color(0xFFF3F6FB)
 private val TextSub = Color(0xFF9FB0C7)
-private val BorderSubtle = Color(0xFF28364C)
+private val BorderSubtle = Color(0xFF2A3950)
 
 enum class UiScreen {
     HUB, COMBAT, HEROES, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, RESULTS
@@ -100,12 +106,11 @@ data class HudSnapshot(
     val kills: Int = 0,
     val level: Int = 1,
     val xp: Float = 0f,
-    val xpNeed: Float = 45f,
+    val xpNeed: Float = 7f,
     val hp: Float = 100f,
     val maxHp: Float = 100f,
     val combo: Int = 0,
-    val cells: Int = 0,
-    val runCredits: Int = 0,
+    val charge: Int = 12,
     val fps: Int = 60,
     val hurtAlpha: Float = 0f,
     val bossName: String? = null,
@@ -117,8 +122,8 @@ data class HudSnapshot(
     val echoReady: Boolean = false,
     val echoActive: Boolean = false,
     val synthReadyCount: Int = 0,
-    val modeLabel: String = "B",
-    val waveText: String = "",
+    val modeLabel: String = "M",
+    val focusLabel: String = "",
     val toast: String = "",
 )
 
@@ -150,6 +155,7 @@ class AssetBitmapCache(private val context: Context) {
 
 @Composable
 fun OneMoreRootUi(
+    stateVersion: Int,
     catalog: Catalog,
     profile: Profile,
     screen: UiScreen,
@@ -168,6 +174,7 @@ fun OneMoreRootUi(
     onSelectBiome: (Int) -> Unit,
     onSelectMode: (Int) -> Unit,
     onSelectGate: (Int) -> Unit,
+    onStartGateRun: (Int) -> Unit,
     onNavigate: (UiScreen) -> Unit,
     onStartRun: () -> Unit,
     onSelectHero: (Int) -> Unit,
@@ -188,40 +195,57 @@ fun OneMoreRootUi(
     onTriggerEcho: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    // Explicitly read stateVersion so mutable Profile/Loadout mutations ALWAYS recompose every screen
+    val ver = stateVersion
     val context = LocalContext.current
     val cache = remember { AssetBitmapCache(context) }
     val font = remember { cache.exoFontFamily() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Approved full-bleed Hangar art for Vega on Hub (other 9 heroes show live 3D Filament showcase!)
-        if (screen != UiScreen.COMBAT && screen != UiScreen.PAUSE && screen != UiScreen.OFFERS && screen != UiScreen.SYNTH && profile.selected == 0) {
+        // Approved full-bleed Hangar art for Vega on Hub; all other 9 heroes show the live 3D Filament pedestal showcase
+        if (screen == UiScreen.HUB && profile.selected == 0) {
             val bg = cache.get("ui/hangar-vega.jpg")
             if (bg != null) {
                 Image(
                     bitmap = bg,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
-                // Subtle cinematic top/bottom vignette for crisp text readability
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color(0xCC070B12),
-                                0.22f to Color(0x22070B12),
-                                0.58f to Color(0x28070B12),
-                                0.84f to Color(0xDF070B12),
-                                1.0f to Color(0xF5070B12),
+                                0.22f to Color(0x1E070B12),
+                                0.56f to Color(0x28070B12),
+                                0.82f to Color(0xE0070B12),
+                                1.0f to Color(0xF6070B12),
                             )
                         )
                 )
             }
+        } else if (screen == UiScreen.HUB) {
+            // Subtle bottom readability gradient over live 3D Filament showcase
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xAA070B12),
+                            0.18f to Color.Transparent,
+                            0.55f to Color.Transparent,
+                            0.84f to Color(0xDD070B12),
+                            1.0f to Color(0xF5070B12),
+                        )
+                    )
+            )
         }
 
         when (screen) {
             UiScreen.HUB -> HubScreen(
+                stateVersion = ver,
                 catalog = catalog,
                 profile = profile,
                 cache = cache,
@@ -249,6 +273,7 @@ fun OneMoreRootUi(
             )
 
             UiScreen.HEROES -> HeroesOverlay(
+                stateVersion = ver,
                 catalog = catalog,
                 profile = profile,
                 cache = cache,
@@ -259,6 +284,7 @@ fun OneMoreRootUi(
             )
 
             UiScreen.AWAKENING -> AwakeningOverlay(
+                stateVersion = ver,
                 profile = profile,
                 font = font,
                 onUpgrade = onUpgradeStat,
@@ -267,15 +293,13 @@ fun OneMoreRootUi(
             )
 
             UiScreen.GATES -> GatesOverlay(
+                stateVersion = ver,
                 catalog = catalog,
                 profile = profile,
                 font = font,
                 selectedGate = selectedGate,
-                onSelectGate = { idx ->
-                    onSelectGate(idx)
-                    onSelectMode(2)
-                    onStartRun()
-                },
+                onSelectGate = onSelectGate,
+                onStartGateRun = onStartGateRun,
                 onBack = { onNavigate(UiScreen.HUB) },
             )
 
@@ -315,6 +339,7 @@ fun OneMoreRootUi(
             )
 
             UiScreen.SYNTH -> SynthOverlay(
+                stateVersion = ver,
                 catalog = catalog,
                 simulation = simulation,
                 cache = cache,
@@ -335,6 +360,7 @@ fun OneMoreRootUi(
 
 @Composable
 private fun HubScreen(
+    stateVersion: Int,
     catalog: Catalog,
     profile: Profile,
     cache: AssetBitmapCache,
@@ -348,15 +374,23 @@ private fun HubScreen(
     onNavigate: (UiScreen) -> Unit,
     onStartRun: () -> Unit,
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val sync = stateVersion
     val hero = catalog.heroes.getOrElse(profile.selected) { catalog.heroes.first() }
     val biome = catalog.biomes.getOrNull(selectedBiome) ?: catalog.biomes.first()
     val gateLabels = arrayOf("E", "D", "C", "B", "A", "S", "SS")
-    val modeNames = listOf("Бесконечный", "Спринт 1:00", "Врата ${gateLabels.getOrElse(selectedGate) { "E" }}")
+    val gateTag = gateLabels.getOrElse(selectedGate) { "E" }
+    val modeNames = listOf("Бесконечный", "Спринт 1:00", "Врата $gateTag")
     val qualityName = when (qualityTier) {
         0 -> "Низкая"
         1 -> "Высокая"
         else -> "Максимум"
     }
+    val claimableQuests = (0..2).count { i ->
+        profile.questTiers[i] < EconomyRules.MaxQuestTier &&
+            profile.questProgress[i] >= EconomyRules.questTarget(i, profile.questTiers[i])
+    }
+    val awakenAlert = profile.points > 0 || claimableQuests > 0
 
     Column(
         modifier = Modifier
@@ -365,7 +399,7 @@ private fun HubScreen(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Top Obsidian Cinema Bar with thin gold hairline (matches depot-menu.png)
+        // Top Obsidian Cinema Bar with gold hairline
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -374,17 +408,17 @@ private fun HubScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "ONE MORE",
                         color = TextMain,
                         fontFamily = font,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         letterSpacing = 2.sp,
                     )
                     Text(
@@ -393,6 +427,8 @@ private fun HubScreen(
                         fontFamily = font,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -412,15 +448,17 @@ private fun HubScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Selected Hero + Engine Quality Strip
             Surface(
                 color = ObsidianGlass,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigate(UiScreen.HEROES) },
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
@@ -428,7 +466,7 @@ private fun HubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        HeroAvatar(hero, cache, 46)
+                        HeroAvatar(hero, cache, 44)
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
@@ -439,7 +477,7 @@ private fun HubScreen(
                                 fontSize = 15.sp,
                             )
                             Text(
-                                text = "HP ${hero.health.toInt()} · МОЩЬ ${hero.power} · УР. ОХОТНИКА ${profile.hunterLevel}",
+                                text = "HP ${hero.health.toInt()} · МОЩЬ ${hero.power} · УР. ${profile.hunterLevel}",
                                 color = TextSub,
                                 fontFamily = font,
                                 fontSize = 11.sp,
@@ -472,7 +510,7 @@ private fun HubScreen(
                     val b = catalog.biomes[idx]
                     val active = idx == selectedBiome
                     Surface(
-                        color = if (active) Color(0x44E8AE45) else ObsidianGlass,
+                        color = if (active) Color(0x4DE8AE45) else ObsidianGlass,
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, if (active) Gold else BorderSubtle),
                         modifier = Modifier.clickable { onSelectBiome(idx) },
@@ -489,22 +527,20 @@ private fun HubScreen(
                 }
             }
 
-            // Mode Picker Row
+            // Mode Picker Row (selecting Gate mode no longer hijacks screen away from Hub)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf("Бесконечный", "Спринт 1:00", "Врата").forEachIndexed { idx, label ->
+                modeNames.forEachIndexed { idx, label ->
                     val active = idx == selectedMode
                     Surface(
-                        color = if (active) Color(0x3839D5F5) else ObsidianGlass,
+                        color = if (active) Color(0x4039D5F5) else ObsidianGlass,
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, if (active) Cyan else BorderSubtle),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable {
-                                if (idx == 2) onNavigate(UiScreen.GATES) else onSelectMode(idx)
-                            },
+                            .clickable { onSelectMode(idx) },
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
                             Text(
@@ -513,18 +549,20 @@ private fun HubScreen(
                                 fontFamily = font,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
             }
 
-            // Primary Gold Launch CTA (depot-menu.png)
+            // Primary Gold Launch CTA
             Button(
                 onClick = onStartRun,
                 colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Obsidian),
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 15.dp),
+                contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -541,10 +579,10 @@ private fun HubScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                NavTabButton("Герои", font, Modifier.weight(1f)) { onNavigate(UiScreen.HEROES) }
-                NavTabButton("Пробуждение", font, Modifier.weight(1f)) { onNavigate(UiScreen.AWAKENING) }
-                NavTabButton("Врата", font, Modifier.weight(1f)) { onNavigate(UiScreen.GATES) }
-                NavTabButton("Настройки", font, Modifier.weight(1f)) { onNavigate(UiScreen.SETTINGS) }
+                NavTabButton("Герои", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.HEROES) }
+                NavTabButton("Пробужд.", awakenAlert, font, Modifier.weight(1f)) { onNavigate(UiScreen.AWAKENING) }
+                NavTabButton("Врата", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.GATES) }
+                NavTabButton("Настройки", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SETTINGS) }
             }
         }
     }
@@ -566,41 +604,70 @@ private fun CombatHudScreen(
     var joyOrigin by remember { mutableStateOf<Offset?>(null) }
     var joyThumb by remember { mutableStateOf<Offset?>(null) }
 
+    // Guarantee joystick clears cleanly whenever CombatHudScreen leaves composition (level-up, pause, synth, results)
+    DisposableEffect(Unit) {
+        onDispose {
+            onJoystick(0f, 0f)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Fullscreen touch surface for Floating Tactical Diamond Joystick
+        // Exact projection for diagonal isometric camera at (-10.8, 15.8, 12.2) looking at (0, 0, 0):
+        //   Camera forwardXZ = (+0.663, -0.749)  (screen UP: dy < 0)
+        //   Camera rightXZ   = (+0.749, +0.663)  (screen RIGHT: dx > 0)
+        //   => wx = jx * 0.749 - jy * 0.663,  wz = jx * 0.663 + jy * 0.749
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    val maxRadius = 118f
+                    val maxRadius = 116f
+                    val deadZone = 10f
+                    val followLimit = 152f
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        joyOrigin = down.position
-                        joyThumb = down.position
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        var origin = down.position
+                        joyOrigin = origin
+                        joyThumb = origin
                         onJoystick(0f, 0f)
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                joyOrigin = null
-                                joyThumb = null
-                                onJoystick(0f, 0f)
-                                break
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                var dx = change.position.x - origin.x
+                                var dy = change.position.y - origin.y
+                                var dist = hypot(dx, dy)
+                                // Dynamic floating follow if thumb travels far
+                                if (dist > followLimit) {
+                                    val shift = dist - followLimit
+                                    origin = Offset(origin.x + (dx / dist) * shift, origin.y + (dy / dist) * shift)
+                                    joyOrigin = origin
+                                    dx = change.position.x - origin.x
+                                    dy = change.position.y - origin.y
+                                    dist = hypot(dx, dy)
+                                }
+                                if (dist <= deadZone) {
+                                    joyThumb = change.position
+                                    onJoystick(0f, 0f)
+                                } else {
+                                    val clamped = min(dist, maxRadius)
+                                    val nx = dx / dist
+                                    val ny = dy / dist
+                                    val mag = ((clamped - deadZone) / (maxRadius - deadZone)).coerceIn(0f, 1f)
+                                    joyThumb = Offset(origin.x + nx * clamped, origin.y + ny * clamped)
+                                    val jx = nx * mag
+                                    val jy = ny * mag
+                                    val wx = jx * 0.749f - jy * 0.663f
+                                    val wz = jx * 0.663f + jy * 0.749f
+                                    onJoystick(wx, wz)
+                                }
+                                change.consume()
                             }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            val dist = hypot(dx, dy)
-                            val clamped = min(dist, maxRadius)
-                            val nx = if (dist > 4f) dx / dist else 0f
-                            val ny = if (dist > 4f) dy / dist else 0f
-                            val mag = clamped / maxRadius
-                            joyThumb = Offset(down.position.x + nx * clamped, down.position.y + ny * clamped)
-                            // Project screen drag into diagonal isometric camera XZ basis!
-                            val jx = nx * mag
-                            val jy = ny * mag
-                            val wx = (jx + jy) * 0.7071f
-                            val wz = (jy - jx) * 0.7071f
-                            onJoystick(wx, wz)
+                        } finally {
+                            joyOrigin = null
+                            joyThumb = null
+                            onJoystick(0f, 0f)
                         }
                     }
                 }
@@ -614,7 +681,7 @@ private fun CombatHudScreen(
                     .background(
                         Brush.radialGradient(
                             0.45f to Color.Transparent,
-                            1.0f to Crimson.copy(alpha = (hud.hurtAlpha * 0.52f).coerceIn(0f, 0.55f)),
+                            1.0f to Crimson.copy(alpha = (hud.hurtAlpha * 0.50f).coerceIn(0f, 0.52f)),
                         )
                     )
             )
@@ -625,7 +692,7 @@ private fun CombatHudScreen(
         val thumb = joyThumb
         if (origin != null && thumb != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = 112f
+                val r = 110f
                 val diamond = Path().apply {
                     moveTo(origin.x, origin.y - r)
                     lineTo(origin.x + r, origin.y)
@@ -633,17 +700,15 @@ private fun CombatHudScreen(
                     lineTo(origin.x - r, origin.y)
                     close()
                 }
-                drawPath(diamond, color = Color(0x440A0E16))
+                drawPath(diamond, color = Color(0x400A0E16))
                 drawPath(diamond, color = Gold.copy(alpha = 0.75f), style = Stroke(width = 3f))
-                // Amber cardinal ticks
                 val tick = 14f
                 drawLine(GoldBright, Offset(origin.x, origin.y - r - 6f), Offset(origin.x, origin.y - r + tick), 3.5f)
                 drawLine(GoldBright, Offset(origin.x, origin.y + r - tick), Offset(origin.x, origin.y + r + 6f), 3.5f)
                 drawLine(GoldBright, Offset(origin.x - r - 6f, origin.y), Offset(origin.x - r + tick, origin.y), 3.5f)
                 drawLine(GoldBright, Offset(origin.x + r - tick, origin.y), Offset(origin.x + r + 6f, origin.y), 3.5f)
                 drawLine(Cyan.copy(alpha = 0.65f), origin, thumb, 3f)
-                // Glowing thumb diamond
-                val tr = 28f
+                val tr = 26f
                 val thumbDiamond = Path().apply {
                     moveTo(thumb.x, thumb.y - tr)
                     lineTo(thumb.x + tr, thumb.y)
@@ -664,7 +729,6 @@ private fun CombatHudScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Slim Top Strip: ONE MORE | 00:56 | M | 60 FPS | || (matches depot-combat.png)
             Surface(
                 color = ObsidianGlass,
                 shape = RoundedCornerShape(10.dp),
@@ -721,7 +785,7 @@ private fun CombatHudScreen(
                                 fontFamily = font,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -753,9 +817,13 @@ private fun CombatHudScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                             )
+                            val sub = when {
+                                hud.vehicleKind != null -> "${hud.vehicleKind} ${hud.vehicleTimer.toInt()}с"
+                                hud.focusLabel.isNotEmpty() -> "${hud.focusLabel} · ЗАРЯД ${hud.charge}"
+                                else -> "ЗАРЯД: ${hud.charge}"
+                            }
                             Text(
-                                text = hud.vehicleKind?.let { "ТЕХНИКА ${hud.vehicleTimer.toInt()}с" }
-                                    ?: "ЯЧЕЙКИ: ${hud.cells}",
+                                text = sub,
                                 color = if (hud.vehicleKind != null) GoldBright else Cyan,
                                 fontFamily = font,
                                 fontWeight = FontWeight.SemiBold,
@@ -792,10 +860,10 @@ private fun CombatHudScreen(
                 }
             }
 
-            // Boss Health Banner + Pulsing АТАКА! Warning
+            // Boss Health Banner
             if (hud.bossName != null) {
                 Surface(
-                    color = Color(0xE01A0C12),
+                    color = Color(0xE81A0C12),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, if (hud.bossWarning) Crimson else Gold),
                     modifier = Modifier.fillMaxWidth(),
@@ -840,7 +908,6 @@ private fun CombatHudScreen(
                 }
             }
 
-            // Live Event Toast
             if (hud.toast.isNotEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Surface(
@@ -861,7 +928,7 @@ private fun CombatHudScreen(
             }
         }
 
-        // Bottom HUD: Synth / Echo Pills + Full-Width HP (Gold/Crimson) & XP (Cyan) Bars
+        // Bottom HUD: Synth / Echo Pills + Full-Width HP & XP Bars
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -875,24 +942,24 @@ private fun CombatHudScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Surface(
-                    color = if (hud.synthReadyCount > 0) Color(0xDD0F2F3E) else ObsidianGlass,
+                    color = if (hud.synthReadyCount > 0) Color(0xE00F2F3E) else ObsidianGlass,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, if (hud.synthReadyCount > 0) Cyan else BorderSubtle),
                     modifier = Modifier.clickable { onOpenSynth() },
                 ) {
                     Text(
-                        text = if (hud.synthReadyCount > 0) "СИНТЕЗ (${hud.synthReadyCount})" else "СИНТЕЗ · ${hud.cells}",
+                        text = if (hud.synthReadyCount > 0) "СИНТЕЗ (${hud.synthReadyCount})" else "СИНТЕЗ · ${hud.charge}",
                         color = if (hud.synthReadyCount > 0) Cyan else TextSub,
                         fontFamily = font,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
 
                 if (hud.echoReady || hud.echoActive) {
                     Surface(
-                        color = Color(0xDD2E230E),
+                        color = Color(0xE02E230E),
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, Gold),
                         modifier = Modifier.clickable(enabled = hud.echoReady) { onTriggerEcho() },
@@ -903,7 +970,7 @@ private fun CombatHudScreen(
                             fontFamily = font,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
                 }
@@ -921,7 +988,7 @@ private fun CombatHudScreen(
                     .fillMaxWidth()
                     .height(18.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xCC0D131E))
+                    .background(Color(0xD80D131E))
                     .border(1.dp, BorderSubtle, RoundedCornerShape(6.dp))
             ) {
                 Box(
@@ -947,7 +1014,7 @@ private fun CombatHudScreen(
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xCC0D131E))
+                    .background(Color(0xD80D131E))
                     .border(1.dp, BorderSubtle, RoundedCornerShape(4.dp))
             ) {
                 Box(
@@ -963,6 +1030,7 @@ private fun CombatHudScreen(
 
 @Composable
 private fun HeroesOverlay(
+    stateVersion: Int,
     catalog: Catalog,
     profile: Profile,
     cache: AssetBitmapCache,
@@ -971,7 +1039,11 @@ private fun HeroesOverlay(
     onBuyHero: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val sync = stateVersion
     var confirmBuy by remember { mutableStateOf<HeroSpec?>(null) }
+
+    BackHandler(enabled = confirmBuy != null) { confirmBuy = null }
 
     OverlayShell("ГЕРОИ · КРЕДИТЫ ${profile.credits}", font, onBack) {
         LazyVerticalGrid(
@@ -980,14 +1052,14 @@ private fun HeroesOverlay(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(catalog.heroes) { hero ->
+            items(catalog.heroes, key = { it.id }) { hero ->
                 val owned = profile.owned.contains(hero.id)
                 val selected = profile.selected == hero.id
                 val price = EconomyRules.heroPrice(hero)
                 Surface(
-                    color = if (selected) Color(0xDD1F293B) else CardBg,
+                    color = if (selected) Color(0xF0212E44) else CardBg,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.5.dp, if (selected) Gold else BorderSubtle),
+                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Gold else BorderSubtle),
                     modifier = Modifier.clickable {
                         if (owned) onSelectHero(hero.id) else confirmBuy = hero
                     },
@@ -995,15 +1067,17 @@ private fun HeroesOverlay(
                     Column(
                         modifier = Modifier.padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         HeroAvatar(hero, cache, 64)
                         Text(hero.name, color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
-                            text = "HP ${hero.health.toInt()} · МОЩЬ ${hero.power}",
-                            color = GoldBright,
+                            text = "HP ${hero.health.toInt()} · МОЩЬ ${hero.power} · СКР +${hero.moveBonus.toInt()}",
+                            color = TextSub,
                             fontFamily = font,
                             fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val badgeText = when {
                             selected -> "ВЫБРАН"
@@ -1048,12 +1122,15 @@ private fun HeroesOverlay(
 
 @Composable
 private fun AwakeningOverlay(
+    stateVersion: Int,
     profile: Profile,
     font: FontFamily,
     onUpgrade: (Int) -> Unit,
     onClaimQuest: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val sync = stateVersion
     val statNames = listOf(
         "Сила атаки (+урон)",
         "Живучесть (+HP)",
@@ -1062,17 +1139,34 @@ private fun AwakeningOverlay(
         "Броня (+защита)",
     )
     val questTitles = listOf("Уничтожить врагов", "Завершить забеги", "Набрать очки")
+    val needXp = max(1, EconomyRules.hunterThreshold(profile.hunterLevel))
+    val xpFrac = (profile.hunterXp.toFloat() / needXp).coerceIn(0f, 1f)
 
     OverlayShell("ПРОБУЖДЕНИЕ · ОЧКОВ: ${profile.points}", font, onBack) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text(
-                    "ОХОТНИК УР. ${profile.hunterLevel} · ОПЫТ ${profile.hunterXp}/${EconomyRules.hunterThreshold(profile.hunterLevel)}",
-                    color = GoldBright,
-                    fontFamily = font,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                )
+                Surface(color = CardBg, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, GoldDim)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("ОХОТНИК УР. ${profile.hunterLevel}", color = GoldBright, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                            Text("${profile.hunterXp} / $needXp XP", color = Cyan, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Obsidian)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(xpFrac)
+                                    .height(7.dp)
+                                    .background(Brush.horizontalGradient(listOf(Gold, Cyan)))
+                            )
+                        }
+                    }
+                }
             }
             items(statNames.indices.toList()) { idx ->
                 val rank = profile.stats[idx]
@@ -1085,16 +1179,31 @@ private fun AwakeningOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("${statNames[idx]} · $rank / $cap", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text("Постоянное усиление всех героев", color = TextSub, fontFamily = font, fontSize = 11.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.82f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Obsidian)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((rank.toFloat() / max(1, cap)).coerceIn(0f, 1f))
+                                        .height(5.dp)
+                                        .background(Gold)
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { onUpgrade(idx) },
                             enabled = profile.points > 0 && rank < cap,
                             colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Obsidian),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             Text(if (rank >= cap) "MAX" else "+1", fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                         }
@@ -1102,16 +1211,17 @@ private fun AwakeningOverlay(
                 }
             }
             item {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text("КОНТРАКТЫ", color = Cyan, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
             items(questTitles.indices.toList()) { idx ->
                 val tier = profile.questTiers[idx]
-                val target = EconomyRules.questTarget(idx, tier)
+                val target = max(1L, EconomyRules.questTarget(idx, tier))
                 val progress = profile.questProgress[idx]
                 val rewardCr = EconomyRules.questCredits(idx, tier)
                 val rewardXp = EconomyRules.questXp(idx, tier)
-                val ready = progress >= target
+                val ready = progress >= target && tier < EconomyRules.MaxQuestTier
+                val frac = (progress.toFloat() / target.toFloat()).coerceIn(0f, 1f)
                 Surface(color = CardBg, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (ready) Emerald else BorderSubtle)) {
                     Row(
                         modifier = Modifier
@@ -1120,10 +1230,25 @@ private fun AwakeningOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${questTitles[idx]} (Этап ${tier + 1})", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${questTitles[idx]} · Этап ${tier + 1}", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text("${min(progress, target)} / $target · +$rewardCr кр. · +$rewardXp XP", color = TextSub, fontFamily = font, fontSize = 11.sp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.9f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Obsidian)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac)
+                                        .height(5.dp)
+                                        .background(if (ready) Emerald else Cyan)
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { onClaimQuest(idx) },
                             enabled = ready,
@@ -1142,13 +1267,17 @@ private fun AwakeningOverlay(
 
 @Composable
 private fun GatesOverlay(
+    stateVersion: Int,
     catalog: Catalog,
     profile: Profile,
     font: FontFamily,
     selectedGate: Int,
     onSelectGate: (Int) -> Unit,
+    onStartGateRun: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val sync = stateVersion
     val ranks = arrayOf("E", "D", "C", "B", "A", "S", "SS")
     OverlayShell("ВРАТА · УР. ОХОТНИКА ${profile.hunterLevel}", font, onBack) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1158,10 +1287,13 @@ private fun GatesOverlay(
                 val wins = profile.gateWins.getOrElse(idx) { 0L }
                 val rankName = ranks.getOrElse(idx) { "S+" }
                 val bonus = EconomyRules.gateWinBonus(idx)
+                val firstBonus = EconomyRules.gateFirstClearBonus(idx)
+                val isSelected = idx == selectedGate
                 Surface(
-                    color = if (idx == selectedGate) Color(0xDD1F293B) else CardBg,
+                    color = if (isSelected) Color(0xF01F2C42) else CardBg,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, if (unlocked) Gold else BorderSubtle),
+                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) Cyan else if (unlocked) GoldDim else BorderSubtle),
+                    modifier = Modifier.clickable(enabled = unlocked) { onSelectGate(idx) },
                 ) {
                     Row(
                         modifier = Modifier
@@ -1171,16 +1303,29 @@ private fun GatesOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Врата ранга $rankName · Побед: $wins", color = if (unlocked) TextMain else TextSub, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("Треб. ур. охотника $reqLevel · Награда +$bonus кр.", color = TextSub, fontFamily = font, fontSize = 11.sp)
+                            Text(
+                                text = "Врата $rankName · Побед: $wins",
+                                color = if (unlocked) TextMain else TextSub,
+                                fontFamily = font,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                text = if (wins == 0L) "Ур. $reqLevel · Бонус +$bonus (+$firstBonus 1-й раз)" else "Ур. $reqLevel · Награда +$bonus кр.",
+                                color = TextSub,
+                                fontFamily = font,
+                                fontSize = 11.sp,
+                            )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(
-                            onClick = { onSelectGate(idx) },
+                            onClick = { onStartGateRun(idx) },
                             enabled = unlocked,
                             colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Obsidian),
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text(if (unlocked) "ВОЙТИ" else "УР. $reqLevel", fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                            Text(if (unlocked) "В БОЙ" else "УР. $reqLevel", fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1205,7 +1350,12 @@ private fun SettingsOverlay(
     onBack: () -> Unit,
 ) {
     OverlayShell("НАСТРОЙКИ FILAMENT PBR", font, onBack) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text("КАЧЕСТВО ГРАФИКИ (PBR, BLOOM, SSAO, ТЕНИ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("Низкая", "Высокая", "Максимум").forEachIndexed { idx, label ->
@@ -1265,10 +1415,13 @@ private fun PauseOverlay(
 ) {
     var askExit by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = askExit) { askExit = false }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC8070B12))
+            .background(Color(0xD8070B12))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1349,7 +1502,8 @@ private fun OffersOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xD8070B12))
+            .background(Color(0xE0070B12))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(16.dp),
@@ -1417,6 +1571,7 @@ private fun OffersOverlay(
 
 @Composable
 private fun SynthOverlay(
+    stateVersion: Int,
     catalog: Catalog,
     simulation: RunSimulation?,
     cache: AssetBitmapCache,
@@ -1424,17 +1579,21 @@ private fun SynthOverlay(
     onCraft: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val sync = stateVersion
     val charge = simulation?.loadout?.synthesisCharge ?: 0
     OverlayShell("ЛАБОРАТОРИЯ СИНТЕЗА · ЗАРЯД: $charge", font, onClose) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(catalog.recipes) { recipe: RecipeSpec ->
+            items(catalog.recipes, key = { it.id }) { recipe: RecipeSpec ->
                 val rank = simulation?.loadout?.rank(recipe.id) ?: 0
                 val canCraft = simulation?.loadout?.canCraft(recipe) == true
                 val price = EconomyRules.craftPrice(recipe, rank)
-                val ingText = recipe.ingredients.joinToString(" + ") { id ->
-                    val name = catalog.abilities.getOrNull(id)?.name ?: "#$id"
-                    val ok = (simulation?.loadout?.rank(id) ?: 0) > 0
-                    "$name${if (ok) " [OK]" else ""}"
+                val hasAllIng = recipe.ingredients.all { (simulation?.loadout?.rank(it) ?: 0) > 0 }
+                val btnLabel = when {
+                    rank >= EconomyRules.PaidSynthesisRanks -> "MAX"
+                    canCraft -> "СИНТЕЗ · $price"
+                    !hasAllIng -> "МОДУЛИ"
+                    else -> "ЗАРЯД $price"
                 }
                 Surface(
                     color = CardBg,
@@ -1448,10 +1607,47 @@ private fun SynthOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${recipe.name}${if (rank > 0) " · Ур.$rank" else ""}", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(recipe.description, color = TextSub, fontFamily = font, fontSize = 11.sp)
-                            Text(ingText, color = if (canCraft) Cyan else TextSub, fontFamily = font, fontSize = 10.sp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                recipe.ingredients.forEach { ingId ->
+                                    val ok = (simulation?.loadout?.rank(ingId) ?: 0) > 0
+                                    val iconPath = "hud/${ingId.coerceIn(0, 15).toString().padStart(2, '0')}.webp"
+                                    val bmp = cache.get(iconPath)
+                                    val abName = catalog.abilities.getOrNull(ingId)?.name ?: "#$ingId"
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (ok) Color(0x3334D399) else Color(0x289FB0C7))
+                                            .border(1.dp, if (ok) Emerald else BorderSubtle, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                                    ) {
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
+                                            )
+                                        }
+                                        Text(
+                                            text = abName,
+                                            color = if (ok) Emerald else TextSub,
+                                            fontFamily = font,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
@@ -1462,14 +1658,9 @@ private fun SynthOverlay(
                                 contentColor = Obsidian,
                             ),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         ) {
-                            Text(
-                                if (rank >= EconomyRules.PaidSynthesisRanks) "MAX" else "$price",
-                                fontFamily = font,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
-                            )
+                            Text(btnLabel, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
                         }
                     }
                 }
@@ -1489,7 +1680,8 @@ private fun ResultsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xDD070B12))
+            .background(Color(0xE8070B12))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1554,7 +1746,8 @@ private fun OverlayShell(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE80A0E16))
+            .background(Brush.verticalGradient(listOf(OverlayTop, OverlayBottom)))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(14.dp),
@@ -1565,11 +1758,21 @@ private fun OverlayShell(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, color = GoldBright, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text(
+                text = title,
+                color = GoldBright,
+                fontFamily = font,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
             Surface(
                 color = CardBg,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
+                border = BorderStroke(1.dp, GoldDim),
                 modifier = Modifier.clickable { onBack() },
             ) {
                 Text("НАЗАД", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -1584,7 +1787,7 @@ private fun OverlayShell(
 @Composable
 private fun StatChip(label: String, value: String, accent: Color, font: FontFamily) {
     Surface(
-        color = Color(0xAA131C2B),
+        color = Color(0xB8131C2B),
         shape = RoundedCornerShape(9.dp),
         border = BorderStroke(1.dp, BorderSubtle),
     ) {
@@ -1599,15 +1802,23 @@ private fun StatChip(label: String, value: String, accent: Color, font: FontFami
 }
 
 @Composable
-private fun NavTabButton(label: String, font: FontFamily, modifier: Modifier, onClick: () -> Unit) {
+private fun NavTabButton(label: String, hasAlert: Boolean, font: FontFamily, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         color = ObsidianGlass,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, BorderSubtle),
+        border = BorderStroke(1.dp, if (hasAlert) Emerald else BorderSubtle),
         modifier = modifier.clickable { onClick() },
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-            Text(label, color = TextMain, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1)
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+        ) {
+            Text(label, color = if (hasAlert) Emerald else TextMain, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hasAlert) {
+                Spacer(Modifier.width(4.dp))
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Emerald))
+            }
         }
     }
 }
@@ -1679,7 +1890,8 @@ private fun ConfirmModal(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8000000))
+            .background(Color(0xCC000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(28.dp),
         contentAlignment = Alignment.Center,
     ) {

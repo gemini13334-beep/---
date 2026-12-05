@@ -24,6 +24,7 @@ import com.onemore.arcade.filament.core.BossRules
 import com.onemore.arcade.filament.core.Catalog
 import com.onemore.arcade.filament.core.Profile
 import com.onemore.arcade.filament.core.RunCallbacks
+import com.onemore.arcade.filament.core.RunFocus
 import com.onemore.arcade.filament.core.RunMode
 import com.onemore.arcade.filament.core.RunSimulation
 import com.onemore.arcade.filament.core.TerrainHeight
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                 )
                 OneMoreRootUi(
+                    stateVersion = profileTick,
                     catalog = catalog,
                     profile = profile,
                     screen = screen,
@@ -151,10 +153,21 @@ class MainActivity : ComponentActivity() {
                         savePrefs()
                     },
                     onSelectMode = { m -> selectedMode = m.coerceIn(0, 2) },
-                    onSelectGate = { g -> selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex) },
+                    onSelectGate = { g ->
+                        selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex)
+                        selectedMode = 2
+                        profileTick++
+                    },
+                    onStartGateRun = { g ->
+                        selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex)
+                        selectedMode = 2
+                        startRun()
+                    },
                     onNavigate = { target ->
                         if (target == UiScreen.SYNTH && sim != null) {
                             sim?.paused = true
+                            joyX = 0f
+                            joyZ = 0f
                         }
                         screen = target
                     },
@@ -268,6 +281,7 @@ class MainActivity : ComponentActivity() {
                     val y1 = TerrainHeight.sample(biome, from.x, from.y, catalog.bounds) + 1.15f
                     val y2 = TerrainHeight.sample(biome, to.x, to.y, catalog.bounds) + 0.95f
                     filament.addBeam(from.x, y1, from.y, to.x, y2, to.y, if (styleId >= 110) 1.55f else 1.0f)
+                    filament.aimToward(to.x - from.x, to.y - from.y)
                     sound.playShot()
                 }
 
@@ -350,9 +364,13 @@ class MainActivity : ComponentActivity() {
         if (screen == UiScreen.COMBAT && !run.paused && !run.choosing && !run.finished) {
             run.step(dt, Vec2(joyX, joyZ))
             if (run.choosing && run.offers.isNotEmpty()) {
+                joyX = 0f
+                joyZ = 0f
                 offers = run.offers.mapNotNull { id -> catalog.abilities.getOrNull(id) }
                 screen = UiScreen.OFFERS
             } else if (run.finished) {
+                joyX = 0f
+                joyZ = 0f
                 finishRun(run)
                 return
             }
@@ -378,6 +396,13 @@ class MainActivity : ComponentActivity() {
                 }
             } else null
 
+            val focusStr = when (run.focus) {
+                RunFocus.Assault -> "ШТУРМ"
+                RunFocus.Endurance -> "СТОЙКОСТЬ"
+                RunFocus.Scavenge -> "ДОБЫЧА"
+                RunFocus.Neutral -> ""
+            }
+
             hud = HudSnapshot(
                 elapsed = run.elapsed,
                 score = run.score,
@@ -388,8 +413,7 @@ class MainActivity : ComponentActivity() {
                 hp = run.loadout.health,
                 maxHp = run.loadout.stats.health,
                 combo = run.combo,
-                cells = run.loadout.synthesisCharge,
-                runCredits = 0,
+                charge = run.loadout.synthesisCharge,
                 fps = fps.toInt(),
                 hurtAlpha = hurtFlash,
                 bossName = bp?.name,
@@ -402,6 +426,7 @@ class MainActivity : ComponentActivity() {
                 echoActive = run.echo.isActive,
                 synthReadyCount = readySynths,
                 modeLabel = modeChar,
+                focusLabel = focusStr,
                 toast = toastMsg,
             )
         }

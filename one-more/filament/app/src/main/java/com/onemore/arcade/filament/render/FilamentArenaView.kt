@@ -97,19 +97,19 @@ class FilamentArenaController(
     )
 
     private val biomeThemes = arrayOf(
-        // 0: Forest Crossing — sunlit golden afternoon + cool emerald canopy bounce
+        // 0: Forest Crossing — natural warm late-afternoon woodland sun + soft forest mist (organic, zero neon green)
         BiomeTheme(
-            sky = floatArrayOf(0.11f, 0.18f, 0.16f, 1f),
-            fog = floatArrayOf(0.20f, 0.28f, 0.24f),
-            sunColor = floatArrayOf(1.0f, 0.90f, 0.74f),
-            sunIntensity = 115000f,
-            sunDir = norm3(0.54f, -0.82f, -0.38f),
-            rimColor = floatArrayOf(0.52f, 0.78f, 1.0f),
-            rimIntensity = 28000f,
-            iblSh = shBands(0.46f, 0.56f, 0.48f, 0.18f, 0.22f, 0.26f),
-            iblIntensity = 36000f,
-            exposure = 0.12f, contrast = 1.08f, saturation = 1.12f,
-            fogDist = 26f, fogDensity = 0.012f,
+            sky = floatArrayOf(0.15f, 0.20f, 0.17f, 1f),
+            fog = floatArrayOf(0.24f, 0.28f, 0.23f),
+            sunColor = floatArrayOf(1.0f, 0.91f, 0.76f),
+            sunIntensity = 110000f,
+            sunDir = norm3(0.56f, -0.78f, -0.36f),
+            rimColor = floatArrayOf(0.62f, 0.78f, 0.92f),
+            rimIntensity = 24000f,
+            iblSh = shBands(0.44f, 0.47f, 0.41f, 0.16f, 0.19f, 0.22f),
+            iblIntensity = 34000f,
+            exposure = 0.06f, contrast = 1.07f, saturation = 0.98f,
+            fogDist = 29f, fogDensity = 0.0085f,
         ),
         // 1: City Depot — warm amber late-day sun + cool slate asphalt shadow (depot-combat.png)
         BiomeTheme(
@@ -243,6 +243,42 @@ class FilamentArenaController(
     private var lastPlayerZ = 0f
     private var hurtAnimTimer = 0f
     private var shotAnimTimer = 0f
+    private var visualYaw = 0f
+    private var aimYaw = 0f
+    private var aimOverrideTimer = 0f
+
+    private data class DecorProp(
+        val model: String,
+        val x: Float,
+        val z: Float,
+        val yaw: Float,
+        val scale: Float,
+    )
+
+    private val biomeDecor: Array<List<DecorProp>> = Array(5) { b -> generateBiomeDecor(b) }
+
+    private fun generateBiomeDecor(biome: Int): List<DecorProp> {
+        val list = ArrayList<DecorProp>()
+        val rng = java.util.Random(4099L + biome * 7919L)
+        val count = if (biome == 0) 64 else 28
+        for (i in 0 until count) {
+            val ang = (i.toFloat() / count) * (PI * 2.0).toFloat() + (rng.nextFloat() - 0.5f) * 0.12f
+            val ringOffset = if (i % 2 == 0) 32.6f + rng.nextFloat() * 3.8f else 35.8f + rng.nextFloat() * 5.2f
+            val x = (cos(ang) * ringOffset).coerceIn(-40.5f, 40.5f)
+            val z = (sin(ang) * ringOffset).coerceIn(-40.5f, 40.5f)
+            val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
+            val (model, scale) = when (biome) {
+                0 -> if (i % 3 != 0) "tree" to (1.75f + rng.nextFloat() * 1.45f)
+                else (if (rng.nextBoolean()) "forest" else "rock") to (1.35f + rng.nextFloat() * 0.95f)
+                1 -> (if (i % 2 == 0) "ruin" else "city") to (1.65f + rng.nextFloat() * 1.15f)
+                2 -> (if (i % 3 == 0) "cactus" else "desert") to (1.45f + rng.nextFloat() * 1.05f)
+                3 -> (if (i % 2 == 0) "ice_spire" else "ice") to (1.60f + rng.nextFloat() * 1.30f)
+                else -> (if (i % 3 == 0) "lava_vent" else "volcano") to (1.50f + rng.nextFloat() * 1.15f)
+            }
+            list.add(DecorProp(model, x, z, yaw, scale))
+        }
+        return list
+    }
 
     private val beams = ArrayList<BeamFx>(32)
     private val rings = ArrayList<RingFx>(24)
@@ -250,6 +286,13 @@ class FilamentArenaController(
     fun triggerHurtAnim() {
         hurtAnimTimer = 0.28f
         addShake(0.42f)
+    }
+
+    fun aimToward(dx: Float, dz: Float) {
+        if (dx * dx + dz * dz > 0.01f) {
+            aimYaw = atan2(dx, dz)
+            aimOverrideTimer = 0.22f
+        }
     }
 
     fun attach(surfaceView: SurfaceView) {
@@ -355,7 +398,7 @@ class FilamentArenaController(
         Choreographer.getInstance().postFrameCallback(this)
 
         val dtRaw = if (lastFrameNanos == 0L) 1f / 60f else (frameTimeNanos - lastFrameNanos) / 1_000_000_000f
-        if (targetFps in 24..55 && lastFrameNanos != 0L && dtRaw < (1f / targetFps) * 0.88f) {
+        if (targetFps in 24..90 && lastFrameNanos != 0L && dtRaw < (1f / targetFps) * 0.88f) {
             return
         }
         lastFrameNanos = frameTimeNanos
@@ -366,6 +409,7 @@ class FilamentArenaController(
         showcaseTime += dt
         if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - dt)
         if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - dt)
+        if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - dt)
         if (shakeAmp > 0f) shakeAmp = max(0f, shakeAmp - dt * 2.4f)
 
         onFrameStep(dt, fpsSmooth)
@@ -412,14 +456,14 @@ class FilamentArenaController(
         scn.indirectLight = indirectLight
 
         // 2. Key Sun Light with PCF Soft Shadows + Rim Light
-        scn.remove(sunLightEntity)
-        scn.remove(rimLightEntity)
+        scn.removeEntity(sunLightEntity)
+        scn.removeEntity(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
             mapSize = if (appliedQuality >= 2) 2048 else 1024
-            shadowCascades = if (appliedQuality >= 1) 2 else 1
+            shadowCascades = if (appliedQuality >= 2) 3 else if (appliedQuality == 1) 2 else 1
             constantBias = 0.0012f
             normalBias = 1.0f
-            shadowFar = 64f
+            shadowFar = 48f
             stable = true
             screenSpaceContactShadows = appliedQuality >= 2
         }
@@ -518,20 +562,20 @@ class FilamentArenaController(
 
     private fun renderShowcase(tm: TransformManager) {
         val hero = catalog.heroes.getOrElse(showcaseHeroId) { catalog.heroes.first() }
-        // Ground platform under hero
-        placeModel("ground_${activeBiome.coerceIn(0, 4)}", 1, 0f, -0.02f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
-        placeModel("hero_ring", 1, 0f, 0.04f, 0f, showcaseTime * 0.45f, 1.25f, 1f, 1.25f, tm, castShadows = false, receiveShadows = false)
+        // Sleek brushed-titanium tactical hangar pedestal
+        placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
+        placeModel("hero_ring", 1, 0f, 0.03f, 0f, showcaseTime * 0.45f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
 
-        val yaw = sin(showcaseTime * 0.55f) * 0.52f
-        val heroInst = placeModel(hero.model, 1, 0f, 0.02f, 0f, yaw, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
+        val yaw = sin(showcaseTime * 0.55f) * 0.48f
+        val heroInst = placeModel(hero.model, 1, 0f, 0.02f, 0f, yaw, 1.24f, 1.24f, 1.24f, tm, castShadows = true, receiveShadows = true)
         if (heroInst != null) {
             applyHeroAnimation(heroInst, "Idle", showcaseTime)
         }
 
-        // Dramatic hero hangar/pedestal framing
+        // Frame hero cleanly in upper-center viewport above the Hub bottom dock
         camera?.lookAt(
-            0.0, 2.05, 5.4,
-            0.0, 1.05, 0.0,
+            0.0, 1.72, 4.85,
+            0.0, 0.52, 0.0,
             0.0, 1.0, 0.0
         )
     }
@@ -554,10 +598,16 @@ class FilamentArenaController(
             val sz = obs.depth.coerceAtLeast(0.8f)
             val sy = obs.height.coerceAtLeast(1.0f)
             val yawRad = (obs.yaw * PI / 180.0).toFloat()
-            val inst = placeModel(kitKey, 36, obs.x, gy - 0.04f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
+            val inst = placeModel(kitKey, 36, obs.x, gy - 0.03f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
             if (inst == null) {
                 placeModel(biomeFallbackProp(biome), 36, obs.x, gy, obs.z, yawRad, sx * 0.55f, sy * 0.55f, sz * 0.55f, tm, castShadows = true, receiveShadows = true)
             }
+        }
+
+        // 2b. Organic perimeter 3D scenery (dense pine tree clearing in Forest, ruins in City, spires in Glacier, etc.)
+        for (dec in biomeDecor[biome]) {
+            val dy = TerrainHeight.sample(biome, dec.x, dec.z, bounds)
+            placeModel(dec.model, 48, dec.x, dy - 0.08f, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
         }
 
         // 3. Hero + tactical cyan ring + Route Echo hologram + active vehicle mount
@@ -567,7 +617,12 @@ class FilamentArenaController(
         val moveSpeed = hypot(px - lastPlayerX, pz - lastPlayerZ) / dt.coerceAtLeast(0.008f)
         lastPlayerX = px
         lastPlayerZ = pz
-        val playerYaw = atan2(sim.heading.x, sim.heading.y)
+        val targetYaw = if (moveSpeed < 0.6f && aimOverrideTimer > 0f) aimYaw else atan2(sim.heading.x, sim.heading.y)
+        var diff = targetYaw - visualYaw
+        while (diff > PI) diff -= (PI * 2.0).toFloat()
+        while (diff < -PI) diff += (PI * 2.0).toFloat()
+        visualYaw += diff * (1f - kotlin.math.exp(-dt * 14f))
+        val playerYaw = visualYaw
         val growthScale = RunSimulation.growthScale(sim.level)
 
         val ringPulse = (1.0f + sin(animTime * 4.5f) * 0.05f) * growthScale
@@ -600,12 +655,15 @@ class FilamentArenaController(
             placeModel(vModel, 4, px, py, pz, playerYaw, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
         }
 
-        // Route Echo Decoy Hologram
+        // Route Echo Decoy Hologram (with live Run animation!)
         if (sim.echo.isActive) {
             val ep = sim.echo.position
             val ey = groundY(ep.x, ep.y)
             placeModel("hero_ring", 2, ep.x, ey + 0.08f, ep.y, -animTime * 2.2f, 1.15f, 1f, 1.15f, tm, castShadows = false, receiveShadows = false)
-            placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, playerYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
+            val echoInst = placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, playerYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
+            if (echoInst != null) {
+                applyHeroAnimation(echoInst, "Run", animTime)
+            }
         }
 
         // 4. Incoming Wave Portal Telegraph
@@ -885,8 +943,8 @@ class FilamentArenaController(
         pools.clear()
         failedModels.clear()
 
-        scn?.remove(sunLightEntity)
-        scn?.remove(rimLightEntity)
+        scn?.removeEntity(sunLightEntity)
+        scn?.removeEntity(rimLightEntity)
         EntityManager.get().destroy(sunLightEntity)
         EntityManager.get().destroy(rimLightEntity)
 

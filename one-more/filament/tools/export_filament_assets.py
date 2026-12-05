@@ -1,11 +1,12 @@
-"""Export Filament-ready PBR GLB assets (arenas, textured grounds, HDR VFX) via Blender 4.3."""
+"""Export Filament-ready PBR GLB assets (arenas, organic grounds with baked AO, hub pedestal, HDR VFX) via Blender 4.3."""
+import json
 import math
-import os
 import runpy
 import sys
 from pathlib import Path
 
 import bpy
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 UNITY_TOOLS = ROOT / "unity" / "Tools"
@@ -13,6 +14,7 @@ UNITY_ARENAS = ROOT / "unity" / "Assets" / "Resources" / "OneMore" / "Arenas"
 ART_DIR = ROOT / "assets"
 OUT_MODELS = ROOT / "filament" / "app" / "src" / "main" / "assets" / "models"
 OUT_MODELS.mkdir(parents=True, exist_ok=True)
+ARENA_BOUNDS = 32.0
 
 
 def clear_scene():
@@ -29,29 +31,178 @@ def clear_scene():
             bpy.data.images.remove(block)
 
 
-def upgrade_arena_materials():
-    """Enhance Blender arena materials for Google Filament PBR + HDR Bloom."""
+def srgb_to_linear(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c):
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * (c ** (1.0 / 2.4)) - 0.055)
+
+
+def fbm2d(u, v, seed=1, octaves=4):
+    """Smooth tile-friendly multi-octave procedural noise using numpy."""
+    rng = np.random.default_rng(seed)
+    acc = np.zeros_like(u, dtype=np.float32)
+    amp = 0.55
+    freq = 1.0
+    for _ in range(octaves):
+        p1 = rng.uniform(0, math.tau)
+        p2 = rng.uniform(0, math.tau)
+        p3 = rng.uniform(0, math.tau)
+        ang = rng.uniform(0, math.pi)
+        ca, sa = math.cos(ang), math.sin(ang)
+        ru = (u * ca - v * sa) * freq
+        rv = (u * sa + v * ca) * freq
+        wave = (
+            np.sin(ru * 2.1 + p1) * np.cos(rv * 1.9 + p2)
+            + 0.5 * np.sin((ru + rv) * 1.7 + p3)
+        )
+        acc += wave * amp
+        freq *= 2.07
+        amp *= 0.52
+    return acc
+
+
+def load_image_rgba(path: Path, size: int):
+    """Load an image via Blender and return linear-ready RGB float32 array (size, size, 3)."""
+    if not path.exists():
+        return None
+    img = bpy.data.images.load(str(path), check_existing=False)
+    w, h = img.size[0], img.size[1]
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[..., :3]
+    bpy.data.images.remove(img)
+    # Resample with nearest/bilinear indexing to target size
+    yi = np.linspace(0, h - 1, size).astype(np.int32)
+    xi = np.linspace(0, w - 1, size).astype(np.int32)
+    return px[yi[:, None], xi[None, :]]
+
+
+def make_packed_image(name: str, rgb_srgb: np.ndarray):
+    h, w, _ = rgb_srgb.shape
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[..., :3] = np.clip(rgb_srgb, 0.0, 1.0)
+    img = bpy.data.images.new(name, width=w, height=h, alpha=False)
+    img.pixels.foreach_set(rgba.ravel())
+    img.pack()
+    return img
+
+
+def make_detail_texture(name: str, base_linear, kind: str):
+    """Synthesize a rich 128x128 organic PBR surface texture for arena props."""
+    sz = 128
+    y, x = np.mgrid[0:sz, 0:sz].astype(np.float32) / sz
+    seed = sum((i + 1) * ord(ch) for i, ch in enumerate(name))
+    u = x * math.tau
+    v = y * math.tau
+    n_broad = fbm2d(u, v, seed=seed, octaves=3)
+    n_fine = fbm2d(u * 3.0, v * 3.0, seed=seed + 17, octaves=3)
+    if kind == "wood":
+        grain = np.sin(x * 38.0 + n_broad * 2.8) * 0.10 + n_fine * 0.05
+        var = 1.0 + grain
+    elif kind == "bark":
+        ridges = np.sin(x * 52.0 + n_broad * 4.5) * 0.16 + n_fine * 0.09
+        var = 0.96 + ridges
+    elif kind == "moss":
+        tufts = n_broad * 0.16 + n_fine * 0.11
+        var = 1.0 + tufts
+    elif kind == "stone":
+        cracks = n_broad * 0.13 + np.abs(n_fine) * 0.09
+        var = 0.94 + cracks
+    elif kind == "metal":
+        brush = np.sin(y * 80.0 + n_broad * 1.4) * 0.04 + n_fine * 0.04
+        var = 1.0 + brush
+    else:
+        var = 1.0 + n_broad * 0.09 + n_fine * 0.05
+
+    base = np.asarray(base_linear[:3], dtype=np.float32)
+    rgb_lin = np.clip(base[None, None, :] * var[..., None], 0.0, 1.0)
+    if kind == "moss":
+        # Add subtle warm olive & dark emerald shifts so forest moss feels organic
+        shift = np.clip(n_broad * 0.5 + 0.5, 0.0, 1.0)
+        rgb_lin[..., 0] *= 0.86 + 0.28 * shift
+        rgb_lin[..., 1] *= 0.92 + 0.18 * (1.0 - shift)
+    elif kind == "wood":
+        rgb_lin[..., 0] *= 1.04
+        rgb_lin[..., 2] *= 0.90
+    return make_packed_image(f"Tex_{name}", linear_to_srgb(rgb_lin))
+
+
+def ensure_box_uvs(ob):
+    """Generate clean box-projected UVs on merged arena props so procedural textures wrap naturally."""
+    mesh = ob.data
+    if not mesh.uv_layers:
+        mesh.uv_layers.new(name="UVMap")
+    uv_layer = mesh.uv_layers.active
+    verts = mesh.vertices
+    for poly in mesh.polygons:
+        nx, ny, nz = abs(poly.normal.x), abs(poly.normal.y), abs(poly.normal.z)
+        for li in poly.loop_indices:
+            co = verts[mesh.loops[li].vertex_index].co
+            if nz >= nx and nz >= ny:
+                uv = (co.x * 2.2, co.y * 2.2)
+            elif nx >= ny:
+                uv = (co.y * 2.2, co.z * 2.2)
+            else:
+                uv = (co.x * 2.2, co.z * 2.2)
+            uv_layer.data[li].uv = uv
+
+
+def upgrade_arena_materials(biome_idx: int):
+    """Enhance Blender arena materials with procedural PBR textures + natural roughness + HDR accents."""
     for m in bpy.data.materials:
         if not m.use_nodes or not m.node_tree:
             continue
-        p = m.node_tree.nodes.get("Principled BSDF")
+        nt = m.node_tree
+        p = nt.nodes.get("Principled BSDF")
         if not p:
             continue
         n = m.name.lower()
         base = tuple(p.inputs["Base Color"].default_value[:3])
-        if any(k in n for k in ("iron", "steel", "metal", "frame", "pipe", "tank", "rig", "dish", "hull", "strut", "bar")):
-            p.inputs["Metallic"].default_value = 0.72
-            p.inputs["Roughness"].default_value = 0.34
+        kind = "generic"
+        if any(k in n for k in ("bark", "log")):
+            kind = "bark"
+            p.inputs["Metallic"].default_value = 0.0
+            p.inputs["Roughness"].default_value = 0.93
+        elif any(k in n for k in ("wood", "trim", "end", "plank")):
+            kind = "wood"
+            p.inputs["Metallic"].default_value = 0.0
+            p.inputs["Roughness"].default_value = 0.84
+        elif any(k in n for k in ("moss", "needle", "earth", "trail")):
+            kind = "moss"
+            p.inputs["Metallic"].default_value = 0.0
+            p.inputs["Roughness"].default_value = 0.95
+        elif any(k in n for k in ("stone", "shale", "rock", "basalt", "concrete", "sand")):
+            kind = "stone"
+            p.inputs["Metallic"].default_value = 0.04
+            p.inputs["Roughness"].default_value = 0.78 if "shale" in n else 0.88
+        elif any(k in n for k in ("iron", "steel", "metal", "frame", "pipe", "tank", "rig", "dish", "hull", "strut", "bar", "roof")):
+            kind = "metal"
+            p.inputs["Metallic"].default_value = 0.68 if "roof" not in n else 0.42
+            p.inputs["Roughness"].default_value = 0.36 if "roof" not in n else 0.52
         elif any(k in n for k in ("glass", "solar", "panel", "ice", "frost", "glacier", "crystal")):
-            p.inputs["Metallic"].default_value = 0.25 if "solar" in n else 0.08
+            kind = "stone"
+            p.inputs["Metallic"].default_value = 0.22 if "solar" in n else 0.06
             p.inputs["Roughness"].default_value = 0.16
-            if "glass" in n or "solar" in n:
+            if "glass" in n and biome_idx == 0:
+                # Warm cozy cabin lantern light inside Forest ranger hut windows
+                p.inputs["Emission Color"].default_value = (1.0, 0.72, 0.34, 1.0)
+                p.inputs["Emission Strength"].default_value = 1.45
+            elif "glass" in n or "solar" in n:
                 p.inputs["Emission Color"].default_value = (base[0] * 0.9, base[1] * 0.95, min(1.0, base[2] * 1.15), 1.0)
                 p.inputs["Emission Strength"].default_value = 0.55
         elif any(k in n for k in ("glow", "lava", "magma", "ember", "vent", "beacon", "light", "lamp", "window", "warm", "signal", "core")):
             p.inputs["Emission Color"].default_value = (*base, 1.0)
             p.inputs["Emission Strength"].default_value = 2.6
             p.inputs["Roughness"].default_value = 0.25
+            continue
+
+        # Attach rich micro-detail texture so surfaces never look like flat untextured plastic
+        if not p.inputs["Base Color"].is_linked:
+            img = make_detail_texture(f"b{biome_idx}_{m.name}", base, kind)
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image = img
+            nt.links.new(tex.outputs["Color"], p.inputs["Base Color"])
 
 
 def export_selected_glb(path: Path):
@@ -64,7 +215,7 @@ def export_selected_glb(path: Path):
         export_normals=True,
         export_materials="EXPORT",
         export_image_format="JPEG",
-        export_jpeg_quality=82,
+        export_jpeg_quality=84,
     )
     if "FINISHED" not in res:
         raise RuntimeError(f"GLB export failed for {path}")
@@ -93,15 +244,15 @@ def build_all_arenas():
             ns = runpy.run_path(str(script_path), run_name="__main__")
         finally:
             sys.argv = saved_argv
-        upgrade_arena_materials()
+        upgrade_arena_materials(biome_idx)
         models = ns.get("models", {})
         if not models:
-            # Fallback: grab every mesh object in scene
             for ob in list(bpy.data.objects):
                 if ob.type == "MESH":
                     kit = ob.name.split("_", 1)[-1].lower()
                     models[kit] = ob
         for kit_name, ob in models.items():
+            ensure_box_uvs(ob)
             bpy.ops.object.select_all(action="DESELECT")
             ob.hide_viewport = False
             ob.hide_render = False
@@ -112,20 +263,166 @@ def build_all_arenas():
             print(f"Exported arena kit: {out_path.name} ({out_path.stat().st_size // 1024} KB)")
 
 
-def terrain_height(biome: int, x: float, z: float) -> float:
-    edge = max(0.0, min(1.0, (math.hypot(x, z) - 2.6) / 6.0))
+def terrain_sample(biome: int, x: float, z: float, bounds: float = ARENA_BOUNDS) -> float:
+    """EXACT match of TerrainHeight.sample() in GameCore.kt."""
     if biome == 0:
-        return edge * (0.28 * math.sin(x * 0.14 + 0.5) * math.cos(z * 0.12 - 0.3) + 0.14 * math.sin((x + z) * 0.24))
-    if biome == 1:
-        return edge * 0.045 * math.sin(x * 0.18) * math.cos(z * 0.18)
-    if biome == 2:
-        return edge * (0.36 * math.sin(x * 0.11 + z * 0.06) + 0.14 * math.cos(z * 0.19 - x * 0.05))
-    if biome == 3:
-        return edge * (0.24 * math.sin(x * 0.13 - z * 0.09) + 0.10 * math.cos((x + z) * 0.22))
-    return edge * (0.34 * math.sin(x * 0.15) * math.cos(z * 0.15) + 0.16 * math.sin(x * 0.27 - z * 0.21))
+        h = math.sin(x * 0.065) * math.cos(z * 0.065) * 0.55 + math.sin((x + z) * 0.035) * 0.25
+    elif biome == 1:
+        h = math.sin(x * 0.05) * math.cos(z * 0.05) * 0.45 + math.sin(x * 0.11 - z * 0.08) * 0.18
+    elif biome == 2:
+        h = math.sin(x * 0.075 + math.cos(z * 0.04)) * 0.65 + math.cos(z * 0.06) * 0.28
+    elif biome == 3:
+        h = math.sin(x * 0.055) * math.sin(z * 0.055) * 0.50 - 0.30 * math.cos((x - z) * 0.04)
+    else:
+        h = math.sin(x * 0.08) * math.cos(z * 0.075) * 0.85 + math.sin((x - z) * 0.045) * 0.45
+    dist = max(abs(x), abs(z))
+    if dist > bounds:
+        extra = dist - bounds
+        h += extra * extra * 0.0042
+    return h
 
 
-def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emission_strength=0.0, alpha=1.0, texture_path=None, uv_repeat=1.0):
+def surface_height_with_layout(biome: int, x: float, z: float, obstacles, bounds: float = ARENA_BOUNDS) -> float:
+    """EXACT match of ArenaLayout.surfaceHeight() in GameCore.kt so every obstacle and character sits flush."""
+    height = terrain_sample(biome, x, z, bounds)
+    influence = 1.0
+    for o in obstacles:
+        rad = math.radians(o.get("yaw", 0.0))
+        c, s = math.cos(rad), math.sin(rad)
+        rx, rz = x - o["x"], z - o["z"]
+        lx = c * rx - s * rz
+        lz = s * rx + c * rz
+        dx = max(0.0, abs(lx) - o["width"] * 0.5)
+        dz = max(0.0, abs(lz) - o["depth"] * 0.5)
+        q = max(dx, dz) / 1.55
+        if q >= 1.0:
+            continue
+        base_y = terrain_sample(biome, o["x"], o["z"], bounds)
+        if q < 0.0001:
+            return base_y
+        ratio = (1.0 - q) / q
+        weight = ratio * ratio
+        height += base_y * weight
+        influence += weight
+    return height / influence
+
+
+def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_path: Path):
+    """Generate a high-res 1024x1024 organic non-repeating terrain texture with baked obstacle contact AO."""
+    sz = 1024
+    coords = np.linspace(-half, half, sz, dtype=np.float32)
+    wx, wz = np.meshgrid(coords, coords)  # (sz, sz) matching u=[0..1]->wx, v=[0..1]->wz
+
+    # Tile real photo/material detail seamlessly (but break up tiling with macro fBM & biome features!)
+    detail = load_image_rgba(base_tex_path, 256)
+    if detail is not None:
+        # Tile 8x8 across 1024x1024 using modular index with slight organic warp
+        u_idx = ((np.arange(sz) * 2) % 256).astype(np.int32)
+        v_idx = ((np.arange(sz) * 2) % 256).astype(np.int32)
+        tile_srgb = detail[v_idx[:, None], u_idx[None, :]]
+        tile_lin = srgb_to_linear(tile_srgb)
+    else:
+        tile_lin = np.full((sz, sz, 3), 0.35, dtype=np.float32)
+
+    n1 = fbm2d(wx * 0.14, wz * 0.14, seed=101 + biome * 19, octaves=4)
+    n2 = fbm2d(wx * 0.36, wz * 0.36, seed=313 + biome * 23, octaves=3)
+    n3 = fbm2d(wx * 0.85, wz * 0.85, seed=701 + biome * 29, octaves=2)
+    macro = np.clip(0.5 + 0.35 * n1 + 0.18 * n2, 0.0, 1.0)
+    micro = np.clip(0.5 + 0.45 * n3, 0.0, 1.0)
+
+    if biome == 0:
+        # FOREST CROSSING: Deep natural moss, rich woodland loam, autumn pine needles, winding dirt footpath
+        moss_col = np.array([0.14, 0.24, 0.11], dtype=np.float32)
+        needle_col = np.array([0.22, 0.19, 0.11], dtype=np.float32)
+        loam_col = np.array([0.11, 0.10, 0.07], dtype=np.float32)
+        dirt_col = np.array([0.34, 0.25, 0.16], dtype=np.float32)
+        pebble_col = np.array([0.42, 0.35, 0.25], dtype=np.float32)
+
+        # Modulate photo texture luminance to preserve natural micro-detail without green plastic tint
+        lum = (0.299 * tile_lin[..., 0] + 0.587 * tile_lin[..., 1] + 0.114 * tile_lin[..., 2])
+        lum = np.clip(0.68 + 0.65 * lum, 0.45, 1.35)[..., None]
+
+        # Organic mix of moss + pine needle beds + damp shaded loam
+        col = moss_col * (1.0 - macro[..., None]) + needle_col * macro[..., None]
+        loam_mask = np.clip((n2 - 0.15) * 1.4, 0.0, 0.65)[..., None]
+        col = col * (1.0 - loam_mask) + loam_col * loam_mask
+
+        # Natural meandering forest trails (main N-S trail + cross trail)
+        trail_x = np.sin(wz * 0.095) * 3.2 + np.sin(wz * 0.038 + 0.9) * 1.9
+        trail_w = 2.4 + 0.55 * np.sin(wz * 0.21 + n2)
+        d_main = np.abs(wx - trail_x) / trail_w
+        trail_z = np.cos(wx * 0.085) * 2.8 - 1.5
+        d_cross = np.abs(wz - trail_z) / (2.0 + 0.4 * np.cos(wx * 0.19))
+        d_trail = np.minimum(d_main, d_cross * 1.15)
+        trail_mask = np.clip(1.0 - (d_trail - 0.55) / 0.65, 0.0, 1.0) ** 1.6
+        dirt_mix = dirt_col * (0.78 + 0.35 * micro[..., None]) + pebble_col * (np.clip(n3 - 0.35, 0.0, 1.0)[..., None] * 0.5)
+        col = col * (1.0 - trail_mask[..., None]) + dirt_mix * trail_mask[..., None]
+
+        # Darken outer forest canopy edge smoothly (natural tree shade around perimeter!)
+        edge_r = np.hypot(wx, wz)
+        canopy_shade = np.clip((edge_r - 24.5) / 14.0, 0.0, 1.0)
+        col *= (1.0 - 0.48 * canopy_shade[..., None])
+        col *= lum
+    elif biome == 1:
+        # CITY DEPOT: Weathered asphalt + concrete yard + worn tactical gold road markings
+        asphalt = tile_lin * np.array([0.78, 0.82, 0.88], dtype=np.float32)
+        grime = np.array([0.11, 0.12, 0.14], dtype=np.float32)
+        col = asphalt * (0.82 + 0.30 * macro[..., None])
+        stain = np.clip((n2 - 0.22) * 1.2, 0.0, 0.42)[..., None]
+        col = col * (1.0 - stain) + grime * stain
+        # Painted amber road dashes along X=0 and Z=0 (naturally worn!)
+        stripe_col = np.array([0.82, 0.62, 0.22], dtype=np.float32)
+        in_x_dash = (np.abs(wx) < 0.22) & (np.abs(wz) < 30.0) & (((wz + 40.0) % 3.2) < 1.55)
+        in_z_dash = (np.abs(wz) < 0.22) & (np.abs(wx) < 30.0) & (np.abs(wx) > 2.4) & (((wx + 40.0) % 3.2) < 1.55)
+        wear = np.clip(0.55 + 0.45 * micro, 0.25, 1.0)
+        stripe_m = (in_x_dash | in_z_dash).astype(np.float32) * wear
+        col = col * (1.0 - stripe_m[..., None]) + stripe_col * stripe_m[..., None]
+    elif biome == 2:
+        # SOLAR DESERT: Warm wind-rippled ochre dunes + terracotta ridges
+        sand_a = tile_lin * np.array([0.96, 0.84, 0.66], dtype=np.float32)
+        sand_b = np.array([0.52, 0.32, 0.16], dtype=np.float32)
+        ripples = 0.5 + 0.5 * np.sin(wx * 1.4 + wz * 0.5 + n1 * 3.0)
+        col = sand_a * (0.84 + 0.22 * ripples[..., None])
+        col = col * (1.0 - 0.30 * macro[..., None]) + sand_b * (0.30 * macro[..., None])
+    elif biome == 3:
+        # GLACIER: Crisp snowdrifts + exposed translucent glacial blue ice
+        snow = tile_lin * np.array([0.86, 0.93, 1.0], dtype=np.float32)
+        ice = np.array([0.22, 0.48, 0.68], dtype=np.float32)
+        ice_patch = np.clip((n1 - 0.12) * 1.6, 0.0, 0.72)[..., None]
+        col = snow * (1.0 - ice_patch) + ice * ice_patch
+    else:
+        # VOLCANO: Charred dark basalt + warm ember ash + glowing fissures
+        basalt = tile_lin * np.array([0.46, 0.40, 0.40], dtype=np.float32)
+        ash = np.array([0.08, 0.06, 0.06], dtype=np.float32)
+        col = basalt * (1.0 - 0.45 * macro[..., None]) + ash * (0.45 * macro[..., None])
+        crack = np.clip(1.0 - np.abs(n2) * 8.5, 0.0, 1.0) * (np.hypot(wx, wz) > 8.0)
+        ember = np.array([1.0, 0.32, 0.05], dtype=np.float32)
+        col = col * (1.0 - crack[..., None] * 0.75) + ember * (crack[..., None] * 0.95)
+
+    # Bake soft ambient occlusion & dirt wear rings right underneath EVERY arena obstacle!
+    ao = np.ones((sz, sz), dtype=np.float32)
+    for o in obstacles:
+        rad = math.radians(o.get("yaw", 0.0))
+        c, s = math.cos(rad), math.sin(rad)
+        rx = wx - o["x"]
+        rz = wz - o["z"]
+        lx = c * rx - s * rz
+        lz = s * rx + c * rz
+        dx = np.maximum(0.0, np.abs(lx) - o["width"] * 0.48)
+        dz = np.maximum(0.0, np.abs(lz) - o["depth"] * 0.48)
+        dist = np.hypot(dx, dz)
+        shade = 1.0 - 0.52 * np.exp(-dist * 1.15)
+        ao = np.minimum(ao, shade)
+    col *= ao[..., None]
+
+    # Subtle natural boundary darkening outside playable radius 32m
+    outer = np.clip((np.maximum(np.abs(wx), np.abs(wz)) - 31.5) / 8.0, 0.0, 1.0)
+    col *= (1.0 - 0.38 * outer[..., None])
+
+    return make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(col))
+
+
+def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emission_strength=0.0, alpha=1.0, packed_image=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -139,41 +436,28 @@ def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emiss
     if alpha < 0.999:
         p.inputs["Alpha"].default_value = alpha
         m.blend_method = "BLEND"
-    if texture_path and Path(texture_path).exists():
-        img = bpy.data.images.load(str(texture_path))
-        img.pack()
+    if packed_image is not None:
         tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = img
-        if uv_repeat != 1.0:
-            coord = nt.nodes.new("ShaderNodeTexCoord")
-            mapping = nt.nodes.new("ShaderNodeMapping")
-            mapping.inputs["Scale"].default_value = (uv_repeat, uv_repeat, 1.0)
-            nt.links.new(coord.outputs["UV"], mapping.inputs["Vector"])
-            nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
-        # Multiply texture by tint color so biome grading matches Depot/Forest look
-        mix = nt.nodes.new("ShaderNodeMix")
-        mix.data_type = "RGBA"
-        mix.blend_type = "MULTIPLY"
-        mix.inputs["Factor"].default_value = 1.0
-        mix.inputs["B"].default_value = (*color, 1.0)
-        nt.links.new(tex.outputs["Color"], mix.inputs["A"])
-        nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
+        tex.image = packed_image
+        nt.links.new(tex.outputs["Color"], p.inputs["Base Color"])
     return m
 
 
 def build_grounds():
-    # Each biome gets a 78x78m displaced mesh matching TerrainHeight.at() + embedded tiled texture
     specs = [
-        (0, ART_DIR / "art" / "forest-ground.jpg", (0.76, 0.84, 0.72), 0.92, 16.0),
-        (1, ART_DIR / "vendor" / "materials" / "road-asphalt.png", (0.86, 0.88, 0.94), 0.84, 18.0),
-        (2, ART_DIR / "vendor" / "materials" / "dune-sand.png", (0.98, 0.88, 0.74), 0.90, 16.0),
-        (3, ART_DIR / "vendor" / "materials" / "snow-drift.png", (0.88, 0.95, 1.0), 0.52, 16.0),
-        (4, ART_DIR / "vendor" / "materials" / "volcanic-stone.png", (0.72, 0.62, 0.60), 0.86, 16.0),
+        (0, "Forest", ART_DIR / "art" / "forest-ground.jpg", 0.94),
+        (1, "City", ART_DIR / "vendor" / "materials" / "road-asphalt.png", 0.84),
+        (2, "Desert", ART_DIR / "vendor" / "materials" / "dune-sand.png", 0.91),
+        (3, "Glacier", ART_DIR / "vendor" / "materials" / "snow-drift.png", 0.50),
+        (4, "Volcano", ART_DIR / "vendor" / "materials" / "volcanic-stone.png", 0.86),
     ]
-    for biome, tex_path, tint, rough, uv_rep in specs:
+    for biome, folder, tex_path, rough in specs:
         clear_scene()
-        grid = 36
-        half = 40.0
+        layout_path = UNITY_ARENAS / folder / "layout.json"
+        obstacles = json.loads(layout_path.read_text()).get("obstacles", []) if layout_path.exists() else []
+
+        grid = 76
+        half = 42.0
         verts = []
         faces = []
         uvs = []
@@ -183,11 +467,10 @@ def build_grounds():
                 v = j / grid
                 wx = (u - 0.5) * half * 2.0
                 wz = (v - 0.5) * half * 2.0
-                # Blender Z-up -> glTF Y-up: Blender (x, y, z) maps to glTF (x, z, -y)
-                # So glTF (wx, wy, wz) corresponds to Blender (wx, -wz, wy)
-                wy = terrain_height(biome, wx, wz)
+                wy = surface_height_with_layout(biome, wx, wz, obstacles, ARENA_BOUNDS)
+                # Blender (x, y, z) -> glTF (x, z, -y), so glTF (wx, wy, wz) == Blender (wx, -wz, wy)
                 verts.append((wx, -wz, wy))
-                uvs.append((u * uv_rep, v * uv_rep))
+                uvs.append((u, v))
         for j in range(grid):
             for i in range(grid):
                 a = j * (grid + 1) + i
@@ -195,77 +478,57 @@ def build_grounds():
                 c = a + (grid + 1) + 1
                 d = a + (grid + 1)
                 faces.append((a, b, c, d))
+
         mesh = bpy.data.meshes.new(f"Ground_{biome}")
         mesh.from_pydata(verts, [], faces)
         uv_layer = mesh.uv_layers.new(name="UVMap")
         for poly in mesh.polygons:
             poly.use_smooth = True
-            for loop_idx in poly.loop_indices:
-                v_idx = mesh.loops[loop_idx].vertex_index
-                uv_layer.data[loop_idx].uv = uvs[v_idx]
+            for li in poly.loop_indices:
+                vi = mesh.loops[li].vertex_index
+                uv_layer.data[li].uv = uvs[vi]
         mesh.update()
-        mat = make_pbr_mat(f"GroundMat_{biome}", tint, metallic=0.04, roughness=rough, texture_path=tex_path, uv_repeat=1.0)
+
+        ground_img = build_organic_ground_texture(biome, half, obstacles, tex_path)
+        mat = make_pbr_mat(f"GroundMat_{biome}", (1.0, 1.0, 1.0), metallic=0.02, roughness=rough, packed_image=ground_img)
         mesh.materials.append(mat)
         ob = bpy.data.objects.new(f"Ground_{biome}", mesh)
         bpy.context.collection.objects.link(ob)
 
-        # Add tactical arena perimeter boundary markings + City road dashes / Volcano lava cracks
-        extra_objs = [ob]
-        if biome == 1:
-            stripe_mat = make_pbr_mat("RoadStripe", (0.94, 0.78, 0.34), roughness=0.65, emission=(0.94, 0.74, 0.28), emission_strength=0.35)
-            for k in range(-9, 10):
-                bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, -k * 3.0, 0.055))
-                s = bpy.context.object
-                s.scale = (0.28, 1.55, 1.0)
-                s.data.materials.append(stripe_mat)
-                extra_objs.append(s)
-            for k in range(-9, 10):
-                if abs(k) <= 1:
-                    continue
-                bpy.ops.mesh.primitive_plane_add(size=1.0, location=(k * 3.0, 0.0, 0.055))
-                s = bpy.context.object
-                s.scale = (1.55, 0.28, 1.0)
-                s.data.materials.append(stripe_mat)
-                extra_objs.append(s)
-        elif biome == 4:
-            lava_mat = make_pbr_mat("LavaCrack", (1.0, 0.36, 0.08), roughness=0.3, emission=(1.0, 0.38, 0.06), emission_strength=2.8)
-            for angle_deg in (22, 118, 212, 305):
-                ang = math.radians(angle_deg)
-                cx = math.cos(ang) * 14.0
-                cz = math.sin(ang) * 14.0
-                bpy.ops.mesh.primitive_plane_add(size=1.0, location=(cx, -cz, terrain_height(4, cx, cz) + 0.07))
-                s = bpy.context.object
-                s.scale = (7.5, 0.42, 1.0)
-                s.rotation_euler.z = -ang
-                s.data.materials.append(lava_mat)
-                extra_objs.append(s)
-
-        # Tactical glowing arena ring at radius 31m
-        ring_colors = [
-            (0.35, 0.85, 0.48),
-            (0.95, 0.74, 0.30),
-            (0.98, 0.68, 0.26),
-            (0.45, 0.86, 1.0),
-            (1.0, 0.38, 0.14),
-        ]
-        rc = ring_colors[biome]
-        ring_mat = make_pbr_mat(f"BorderRing_{biome}", rc, roughness=0.3, emission=rc, emission_strength=1.9)
-        bpy.ops.mesh.primitive_torus_add(major_radius=31.2, minor_radius=0.14, major_segments=64, minor_segments=8, location=(0, 0, 0.22))
-        ring = bpy.context.object
-        ring.data.materials.append(ring_mat)
-        extra_objs.append(ring)
-
         bpy.ops.object.select_all(action="DESELECT")
-        for o in extra_objs:
-            o.select_set(True)
+        ob.select_set(True)
         bpy.context.view_layer.objects.active = ob
         out_path = OUT_MODELS / f"ground_{biome}.glb"
         export_selected_glb(out_path)
-        print(f"Exported ground: {out_path.name} ({out_path.stat().st_size // 1024} KB)")
+        print(f"Exported organic ground: {out_path.name} ({out_path.stat().st_size // 1024} KB)")
+
+
+def build_hub_pedestal():
+    """Sleek dark brushed titanium tactical hangar pedestal for 3D Hub hero showcase."""
+    clear_scene()
+    base_m = make_pbr_mat("PedestalBase", (0.07, 0.09, 0.13), metallic=0.72, roughness=0.38)
+    trim_m = make_pbr_mat("PedestalTrim", (0.85, 0.65, 0.25), metallic=0.88, roughness=0.26, emission=(0.95, 0.72, 0.26), emission_strength=1.4)
+    floor_m = make_pbr_mat("HangarFloor", (0.04, 0.055, 0.08), metallic=0.35, roughness=0.52)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.42, depth=0.14, location=(0, 0, -0.07))
+    ped = bpy.context.object
+    ped.data.materials.append(base_m)
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.44, minor_radius=0.028, major_segments=48, minor_segments=10, location=(0, 0, 0.005))
+    rim = bpy.context.object
+    rim.data.materials.append(trim_m)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=8.5, depth=0.04, location=(0, 0, -0.16))
+    fl = bpy.context.object
+    fl.data.materials.append(floor_m)
+
+    bpy.ops.object.select_all(action="SELECT")
+    export_selected_glb(OUT_MODELS / "hub_pedestal.glb")
+    print("Exported hub_pedestal.glb")
 
 
 def build_vfx_and_pickups():
-    # 1. XP Crystal (golden octahedral crystal with strong HDR emission for Filament Bloom)
+    # 1. XP Crystal
     clear_scene()
     m = make_pbr_mat("XpCrystal", (1.0, 0.82, 0.24), metallic=0.35, roughness=0.18, emission=(1.0, 0.76, 0.16), emission_strength=2.6)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.28, location=(0, 0, 0.42))
@@ -275,7 +538,7 @@ def build_vfx_and_pickups():
     ob.select_set(True)
     export_selected_glb(OUT_MODELS / "xp_crystal.glb")
 
-    # 2. Fusion Cell (cyan HDR plasma core + gold outer gyro ring)
+    # 2. Fusion Cell
     clear_scene()
     core_m = make_pbr_mat("FusionCore", (0.28, 0.92, 1.0), metallic=0.1, roughness=0.12, emission=(0.24, 0.90, 1.0), emission_strength=3.6)
     ring_m = make_pbr_mat("FusionRing", (0.96, 0.76, 0.28), metallic=0.88, roughness=0.22, emission=(0.95, 0.70, 0.20), emission_strength=0.9)
@@ -291,25 +554,25 @@ def build_vfx_and_pickups():
 
     # 3. Hero tactical cyan ground ring
     clear_scene()
-    m = make_pbr_mat("HeroRing", (0.26, 0.88, 1.0), roughness=0.2, emission=(0.26, 0.88, 1.0), emission_strength=2.4, alpha=0.82)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.86, minor_radius=0.045, major_segments=40, minor_segments=8, location=(0, 0, 0.05))
+    m = make_pbr_mat("HeroRing", (0.26, 0.88, 1.0), roughness=0.2, emission=(0.26, 0.88, 1.0), emission_strength=2.2, alpha=0.78)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.82, minor_radius=0.04, major_segments=40, minor_segments=8, location=(0, 0, 0.05))
     ob = bpy.context.object
     ob.scale = (1.0, 1.0, 0.22)
     ob.data.materials.append(m)
     ob.select_set(True)
     export_selected_glb(OUT_MODELS / "hero_ring.glb")
 
-    # 4. VFX Shockwave / Pulse Ring (unit radius=1.0, bright gold/cyan)
+    # 4. VFX Shockwave Ring
     clear_scene()
-    m = make_pbr_mat("VfxRing", (1.0, 0.82, 0.36), roughness=0.15, emission=(1.0, 0.78, 0.28), emission_strength=3.4, alpha=0.86)
-    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.065, major_segments=36, minor_segments=8, location=(0, 0, 0.08))
+    m = make_pbr_mat("VfxRing", (1.0, 0.82, 0.36), roughness=0.15, emission=(1.0, 0.78, 0.28), emission_strength=3.2, alpha=0.84)
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.06, major_segments=36, minor_segments=8, location=(0, 0, 0.08))
     ob = bpy.context.object
     ob.scale = (1.0, 1.0, 0.25)
     ob.data.materials.append(m)
     ob.select_set(True)
     export_selected_glb(OUT_MODELS / "vfx_ring.glb")
 
-    # 5. Boss Crimson Danger Zone (unit radius=1.0 translucent disc + bright outer rim)
+    # 5. Boss Crimson Danger Zone
     clear_scene()
     disc_m = make_pbr_mat("BossDisc", (0.95, 0.16, 0.16), roughness=0.4, emission=(0.95, 0.14, 0.14), emission_strength=1.5, alpha=0.34)
     rim_m = make_pbr_mat("BossRim", (1.0, 0.30, 0.22), roughness=0.2, emission=(1.0, 0.26, 0.18), emission_strength=3.4, alpha=0.92)
@@ -323,34 +586,15 @@ def build_vfx_and_pickups():
     bpy.ops.object.select_all(action="SELECT")
     export_selected_glb(OUT_MODELS / "boss_zone.glb")
 
-    # 6. Laser Tracer Beam (unit length=1 along +Y in Blender -> -Z in glTF, centered at origin)
+    # 6. Laser Tracer Beam
     clear_scene()
-    m = make_pbr_mat("LaserBeam", (1.0, 0.90, 0.55), roughness=0.1, emission=(1.0, 0.84, 0.38), emission_strength=4.8)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.055, depth=1.0, location=(0, 0, 0))
+    m = make_pbr_mat("LaserBeam", (1.0, 0.90, 0.55), roughness=0.1, emission=(1.0, 0.84, 0.38), emission_strength=4.6)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.052, depth=1.0, location=(0, 0, 0))
     ob = bpy.context.object
     ob.rotation_euler.x = math.radians(90)
     ob.data.materials.append(m)
     ob.select_set(True)
     export_selected_glb(OUT_MODELS / "vfx_beam.glb")
-
-    # 7. Player Projectile (elongated HDR gold/amber bolt)
-    clear_scene()
-    m = make_pbr_mat("ProjPlayer", (1.0, 0.86, 0.34), roughness=0.12, emission=(1.0, 0.78, 0.22), emission_strength=4.5)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.16, location=(0, 0, 0))
-    ob = bpy.context.object
-    ob.scale = (0.72, 2.4, 0.72)
-    ob.data.materials.append(m)
-    ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "proj_player.glb")
-
-    # 8. Enemy Projectile (bright magenta/crimson plasma orb)
-    clear_scene()
-    m = make_pbr_mat("ProjEnemy", (1.0, 0.24, 0.32), roughness=0.12, emission=(1.0, 0.18, 0.28), emission_strength=4.2)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.22, location=(0, 0, 0))
-    ob = bpy.context.object
-    ob.data.materials.append(m)
-    ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "proj_enemy.glb")
 
     print("Exported all VFX & pickup GLBs successfully.")
 
@@ -358,5 +602,6 @@ def build_vfx_and_pickups():
 if __name__ == "__main__":
     build_all_arenas()
     build_grounds()
+    build_hub_pedestal()
     build_vfx_and_pickups()
-    print("ALL FILAMENT ASSETS READY.")
+    print("ALL ORGANIC FILAMENT ASSETS READY.")
