@@ -1409,7 +1409,7 @@ fun ExtractPreviewDialog(
                     )
                 }
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = currentZoom > 1.05f,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
