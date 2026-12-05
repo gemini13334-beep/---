@@ -1,0 +1,5 @@
+-keep class org.orderarchive.pilot.** { *; }
+-dontwarn org.apache.poi.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn javax.xml.**
+-dontwarn java.awt.**
