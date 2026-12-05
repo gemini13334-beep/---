@@ -1,0 +1,1411 @@
+package com.onemore.arcade.filament.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import kotlin.math.*
+
+data class Vec2(val x: Float = 0f, val y: Float = 0f) {
+    fun lengthSquared(): Float = x * x + y * y
+    fun length(): Float = sqrt(lengthSquared())
+    fun normalized(): Vec2 {
+        val len = length()
+        return if (len > 1e-6f) Vec2(x / len, y / len) else Zero
+    }
+    operator fun plus(o: Vec2) = Vec2(x + o.x, y + o.y)
+    operator fun minus(o: Vec2) = Vec2(x - o.x, y - o.y)
+    operator fun times(s: Float) = Vec2(x * s, y * s)
+    operator fun unaryMinus() = Vec2(-x, -y)
+
+    companion object {
+        val Zero = Vec2(0f, 0f)
+        val UnitX = Vec2(1f, 0f)
+        val UnitY = Vec2(0f, 1f)
+        fun dot(a: Vec2, b: Vec2): Float = a.x * b.x + a.y * b.y
+        fun distance(a: Vec2, b: Vec2): Float = (a - b).length()
+        fun distanceSquared(a: Vec2, b: Vec2): Float = (a - b).lengthSquared()
+        fun lerp(a: Vec2, b: Vec2, t: Float): Vec2 = Vec2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+    }
+}
+
+enum class RunMode { Endless, Sprint, Gate }
+enum class RunFocus { Neutral, Assault, Endurance, Scavenge }
+enum class ActorKind { Enemy, Fast, Armored, Overlord, Crystal, Inferno, Crate, Experience, FusionCell, Vehicle }
+enum class BossAttackShape { Pulse, Corridor, TargetedPulse, Ring, Cross }
+
+data class HeroSpec(
+    val id: Int,
+    val name: String,
+    val model: String,
+    val color: String,
+    val cost: Int,
+    val health: Float,
+    val moveBonus: Float,
+    val magnet: Float,
+    val power: Int
+)
+
+data class AbilitySpec(
+    val id: Int,
+    val name: String,
+    val description: String,
+    val rarity: Int
+)
+
+data class StatsDelta(
+    var damage: Int = 0,
+    var blast: Int = 0,
+    var power: Int = 0,
+    var reach: Float = 0f,
+    var magnet: Float = 0f,
+    var speed: Float = 0f,
+    var regen: Float = 0f,
+    var armor: Float = 0f,
+    var health: Float = 0f
+)
+
+data class RecipeSpec(
+    val id: Int,
+    val name: String,
+    val description: String,
+    val cost: Int,
+    val ingredients: IntArray,
+    val stats: StatsDelta
+)
+
+data class BiomeSpec(
+    val id: Int,
+    val name: String,
+    val sun: String,
+    val surface: String,
+    val fog: String
+)
+
+data class ShotSpec(
+    val id: Int,
+    val core: String,
+    val halo: String,
+    val shape: Int,
+    val recoil: Float
+)
+
+data class Catalog(
+    val heroes: List<HeroSpec>,
+    val abilities: List<AbilitySpec>,
+    val recipes: List<RecipeSpec>,
+    val biomes: List<BiomeSpec>,
+    val shotStyles: List<ShotSpec>,
+    val gateLevels: IntArray,
+    val defaultHero: Int,
+    val bounds: Float
+) {
+    fun recipe(id: Int): RecipeSpec? = recipes.firstOrNull { it.id == id }
+    fun shot(id: Int): ShotSpec = shotStyles.firstOrNull { it.id == id } ?: shotStyles.first()
+
+    companion object {
+        fun parse(jsonText: String): Catalog {
+            val root = JSONObject(jsonText)
+            val heroes = buildList {
+                val arr = root.getJSONArray("heroes")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        HeroSpec(
+                            id = o.getInt("id"),
+                            name = o.getString("name"),
+                            model = o.getString("model"),
+                            color = o.getString("color"),
+                            cost = o.getInt("cost"),
+                            health = o.getDouble("health").toFloat(),
+                            moveBonus = o.getDouble("moveBonus").toFloat(),
+                            magnet = o.getDouble("magnet").toFloat(),
+                            power = o.getInt("power")
+                        )
+                    )
+                }
+            }
+            val abilities = buildList {
+                val arr = root.getJSONArray("abilities")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        AbilitySpec(
+                            id = o.getInt("id"),
+                            name = o.getString("name"),
+                            description = o.getString("description"),
+                            rarity = o.getInt("rarity")
+                        )
+                    )
+                }
+            }
+            val recipes = buildList {
+                val arr = root.getJSONArray("recipes")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val ingArr = o.getJSONArray("ingredients")
+                    val ing = IntArray(ingArr.length()) { ingArr.getInt(it) }
+                    val st = o.getJSONObject("stats")
+                    add(
+                        RecipeSpec(
+                            id = o.getInt("id"),
+                            name = o.getString("name"),
+                            description = o.getString("description"),
+                            cost = o.getInt("cost"),
+                            ingredients = ing,
+                            stats = StatsDelta(
+                                damage = st.optInt("damage", 0),
+                                blast = st.optInt("blast", 0),
+                                power = st.optInt("power", 0),
+                                reach = st.optDouble("reach", 0.0).toFloat(),
+                                magnet = st.optDouble("magnet", 0.0).toFloat(),
+                                speed = st.optDouble("speed", 0.0).toFloat(),
+                                regen = st.optDouble("regen", 0.0).toFloat(),
+                                armor = st.optDouble("armor", 0.0).toFloat(),
+                                health = st.optDouble("health", 0.0).toFloat()
+                            )
+                        )
+                    )
+                }
+            }
+            val biomes = buildList {
+                val arr = root.getJSONArray("biomes")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        BiomeSpec(
+                            id = o.getInt("id"),
+                            name = o.getString("name"),
+                            sun = o.getString("sun"),
+                            surface = o.getString("surface"),
+                            fog = o.getString("fog")
+                        )
+                    )
+                }
+            }
+            val shotStyles = buildList {
+                val arr = root.getJSONArray("shotStyles")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        ShotSpec(
+                            id = o.getInt("id"),
+                            core = o.getString("core"),
+                            halo = o.getString("halo"),
+                            shape = o.getInt("shape"),
+                            recoil = o.getDouble("recoil").toFloat()
+                        )
+                    )
+                }
+            }
+            val gateArr = root.getJSONArray("gateLevels")
+            val gates = IntArray(gateArr.length()) { gateArr.getInt(it) }
+            return Catalog(
+                heroes = heroes,
+                abilities = abilities,
+                recipes = recipes,
+                biomes = biomes,
+                shotStyles = shotStyles,
+                gateLevels = gates,
+                defaultHero = root.getInt("defaultHero"),
+                bounds = root.getDouble("bounds").toFloat()
+            )
+        }
+    }
+}
+
+object TerrainHeight {
+    fun sample(biome: Int, x: Float, z: Float, bounds: Float): Float {
+        var h = when (biome) {
+            0 -> (sin(x * 0.065) * cos(z * 0.065) * 0.55 + sin((x + z) * 0.035) * 0.25).toFloat()
+            1 -> (sin(x * 0.05) * cos(z * 0.05) * 0.45 + sin(x * 0.11 - z * 0.08) * 0.18).toFloat()
+            2 -> (sin(x * 0.075 + cos(z * 0.04)) * 0.65 + cos(z * 0.06) * 0.28).toFloat()
+            3 -> (sin(x * 0.055) * sin(z * 0.055) * 0.50 - 0.30 * cos((x - z) * 0.04)).toFloat()
+            else -> (sin(x * 0.08) * cos(z * 0.075) * 0.85 + sin((x - z) * 0.045) * 0.45).toFloat()
+        }
+        val dist = max(abs(x), abs(z))
+        if (dist > bounds) {
+            val extra = dist - bounds
+            h += extra * extra * 0.0042f
+        }
+        return h
+    }
+}
+
+class ArenaObstacle(
+    val kit: String,
+    val x: Float,
+    val z: Float,
+    val width: Float,
+    val depth: Float,
+    val height: Float,
+    val yaw: Float
+) {
+    private val rad = yaw * (PI.toFloat() / 180f)
+    private val c = cos(rad)
+    private val s = sin(rad)
+
+    fun half(radius: Float) = Vec2(width * 0.5f + radius, depth * 0.5f + radius)
+    fun toLocalDir(d: Vec2) = Vec2(c * d.x - s * d.y, s * d.x + c * d.y)
+    fun toWorldDir(d: Vec2) = Vec2(c * d.x + s * d.y, -s * d.x + c * d.y)
+    fun toLocal(p: Vec2) = toLocalDir(Vec2(p.x - x, p.y - z))
+    fun toWorld(p: Vec2) = toWorldDir(p) + Vec2(x, z)
+    fun contains(p: Vec2, radius: Float): Boolean {
+        val local = toLocal(p)
+        val h = half(radius)
+        return abs(local.x) < h.x && abs(local.y) < h.y
+    }
+}
+
+data class ArenaSpawn(val x: Float, val z: Float, val role: Int) {
+    val point: Vec2 get() = Vec2(x, z)
+}
+
+class ArenaLayout(
+    val biome: Int,
+    val obstacles: List<ArenaObstacle>,
+    val spawns: List<ArenaSpawn>
+) {
+    fun surfaceHeight(x: Float, z: Float, limit: Float): Float {
+        var height = TerrainHeight.sample(biome, x, z, limit).toDouble()
+        var influence = 1.0
+        for (o in obstacles) {
+            val local = o.toLocal(Vec2(x, z))
+            val dx = max(0f, abs(local.x) - o.width * 0.5f)
+            val dz = max(0f, abs(local.y) - o.depth * 0.5f)
+            val q = max(dx, dz) / 1.55f
+            if (q >= 1f) continue
+            val baseY = TerrainHeight.sample(biome, o.x, o.z, limit)
+            if (q < 0.0001f) return baseY
+            val ratio = (1.0 - q) / q
+            val weight = ratio * ratio
+            height += baseY * weight
+            influence += weight
+        }
+        return (height / influence).toFloat()
+    }
+
+    fun isFree(point: Vec2, radius: Float): Boolean {
+        for (o in obstacles) if (o.contains(point, radius)) return false
+        return true
+    }
+
+    fun findFree(point: Vec2, radius: Float, limit: Float): Vec2 {
+        if (isFree(point, radius)) return point
+        for (r in 1..24) {
+            for (n in 0 until 8) {
+                val a = n * PI / 4.0
+                val p = point + Vec2(cos(a).toFloat(), sin(a).toFloat()) * (0.5f * r)
+                if (abs(p.x) <= limit && abs(p.y) <= limit && isFree(p, radius)) return p
+            }
+        }
+        return Vec2.Zero
+    }
+
+    private data class HitInfo(val obstacle: ArenaObstacle, val fraction: Float, val normal: Vec2)
+
+    private fun hit(from: Vec2, delta: Vec2, radius: Float): HitInfo? {
+        if (delta.lengthSquared() < 1e-12f) return null
+        var bestObs: ArenaObstacle? = null
+        var bestT = 1f
+        var bestN = Vec2.Zero
+        for (o in obstacles) {
+            val h = o.half(radius)
+            val lf = o.toLocal(from)
+            val ld = o.toLocalDir(delta)
+            var near = 0f
+            var far = 1f
+            var axis = Vec2.Zero
+            fun slab(p: Float, d: Float, lo: Float, hi: Float, ax: Vec2): Boolean {
+                if (abs(d) < 1e-7f) return p > lo && p < hi
+                var a = (lo - p) / d
+                var b = (hi - p) / d
+                var useAxis = ax
+                if (a > b) { val tmp = a; a = b; b = tmp } else useAxis = -ax
+                if (a >= near) { near = a; axis = useAxis }
+                far = min(far, b)
+                return near < far && far > 0f
+            }
+            if (slab(lf.x, ld.x, -h.x, h.x, Vec2.UnitX) &&
+                slab(lf.y, ld.y, -h.y, h.y, Vec2.UnitY) &&
+                near < bestT && axis != Vec2.Zero
+            ) {
+                bestObs = o
+                bestT = near
+                bestN = o.toWorldDir(axis)
+            }
+        }
+        return bestObs?.let { HitInfo(it, bestT, bestN) }
+    }
+
+    fun blocks(from: Vec2, to: Vec2, radius: Float = 0f): Boolean = hit(from, to - from, radius) != null
+
+    fun move(start: Vec2, disp: Vec2, radius: Float, corners: MutableList<Pair<Vec2, Float>>? = null): Vec2 {
+        var from = start
+        var displacement = disp
+        var used = 0f
+        for (contact in 0 until 3) {
+            if (displacement.lengthSquared() <= 1e-10f) break
+            val h = hit(from, displacement, radius) ?: return from + displacement
+            val before = max(0f, h.fraction - 0.003f / displacement.length())
+            from += displacement * before
+            if (corners != null) {
+                used += (1f - used) * h.fraction
+                corners.add(from to used)
+            }
+            displacement *= (1f - h.fraction)
+            val inward = Vec2.dot(displacement, h.normal)
+            if (inward < 0f) displacement -= h.normal * inward
+        }
+        return from
+    }
+
+    fun steer(from: Vec2, target: Vec2, distance: Float, radius: Float): Vec2 {
+        var route = target - from
+        if (route.lengthSquared() <= 1e-9f) return from
+        val blocker = hit(from, route, radius)?.obstacle
+        if (blocker != null) {
+            val half = blocker.half(radius + 0.16f)
+            var best = Float.MAX_VALUE
+            var waypoint = from
+            fun corner(i: Int) = blocker.toWorld(Vec2(if ((i and 1) == 0) -half.x else half.x, if ((i and 2) == 0) -half.y else half.y))
+            fun clearsFirst(p: Vec2) = hit(p, target - p, radius)?.obstacle != blocker
+            for (i in 0 until 4) {
+                val p = corner(i)
+                if (Vec2.distanceSquared(p, from) < 0.0025f || blocks(from, p, radius)) continue
+                var rest = Vec2.distance(p, target)
+                if (!clearsFirst(p)) {
+                    rest = Float.MAX_VALUE
+                    for (j in 0 until 4) {
+                        if (j == i) continue
+                        val q = corner(j)
+                        if (clearsFirst(q) && !blocks(p, q, radius))
+                            rest = min(rest, Vec2.distance(p, q) + Vec2.distance(q, target))
+                    }
+                }
+                val score = Vec2.distance(from, p) + rest
+                if (score < best) { best = score; waypoint = p }
+            }
+            if (best < Float.MAX_VALUE) route = waypoint - from
+        }
+        return move(from, route.normalized() * min(route.length(), distance), radius)
+    }
+
+    companion object {
+        fun parse(jsonText: String): ArenaLayout {
+            val root = JSONObject(jsonText)
+            val obsArr = root.getJSONArray("obstacles")
+            val obs = buildList {
+                for (i in 0 until obsArr.length()) {
+                    val o = obsArr.getJSONObject(i)
+                    add(
+                        ArenaObstacle(
+                            kit = o.getString("kit"),
+                            x = o.getDouble("x").toFloat(),
+                            z = o.getDouble("z").toFloat(),
+                            width = o.getDouble("width").toFloat(),
+                            depth = o.getDouble("depth").toFloat(),
+                            height = o.getDouble("height").toFloat(),
+                            yaw = o.optDouble("yaw", 0.0).toFloat()
+                        )
+                    )
+                }
+            }
+            val spArr = root.getJSONArray("spawns")
+            val sp = buildList {
+                for (i in 0 until spArr.length()) {
+                    val s = spArr.getJSONObject(i)
+                    add(ArenaSpawn(s.getDouble("x").toFloat(), s.getDouble("z").toFloat(), s.getInt("role")))
+                }
+            }
+            return ArenaLayout(root.getInt("biome"), obs, sp)
+        }
+    }
+}
+
+data class BossProfile(
+    val name: String,
+    val kind: ActorKind,
+    val shape: BossAttackShape,
+    val baseHealth: Int,
+    val moveSpeed: Float,
+    val windup: Float,
+    val cooldown: Float,
+    val damage: Float,
+    val triggerRadius: Float,
+    val reach: Float = 0f,
+    val halfWidth: Float = 0f,
+    val inner: Float = 0f,
+    val outer: Float = 0f
+) {
+    fun health(stage: Int, gateRank: Int = -1): Int =
+        baseHealth + stage.coerceIn(0, 100) * 4 + gateRank.coerceIn(0, 6) * 12
+}
+
+data class BossTelegraph(
+    val shape: BossAttackShape,
+    val center: Vec2,
+    val heading: Vec2,
+    val reach: Float,
+    val halfWidth: Float,
+    val inner: Float,
+    val outer: Float
+) {
+    val right: Vec2 get() = Vec2(heading.y, -heading.x)
+
+    fun contains(p: Vec2): Boolean {
+        val delta = p - center
+        val d2 = delta.lengthSquared()
+        return when (shape) {
+            BossAttackShape.Pulse, BossAttackShape.TargetedPulse -> d2 <= outer * outer
+            BossAttackShape.Ring -> d2 >= inner * inner && d2 <= outer * outer
+            BossAttackShape.Corridor -> {
+                val f = Vec2.dot(delta, heading)
+                f >= 0f && f <= reach && abs(Vec2.dot(delta, right)) <= halfWidth
+            }
+            BossAttackShape.Cross -> {
+                val x = abs(Vec2.dot(delta, right))
+                val z = abs(Vec2.dot(delta, heading))
+                (x <= halfWidth && z <= reach) || (x <= reach && z <= halfWidth)
+            }
+        }
+    }
+}
+
+object BossRules {
+    private val profiles = listOf(
+        BossProfile("Лесной страж", ActorKind.Overlord, BossAttackShape.Pulse, 24, 1.5f, 0.90f, 4f, 24f, 3.45f, outer = 3.6f),
+        BossProfile("Начальник депо", ActorKind.Overlord, BossAttackShape.Corridor, 26, 1.6f, 1.05f, 4.3f, 27f, 7.1f, reach = 7.5f, halfWidth = 1.25f),
+        BossProfile("Песчаный охотник", ActorKind.Overlord, BossAttackShape.TargetedPulse, 25, 1.75f, 1.0f, 3.8f, 22f, 9f, outer = 2.35f),
+        BossProfile("Полярный страж", ActorKind.Crystal, BossAttackShape.Ring, 30, 1.4f, 1.2f, 4.6f, 28f, 5.55f, inner = 2.15f, outer = 5.65f),
+        BossProfile("Сердце вулкана", ActorKind.Inferno, BossAttackShape.Cross, 36, 1.45f, 1.3f, 4.75f, 31f, 6.15f, reach = 6.25f, halfWidth = 1.1f)
+    )
+    fun forBiome(biome: Int): BossProfile = profiles[biome.coerceIn(0, profiles.lastIndex)]
+    fun telegraph(profile: BossProfile, bossPos: Vec2, playerPos: Vec2): BossTelegraph {
+        val delta = playerPos - bossPos
+        val aim = if (delta.lengthSquared() > 0.0001f) delta.normalized() else Vec2.UnitY
+        val anchor = if (profile.shape == BossAttackShape.TargetedPulse) playerPos else bossPos
+        return BossTelegraph(profile.shape, anchor, aim, profile.reach, profile.halfWidth, profile.inner, profile.outer)
+    }
+}
+
+data class RunReward(
+    val combat: Int = 0,
+    val survival: Int = 0,
+    val objective: Int = 0,
+    val firstGate: Int = 0,
+    val hunterXp: Int = 0,
+    val countsForQuests: Boolean = false
+) {
+    val credits: Int get() = combat + survival + objective + firstGate
+}
+
+object EconomyRules {
+    const val SprintSeconds = 60
+    const val GateSeconds = 120
+    const val MaxHunterLevel = 1000
+    const val MaxStatPoints = 3000
+    const val MaxQuestTier = 1000
+    const val StartingCharge = 12
+    const val MaxCharge = 99
+    const val PaidSynthesisRanks = 3
+    private val questBases = intArrayOf(20, 3, 5000)
+    private val statCaps = intArrayOf(100, 100, 80, 75, 70)
+
+    fun statCap(stat: Int): Int = statCaps[stat.coerceIn(0, statCaps.lastIndex)]
+    fun heroPrice(hero: HeroSpec): Int = if (hero.cost <= 0) 0 else (60 + hero.cost * 3 / 5 + 2) / 5 * 5
+    fun craftPrice(recipe: RecipeSpec, rank: Int): Int =
+        18 + ((recipe.cost - 300) / 12).coerceIn(0, 20) + rank.coerceIn(0, PaidSynthesisRanks) * 8
+    fun hunterThreshold(level: Int): Int =
+        if (level >= MaxHunterLevel) MaxHunterLevel * 100
+        else if (level <= 20) 65 + max(1, level) * 45 else 965 + (level - 20) * 70
+    fun questTarget(index: Int, claimed: Long): Long {
+        val tier = claimed.coerceIn(0L, MaxQuestTier.toLong())
+        return questBases[index] * (1L + tier + tier / 5L)
+    }
+    fun questCredits(index: Int, claimed: Long): Int = (50 + index * 10) + 12 * claimed.coerceIn(0L, 20L).toInt()
+    fun questXp(index: Int, claimed: Long): Int = (110 + index * 15) + 30 * claimed.coerceIn(0L, 40L).toInt()
+    fun gateWinBonus(gateRank: Int): Int = 45 + gateRank.coerceIn(0, 6) * 15
+    fun gateFirstClearBonus(gateRank: Int): Int = 90 + gateRank.coerceIn(0, 6) * 25
+
+    fun settlement(
+        mode: RunMode, elapsedRaw: Float, killsRaw: Int, shardsRaw: Int,
+        scoreRaw: Int, gateRank: Int, cleared: Boolean, firstGate: Boolean
+    ): RunReward {
+        val elapsed = if (elapsedRaw.isFinite()) elapsedRaw.coerceIn(0f, 600f) else 0f
+        val kills = killsRaw.coerceIn(0, 1_000_000)
+        val shards = shardsRaw.coerceIn(0, 1_000_000)
+        val score = max(0, scoreRaw)
+        val gate = mode == RunMode.Gate && cleared
+        val sprint = mode == RunMode.Sprint && elapsed >= SprintSeconds
+        val active = kills > 0 || shards >= 3
+        if (!(gate || (active && (sprint || elapsed >= 12f)))) return RunReward()
+        val combat = min(120, kills * 2 + shards / 2 + score / 160)
+        val survival = min(72, (elapsed.toInt() / 10) * 6)
+        val objective = when {
+            gate -> gateWinBonus(gateRank)
+            sprint -> 40
+            mode == RunMode.Endless -> min(3, elapsed.toInt() / 90) * 12
+            else -> 0
+        }
+        val first = if (gate && firstGate) gateFirstClearBonus(gateRank) else 0
+        val xp = 35 + min(220, kills * 4 + score / 100) + min(90, elapsed.toInt()) + objective + first
+        return RunReward(combat, survival, objective, first, xp, true)
+    }
+}
+
+class Profile(val catalog: Catalog) {
+    var best: Long = 0
+    var sprintBest: Long = 0
+    var credits: Long = 0
+    var runs: Long = 0
+    var kills: Long = 0
+    var hunterLevel: Int = 1
+    var hunterXp: Int = 0
+    var points: Int = 0
+    var selected: Int = catalog.defaultHero
+    val owned: MutableSet<Int> = mutableSetOf(0, catalog.defaultHero)
+    val stats: IntArray = IntArray(5)
+    val questProgress: LongArray = LongArray(3)
+    val questTiers: LongArray = LongArray(3)
+    val gateWins: LongArray = LongArray(catalog.gateLevels.size)
+
+    fun addHunterExperience(amount: Int) {
+        var exp = hunterXp.toLong() + max(0, amount)
+        while (hunterLevel < EconomyRules.MaxHunterLevel && exp >= EconomyRules.hunterThreshold(hunterLevel)) {
+            exp -= EconomyRules.hunterThreshold(hunterLevel)
+            hunterLevel++
+            points = min(EconomyRules.MaxStatPoints, points + 3)
+        }
+        hunterXp = min(exp, (EconomyRules.hunterThreshold(hunterLevel) - 1).toLong()).toInt()
+    }
+
+    fun selectOrBuyHero(hero: HeroSpec): Boolean {
+        if (owned.contains(hero.id)) {
+            selected = hero.id
+            return true
+        }
+        val cost = EconomyRules.heroPrice(hero)
+        if (credits < cost) return false
+        credits -= cost
+        owned.add(hero.id)
+        selected = hero.id
+        return true
+    }
+
+    fun raiseStat(stat: Int): Boolean {
+        if (stat !in stats.indices || points <= 0 || stats[stat] >= EconomyRules.statCap(stat)) return false
+        points--
+        stats[stat]++
+        return true
+    }
+
+    fun claimQuest(index: Int): Boolean {
+        if (index !in 0..2 || questTiers[index] >= EconomyRules.MaxQuestTier) return false
+        val target = EconomyRules.questTarget(index, questTiers[index])
+        if (questProgress[index] < target) return false
+        addHunterExperience(EconomyRules.questXp(index, questTiers[index]))
+        credits += EconomyRules.questCredits(index, questTiers[index])
+        questTiers[index]++
+        questProgress[index] -= target
+        return true
+    }
+
+    fun save(file: File) {
+        val sb = StringBuilder()
+        sb.append("[records]\n")
+        sb.append("best=").append(best).append('\n')
+        sb.append("sprint=").append(sprintBest).append('\n')
+        sb.append("credits=").append(credits).append('\n')
+        sb.append("runs=").append(runs).append('\n')
+        sb.append("kills=").append(kills).append("\n\n")
+        sb.append("[collection]\n")
+        sb.append("owned=Array[int]([").append(owned.sorted().joinToString(", ")).append("])\n")
+        sb.append("selected=").append(selected).append("\n\n")
+        sb.append("[awakening]\n")
+        sb.append("level=").append(hunterLevel).append('\n')
+        sb.append("xp=").append(hunterXp).append('\n')
+        sb.append("points=").append(points).append('\n')
+        sb.append("stats=Array[int]([").append(stats.joinToString(", ")).append("])\n\n")
+        sb.append("[quests]\n")
+        sb.append("progress=Array[int]([").append(questProgress.joinToString(", ")).append("])\n")
+        sb.append("tiers=Array[int]([").append(questTiers.joinToString(", ")).append("])\n\n")
+        sb.append("[gates]\n")
+        sb.append("wins=Array[int]([").append(gateWins.joinToString(", ")).append("])\n\n")
+        sb.append("[meta]\nversion=4\n")
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            val bak = File(file.parentFile, "records.backup.cfg")
+            tmp.writeText(sb.toString())
+            if (file.exists()) file.copyTo(bak, overwrite = true)
+            tmp.renameTo(file)
+        } catch (_: Exception) { }
+    }
+
+    companion object {
+        fun load(file: File, catalog: Catalog): Profile {
+            val bak = File(file.parentFile, "records.backup.cfg")
+            return parseFile(file, catalog) ?: parseFile(bak, catalog) ?: Profile(catalog)
+        }
+
+        private fun parseFile(file: File, catalog: Catalog): Profile? {
+            if (!file.exists()) return null
+            return try {
+                val sections = mutableMapOf<String, MutableMap<String, String>>()
+                var cur: MutableMap<String, String>? = null
+                file.forEachLine { raw ->
+                    val line = raw.trim()
+                    if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) return@forEachLine
+                    if (line.startsWith("[") && line.endsWith("]")) {
+                        cur = sections.getOrPut(line.substring(1, line.length - 1)) { mutableMapOf() }
+                    } else {
+                        val eq = line.indexOf('=')
+                        if (eq > 0 && cur != null) cur!![line.substring(0, eq).trim()] = line.substring(eq + 1).trim()
+                    }
+                }
+                val p = Profile(catalog)
+                fun num(sec: String, key: String, def: Long = 0L) =
+                    sections[sec]?.get(key)?.toLongOrNull()?.coerceAtLeast(0L) ?: def
+                fun arr(sec: String, key: String): List<Long> {
+                    val v = sections[sec]?.get(key) ?: return emptyList()
+                    val inner = v.substringAfter("[").substringBeforeLast("]").trim()
+                    if (inner.isEmpty()) return emptyList()
+                    return inner.split(",").mapNotNull { it.trim().toLongOrNull() }
+                }
+                p.best = num("records", "best")
+                p.sprintBest = num("records", "sprint")
+                p.credits = num("records", "credits")
+                p.runs = num("records", "runs")
+                p.kills = num("records", "kills")
+                p.hunterLevel = num("awakening", "level", 1).toInt().coerceIn(1, 1000)
+                p.hunterXp = num("awakening", "xp").toInt()
+                p.points = num("awakening", "points").toInt().coerceIn(0, 3000)
+                arr("awakening", "stats").take(5).forEachIndexed { i, v -> p.stats[i] = v.toInt().coerceIn(0, 3000) }
+                arr("quests", "progress").take(3).forEachIndexed { i, v -> p.questProgress[i] = v.coerceAtLeast(0) }
+                arr("quests", "tiers").take(3).forEachIndexed { i, v -> p.questTiers[i] = v.coerceIn(0, 1000) }
+                arr("gates", "wins").take(p.gateWins.size).forEachIndexed { i, v -> p.gateWins[i] = v.coerceAtLeast(0) }
+                arr("collection", "owned").forEach { id ->
+                    val idx = id.toInt()
+                    if (idx in catalog.heroes.indices) p.owned.add(idx)
+                }
+                val sel = num("collection", "selected", catalog.defaultHero.toLong()).toInt()
+                p.selected = if (sel in catalog.heroes.indices && p.owned.contains(sel)) sel else catalog.defaultHero
+                p
+            } catch (_: Exception) { null }
+        }
+    }
+}
+
+class Actor(
+    val id: Int,
+    val kind: ActorKind,
+    var position: Vec2,
+    var health: Float = 1f,
+    var maximum: Float = 1f,
+    var variant: Int = 0
+) {
+    var nextPulse: Float = 0f
+    var telegraphActive: Boolean = false
+    var telegraphUntil: Float = 0f
+    var telegraph: BossTelegraph? = null
+    val isBoss: Boolean get() = kind == ActorKind.Overlord || kind == ActorKind.Crystal || kind == ActorKind.Inferno
+}
+
+class RunGrowth {
+    var level: Int = 1; private set
+    var points: Int = 0; private set
+    var nextUpgradeAt: Float = 12f; private set
+    var focus: RunFocus = RunFocus.Neutral; private set
+    private var killsThisFocus = 0
+    private var shardsThisFocus = 0
+    private var shardPoints = 0
+    val required: Int get() = if (level >= MaxLevel) 0 else requiredFor(level)
+
+    fun chooseFocus(f: RunFocus) {
+        if (focus == f) return
+        focus = f; killsThisFocus = 0; shardsThisFocus = 0
+    }
+    fun registerKill(boss: Boolean, armored: Boolean) {
+        var amount = if (boss) 4 else if (armored) 2 else 1
+        if (focus == RunFocus.Assault && ++killsThisFocus % 4 == 0) amount++
+        add(amount)
+    }
+    fun registerShard() {
+        if (level >= MaxLevel) return
+        val limit = if (focus == RunFocus.Scavenge) required / 2 else required / 3
+        if (shardPoints >= limit) return
+        if (focus != RunFocus.Scavenge && ++shardsThisFocus % 2 != 0) return
+        shardPoints++
+        add(1)
+    }
+    fun tryAdvance(elapsed: Float): Boolean {
+        if (level >= MaxLevel || !elapsed.isFinite() || elapsed < nextUpgradeAt || points < required) return false
+        points -= required
+        level++
+        shardPoints = 0
+        nextUpgradeAt = elapsed + min(19f, 10f + level)
+        if (level >= MaxLevel) points = 0
+        return true
+    }
+    private fun add(v: Int) {
+        if (level >= MaxLevel) return
+        points = min(required + requiredFor(level + 1), points + v)
+    }
+    companion object {
+        const val MaxLevel = 18
+        fun requiredFor(level: Int): Int = 7 + (max(1, level) - 1) * 3
+        fun abilityLimit(rarity: Int): Int = if (rarity == 2) 2 else 3
+        fun abilityFocus(id: Int): RunFocus = when (id) {
+            0, 3, 4, 10, 13 -> RunFocus.Assault
+            5, 7, 8, 11, 14, 15 -> RunFocus.Endurance
+            1, 2, 6, 9, 12 -> RunFocus.Scavenge
+            else -> RunFocus.Neutral
+        }
+    }
+}
+
+class RunLoadout(val catalog: Catalog, hero: HeroSpec, hunterStats: IntArray) {
+    val ranks = mutableMapOf<Int, Int>()
+    val stats = StatsDelta(damage = 1)
+    var health: Float
+    var scoreBonus: Int = 0; private set
+    var synthesisCharge: Int = EconomyRules.StartingCharge; private set
+    private val baseDamage: Int
+    private val basePower: Int
+    private val baseBlast: Int
+    private val baseHealth: Float
+    private val baseSpeed: Float
+    private val baseMagnet: Float
+    private val baseArmor: Float
+    val attackDamage: Float get() = baseDamage + (stats.damage - baseDamage) * 0.5f
+
+    init {
+        stats.health = hero.health + hunterStats[1] * 3
+        health = stats.health
+        stats.damage += hunterStats[0] / 5
+        stats.speed = hero.moveBonus + min(2f, hunterStats[2] * 0.025f)
+        stats.magnet = hero.magnet + min(3f, hunterStats[3] * 0.04f)
+        stats.power = hero.power
+        stats.armor = min(0.35f, hunterStats[4] * 0.005f)
+        if (hero.id == 2) stats.blast += 1
+        baseDamage = stats.damage; basePower = stats.power; baseBlast = stats.blast
+        baseHealth = stats.health; baseSpeed = stats.speed; baseMagnet = stats.magnet; baseArmor = stats.armor
+    }
+
+    fun rank(id: Int): Int = ranks[id] ?: 0
+    fun canAddAbility(id: Int): Boolean = id in catalog.abilities.indices && rank(id) < RunGrowth.abilityLimit(catalog.abilities[id].rarity)
+    fun earnCharge(amount: Int) { synthesisCharge = (synthesisCharge + amount.coerceIn(0, EconomyRules.MaxCharge)).coerceIn(0, EconomyRules.MaxCharge) }
+
+    fun addAbility(id: Int) {
+        if (!canAddAbility(id)) return
+        ranks[id] = rank(id) + 1
+        applyAbility(id)
+        if (rank(0) > 0 && rank(3) > 0 && rank(100) == 0) { ranks[100] = 1; stats.blast += 2 }
+        if (rank(1) > 0 && rank(2) > 0 && rank(101) == 0) { ranks[101] = 1; stats.magnet += 2f }
+        clampBonuses()
+    }
+
+    fun canCraft(recipe: RecipeSpec?): Boolean = recipe != null &&
+        rank(recipe.id) < EconomyRules.PaidSynthesisRanks &&
+        synthesisCharge >= EconomyRules.craftPrice(recipe, rank(recipe.id)) &&
+        recipe.ingredients.all { rank(it) > 0 }
+
+    fun craft(id: Int): Boolean {
+        val r = catalog.recipe(id) ?: return false
+        if (!canCraft(r)) return false
+        synthesisCharge -= EconomyRules.craftPrice(r, rank(id))
+        for (ing in r.ingredients) {
+            val cur = rank(ing)
+            if (cur <= 1) ranks.remove(ing) else ranks[ing] = cur - 1
+        }
+        ranks[id] = rank(id) + 1
+        applyStats(r.stats)
+        return true
+    }
+
+    fun pickUpCell(id: Int): Boolean {
+        val r = catalog.recipe(id) ?: return false
+        if (rank(id) >= EconomyRules.PaidSynthesisRanks) { earnCharge(6); return false }
+        for (ing in r.ingredients) applyAbility(ing)
+        ranks[id] = rank(id) + 1
+        applyStats(r.stats)
+        return true
+    }
+
+    private fun applyStats(d: StatsDelta) {
+        stats.damage += d.damage; stats.blast += d.blast; stats.power += d.power
+        stats.reach += d.reach; stats.speed += d.speed; stats.magnet += d.magnet
+        stats.regen += d.regen; stats.health += d.health
+        stats.armor = min(0.65f, stats.armor + d.armor)
+        health = min(stats.health, health + d.health)
+        clampBonuses()
+    }
+
+    private fun applyAbility(id: Int) {
+        when (id) {
+            0 -> stats.power++
+            1 -> stats.speed += 0.65f
+            2 -> { stats.magnet += 0.65f; health = min(stats.health, health + 20f) }
+            3 -> stats.blast++
+            4 -> stats.damage++
+            5 -> stats.armor = min(0.65f, stats.armor + 0.08f)
+            6 -> stats.reach += 0.7f
+            7 -> stats.regen += 0.5f
+            8 -> { stats.health += 25f; health = min(stats.health, health + 25f) }
+            9 -> scoreBonus++
+            10 -> { stats.damage++; stats.blast++ }
+            11 -> { stats.speed += 0.7f; stats.armor = min(0.65f, stats.armor + 0.1f) }
+            12 -> { stats.magnet += 1f; stats.reach += 0.8f }
+            13 -> { stats.damage++; stats.power++ }
+            14 -> { health = stats.health; stats.regen += 1f }
+            15 -> { stats.health += 35f; health = min(stats.health, health + 35f); stats.armor = min(0.65f, stats.armor + 0.1f) }
+        }
+    }
+
+    private fun clampBonuses() {
+        stats.damage = min(baseDamage + 12, stats.damage)
+        stats.power = min(basePower + 4, stats.power)
+        stats.blast = min(baseBlast + 4, stats.blast)
+        stats.health = min(baseHealth + 100f, stats.health)
+        stats.speed = min(baseSpeed + 3f, stats.speed)
+        stats.magnet = min(baseMagnet + 3f, stats.magnet)
+        stats.armor = min(min(0.60f, baseArmor + 0.25f), stats.armor)
+        stats.regen = min(1.3f, stats.regen)
+        stats.reach = min(3f, stats.reach)
+        scoreBonus = min(3, scoreBonus)
+        health = min(stats.health, health)
+    }
+}
+
+class RunEcho {
+    private val recent = mutableListOf<Pair<Vec2, Float>>()
+    private val replay = mutableListOf<Pair<Vec2, Float>>()
+    private var clock = 0f
+    var remaining: Float = 0f; private set
+    var earned: Int = 0; private set
+    var used: Int = 0; private set
+    val isActive: Boolean get() = remaining > 0f && replay.size >= 2
+    val isCharged: Boolean get() = earned >= KillsRequired && used < UsesPerRun
+
+    val position: Vec2
+        get() {
+            if (!isActive) return Vec2.Zero
+            val t = remaining.coerceIn(0f, ReplaySeconds)
+            var first = 0
+            var last = replay.lastIndex
+            while (last - first > 1) {
+                val mid = (first + last) / 2
+                if (replay[mid].second <= t) first = mid else last = mid
+            }
+            val a = replay[first]; val b = replay[last]
+            val f = if (b.second > a.second) ((t - a.second) / (b.second - a.second)).coerceIn(0f, 1f) else 0f
+            return Vec2.lerp(a.first, b.first, f)
+        }
+
+    fun step(dt: Float, pos: Vec2, corners: List<Pair<Vec2, Float>>) {
+        remaining = max(0f, remaining - dt)
+        if (remaining <= 0f && replay.isNotEmpty()) replay.clear()
+        for (c in corners) record(c.first, clock + dt * c.second)
+        clock += dt
+        record(pos, clock)
+        val cutoff = clock - ReplaySeconds
+        while (recent.size > 2 && recent[1].second <= cutoff) recent.removeAt(0)
+        if (recent.size > 1 && recent[0].second < cutoff) {
+            val a = recent[0]; val b = recent[1]
+            val f = ((cutoff - a.second) / max(1e-5f, b.second - a.second)).coerceIn(0f, 1f)
+            recent[0] = Vec2.lerp(a.first, b.first, f) to cutoff
+        }
+    }
+
+    private fun record(p: Vec2, t: Float) {
+        if (recent.isNotEmpty() && recent.last().second == t) recent[recent.lastIndex] = p to t
+        else recent.add(p to t)
+    }
+
+    fun addKill() { if (used < UsesPerRun) earned = min(KillsRequired, earned + 1) }
+
+    fun canTrigger(pos: Vec2): Boolean {
+        if (!isCharged || isActive || recent.size < 2 || clock - recent[0].second < 0.6f) return false
+        var dist = Vec2.distance(recent.last().first, pos)
+        for (i in 1 until recent.size) {
+            dist += Vec2.distance(recent[i - 1].first, recent[i].first)
+            if (dist >= 1.6f) return true
+        }
+        return false
+    }
+
+    fun trigger(pos: Vec2): Boolean {
+        if (!canTrigger(pos)) return false
+        replay.clear()
+        for (p in recent) {
+            val t = (ReplaySeconds - (clock - p.second)).coerceIn(0f, ReplaySeconds)
+            if (replay.isEmpty() || t > replay.last().second) replay.add(p.first to t)
+        }
+        replay[replay.lastIndex] = pos to ReplaySeconds
+        earned = 0; used++; remaining = ReplaySeconds
+        return true
+    }
+
+    fun distracts(enemy: Vec2, player: Vec2, arena: ArenaLayout?): Boolean {
+        if (!isActive) return false
+        val decoy = position
+        val toPlayer = Vec2.distanceSquared(enemy, player)
+        val toEcho = Vec2.distanceSquared(enemy, decoy)
+        return toPlayer > 2.25f && toEcho < 64f && toEcho + 2f < toPlayer && (arena == null || !arena.blocks(enemy, decoy))
+    }
+
+    companion object {
+        const val KillsRequired = 8
+        const val UsesPerRun = 2
+        const val ReplaySeconds = 3f
+    }
+}
+
+interface RunCallbacks {
+    fun onShot(from: Vec2, to: Vec2, styleId: Int)
+    fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean)
+    fun onPlayerDamaged(amount: Float)
+    fun onLevelUp(level: Int)
+    fun onItemPickedUp(kind: ActorKind, at: Vec2)
+    fun onCellCollected(recipeId: Int, upgraded: Boolean)
+    fun onBossSlammed(center: Vec2)
+}
+
+class RunSimulation(
+    val catalog: Catalog,
+    profile: Profile,
+    val mode: RunMode,
+    val biome: Int,
+    seed: Int,
+    val gateRank: Int = 0,
+    val arena: ArenaLayout? = null,
+    val spawnLayout: ArenaLayout? = arena,
+    var callbacks: RunCallbacks? = null
+) {
+    private val formations = arrayOf(
+        arrayOf(ActorKind.Armored, ActorKind.Fast),
+        arrayOf(ActorKind.Fast, ActorKind.Fast),
+        arrayOf(ActorKind.Enemy, ActorKind.Armored, ActorKind.Fast)
+    )
+    private val vehicleTime = floatArrayOf(10f, 8f, 12f, 15f)
+    private val vehicleSpeed = floatArrayOf(4f, 6f, 1.5f, 2.5f)
+    private val vehicleFire = floatArrayOf(0.3f, 0.15f, 0.45f, 0.35f)
+    private val rng = java.util.Random(seed.toLong())
+
+    val runId: String = UUID.randomUUID().toString().replace("-", "")
+    val hero: HeroSpec = catalog.heroes[profile.selected]
+    val loadout = RunLoadout(catalog, hero, profile.stats)
+    val growth = RunGrowth()
+    val echo = RunEcho()
+    val enemies = mutableListOf<Actor>()
+    val items = mutableListOf<Actor>()
+    val offers = mutableListOf<Int>()
+
+    var position: Vec2 = Vec2.Zero; private set
+    var heading: Vec2 = Vec2.UnitY; private set
+    var elapsed: Float = 0f; private set
+    var score: Int = 0; private set
+    var kills: Int = 0; private set
+    var collected: Int = 0; private set
+    var combo: Int = 0; private set
+    var vehicleKind: Int = 0; private set
+    var vehicleRemaining: Float = 0f; private set
+    var paused: Boolean = false
+    var choosing: Boolean = false; private set
+    var finished: Boolean = false; private set
+    var cleared: Boolean = false; private set
+
+    private var seq = 0
+    private var waves = 0
+    private var shotSeq = 0
+    private var nextSpawn = 0.35f
+    private var nextShot = 0.15f
+    private var comboRemaining = 0f
+    private var nextEvent = 15f
+    private var bossSpawned = false
+    private var wavePending = false
+    private var waveDelay = 0f
+    private var pendingSpawn = Vec2.Zero
+    private var previousSpawn: ArenaSpawn? = null
+    private val corners = mutableListOf<Pair<Vec2, Float>>()
+
+    val level: Int get() = growth.level
+    val experience: Int get() = growth.points
+    val experienceTarget: Int get() = growth.required
+    val focus: RunFocus get() = growth.focus
+    val incomingWave: Vec2? get() = if (wavePending) pendingSpawn else null
+    val incomingWaveTime: Float get() = if (wavePending) max(0f, waveDelay) else 0f
+    val activeBoss: Actor? get() = enemies.firstOrNull { it.isBoss }
+
+    init {
+        val supply = spawnLayout?.spawns?.filter { it.role == 2 }.orEmpty()
+        for (i in 0 until 72) {
+            val r = if (i < 12) 16f else catalog.bounds - 1f
+            var loc = Vec2(range(r), range(r))
+            if (loc.lengthSquared() < 16f) loc = Vec2(loc.x + 6f, loc.y)
+            if (i >= 12 && i < 12 + supply.size) loc = supply[i - 12].point
+            addItem(ActorKind.Crate, loc)
+        }
+    }
+
+    fun step(dtRaw: Float, dirRaw: Vec2) {
+        if (!dtRaw.isFinite() || dtRaw <= 0f) return
+        val dir = if (dirRaw.x.isFinite() && dirRaw.y.isFinite()) dirRaw else Vec2.Zero
+        var rem = min(dtRaw, 0.25f)
+        while (rem > 0f && !finished && !paused && !choosing) {
+            val slice = min(rem, 0.05f)
+            stepSlice(slice, dir)
+            rem -= slice
+        }
+    }
+
+    private fun stepSlice(dt: Float, dirIn: Vec2) {
+        elapsed += dt
+        if ((mode == RunMode.Sprint && elapsed >= EconomyRules.SprintSeconds) ||
+            (mode == RunMode.Gate && elapsed >= EconomyRules.GateSeconds)
+        ) {
+            finished = true
+            return
+        }
+        val st = loadout.stats
+        loadout.health = min(st.health, loadout.health + st.regen * dt)
+        comboRemaining -= dt
+        if (comboRemaining <= 0f) combo = 0
+        val dir = if (dirIn.lengthSquared() > 1f) dirIn.normalized() else dirIn
+        if (dir.lengthSquared() >= 0.04f) heading = dir.normalized()
+        if (vehicleRemaining > 0f) vehicleRemaining = max(0f, vehicleRemaining - dt)
+        val boost = if (vehicleRemaining > 0f) vehicleSpeed[vehicleKind] else 0f
+        val moveVec = dir * (dt * (6f + st.speed + boost))
+        corners.clear()
+        val nextPos = if (arena == null) position + moveVec else arena.move(position, moveVec, 0.43f, corners)
+        position = clamp(nextPos, catalog.bounds)
+        echo.step(dt, position, corners)
+        val stage = level / 5
+        tickWave(dt, stage)
+        if (elapsed >= 45f && !bossSpawned) spawnBoss(stage)
+        updateCombat(dt, stage)
+        if (loadout.health <= 0f || cleared) {
+            finished = true
+            return
+        }
+        updateItems(dt)
+        if (cleared) {
+            finished = true
+            return
+        }
+        if (growth.tryAdvance(elapsed)) {
+            if (level / 5 > stage) {
+                for (e in enemies) { val b = if (e.isBoss) 4f else 1f; e.health += b; e.maximum += b }
+                waves = 3
+                nextSpawn = min(nextSpawn, 0.6f)
+            }
+            callbacks?.onLevelUp(level)
+            rollOffers()
+        }
+    }
+
+    fun triggerEcho(): Boolean = !finished && !paused && !choosing && echo.trigger(position)
+
+    fun choose(slot: Int) {
+        if (!choosing || slot !in offers.indices) return
+        val id = offers[slot]
+        loadout.addAbility(id)
+        growth.chooseFocus(RunGrowth.abilityFocus(id))
+        choosing = false
+    }
+
+    fun settle(profile: Profile): RunReward {
+        val firstGate = mode == RunMode.Gate && cleared && profile.gateWins[gateRank] == 0L
+        val reward = EconomyRules.settlement(mode, elapsed, kills, collected, score, gateRank, cleared, firstGate)
+        if (reward.hunterXp > 0) profile.addHunterExperience(reward.hunterXp)
+        if (mode == RunMode.Endless) profile.best = max(profile.best, score.toLong())
+        if (mode == RunMode.Sprint) profile.sprintBest = max(profile.sprintBest, score.toLong())
+        if (mode == RunMode.Gate && cleared) profile.gateWins[gateRank]++
+        profile.credits += reward.credits
+        profile.runs++
+        profile.kills += kills
+        if (reward.countsForQuests) {
+            profile.questProgress[0] += kills
+            profile.questProgress[1] += 1
+            profile.questProgress[2] += score
+        }
+        return reward
+    }
+
+    private fun pickSpawn(): ArenaSpawn? {
+        val sp = spawnLayout?.spawns ?: return null
+        val desired = when (focus) {
+            RunFocus.Assault -> 0
+            RunFocus.Endurance -> 1
+            RunFocus.Scavenge -> 2
+            RunFocus.Neutral -> -1
+        }
+        var best: ArenaSpawn? = null
+        var bestScore = Float.NEGATIVE_INFINITY
+        for (c in sp) {
+            val dVec = c.point - position
+            val d2 = dVec.lengthSquared()
+            if (d2 < 81f || d2 > 900f) continue
+            val d = sqrt(d2)
+            val front = Vec2.dot(heading, dVec * (1f / d))
+            val dirBonus = when (focus) {
+                RunFocus.Assault -> front * 3.25f
+                RunFocus.Endurance -> (1f - abs(front)) * 3.25f
+                RunFocus.Scavenge -> -front * 1.8f
+                RunFocus.Neutral -> 0f
+            }
+            val sc = -abs(d - 14f) * 0.42f + dirBonus + (if (c.role == desired) 6.5f else 0f) -
+                (if (c == previousSpawn) 3.5f else 0f) + rng.nextFloat() * 0.85f
+            if (sc > bestScore) { bestScore = sc; best = c }
+        }
+        return best
+    }
+
+    private fun tickWave(dt: Float, stage: Int) {
+        nextSpawn -= dt
+        if (wavePending) {
+            waveDelay -= dt
+            if (waveDelay > 0f) return
+            wavePending = false
+            if (Vec2.distanceSquared(pendingSpawn, position) >= 49f && enemies.size < 42) spawnWave(stage, pendingSpawn)
+            return
+        }
+        if (nextSpawn > 0f || enemies.size >= 42) return
+        nextSpawn = max(0.32f, (1.15f - elapsed / 150f) * 0.94f.pow(min(stage, 8)))
+        val pt = pickSpawn()
+        if (pt == null) {
+            if (spawnLayout == null) spawnWave(stage, null) else nextSpawn = 0.25f
+            return
+        }
+        previousSpawn = pt
+        pendingSpawn = pt.point
+        waveDelay = 0.65f
+        nextSpawn = max(nextSpawn, 0.75f)
+        wavePending = true
+    }
+
+    private fun spawnWave(stage: Int, entry: Vec2?) {
+        waves++
+        val roll = rng.nextDouble()
+        val form = if (stage > 0 && waves % 4 == 0) formations[(stage + waves / 4 - 2).coerceAtLeast(0) % formations.size]
+        else arrayOf(if (roll < 0.25) ActorKind.Armored else if (roll < 0.5125) ActorKind.Fast else ActorKind.Enemy)
+        val baseAngle = rng.nextDouble() * PI * 2.0
+        val count = min(form.size, 42 - enemies.size)
+        for (i in 0 until count) {
+            val angle = baseAngle + (i - (count - 1) * 0.5) * 0.42
+            val off = Vec2(cos(angle).toFloat(), sin(angle).toFloat()) * 12f
+            val kind = form[i]
+            var sp = if (entry != null) entry + (off * (1f / 12f)) * (if (i == 0) 0f else 1.1f) else position + off
+            sp = free(clamp(sp, catalog.bounds + 4f), 0.36f, catalog.bounds + 4f)
+            if (entry != null && Vec2.distanceSquared(sp, position) < 36f) continue
+            val hp = ((if (kind == ActorKind.Armored) 3 else 1) + stage + (if (mode == RunMode.Gate) gateRank else 0)).toFloat()
+            enemies.add(Actor(++seq, kind, sp, hp, hp))
+        }
+    }
+
+    private fun spawnBoss(stage: Int) {
+        bossSpawned = true
+        val bp = BossRules.forBiome(biome)
+        val pt = pickSpawn()?.point ?: (position + Vec2(9f, 0f))
+        val pos = free(clamp(pt, catalog.bounds), 0.36f, catalog.bounds)
+        val hp = bp.health(stage, if (mode == RunMode.Gate) gateRank else -1).toFloat()
+        val boss = Actor(++seq, bp.kind, pos, hp, hp)
+        boss.nextPulse = elapsed + min(2.5f, bp.cooldown)
+        enemies.add(boss)
+    }
+
+    private fun updateCombat(dt: Float, stage: Int) {
+        var bestRange = 4.6f + level * 0.3f + loadout.stats.reach
+        var nearest: Actor? = null
+        val bp = BossRules.forBiome(biome)
+        for (a in enemies) {
+            val target = if (!a.isBoss && echo.distracts(a.position, position, arena)) echo.position else position
+            val off = target - a.position
+            val dist = off.length()
+            val speed = if (a.isBoss) bp.moveSpeed else if (a.kind == ActorKind.Fast) 3.8f else if (a.kind == ActorKind.Armored) 1.3f else 2f
+            if (dist > 0.01f && !a.telegraphActive) {
+                val stride = min(dist, dt * (speed + min(elapsed / 90f, 2f)) * (1f + min(0.65f, stage * 0.065f)))
+                a.position = if (arena == null) a.position + off * (stride / dist) else arena.steer(a.position, target, stride, 0.36f)
+            }
+            val curDist = Vec2.distance(a.position, position)
+            val vis = arena == null || !arena.blocks(a.position, position)
+            val wasWarn = a.telegraphActive
+            if (a.isBoss) {
+                if (a.telegraphActive && elapsed >= a.telegraphUntil) {
+                    val tg = a.telegraph
+                    a.telegraphActive = false
+                    a.nextPulse = elapsed + bp.cooldown
+                    if (tg != null) {
+                        callbacks?.onBossSlammed(tg.center)
+                        if (vis && tg.contains(position)) damage(bp.damage, stage)
+                    }
+                } else if (!a.telegraphActive && elapsed >= a.nextPulse && vis && curDist <= bp.triggerRadius) {
+                    a.telegraph = BossRules.telegraph(bp, a.position, position)
+                    a.telegraphUntil = elapsed + bp.windup
+                    a.telegraphActive = true
+                }
+            }
+            if (vis && curDist < 0.9f && !wasWarn && !a.telegraphActive)
+                damage(dt * (if (a.isBoss) 24f else 12f), stage)
+            if (vis && curDist < bestRange) { nearest = a; bestRange = curDist }
+        }
+        nextShot -= dt
+        if (nearest == null || nextShot > 0f || loadout.health <= 0f) return
+        val veh = if (vehicleRemaining > 0f) vehicleFire[vehicleKind] else 0f
+        nextShot = max(0.24f, 0.68f - loadout.stats.power * 0.055f - veh)
+        val shotTarget = nearest.position
+        callbacks?.onShot(position, shotTarget, shotStyle())
+        hitEnemy(nearest)
+        if (loadout.stats.blast <= 0) return
+        for (i in enemies.lastIndex downTo 0) {
+            val e = enemies[i]
+            if (e != nearest && Vec2.distance(e.position, shotTarget) < 1.5f + loadout.stats.blast * 0.4f &&
+                (arena == null || !arena.blocks(shotTarget, e.position))
+            ) hitEnemy(e)
+        }
+    }
+
+    private fun shotStyle(): Int {
+        val normal = loadout.ranks.keys.filter { it < 110 }.sorted()
+        val fused = loadout.ranks.keys.filter { it >= 110 }.sorted()
+        val s = shotSeq++
+        if (fused.isEmpty()) return if (normal.isEmpty()) -1 else normal[s % normal.size]
+        if (normal.isEmpty()) return fused[s % fused.size]
+        return if (s % 2 == 0) fused[(s / 2) % fused.size] else normal[(s / 2) % normal.size]
+    }
+
+    private fun hitEnemy(a: Actor) {
+        if (a.health <= 0f) return
+        a.health -= loadout.attackDamage
+        if (a.health > 0f) return
+        enemies.remove(a)
+        kills++
+        echo.addKill()
+        growth.registerKill(a.isBoss, a.kind == ActorKind.Armored)
+        loadout.earnCharge(2)
+        award(if (a.isBoss) 1500 else 100)
+        callbacks?.onEnemyDefeated(a.position, a.isBoss, a.kind == ActorKind.Armored)
+        addItem(ActorKind.Experience, a.position)
+        if (a.isBoss) {
+            repeat(8) { addItem(ActorKind.Experience, a.position + Vec2(range(2f), range(2f))) }
+        }
+        val dropChance = if (a.isBoss) 0.55f else if (a.kind == ActorKind.Armored) 0.08f else 0.03f
+        if (rng.nextFloat() < dropChance) {
+            val cell = addItem(ActorKind.FusionCell, a.position)
+            cell.variant = catalog.recipes[rng.nextInt(catalog.recipes.size)].id
+        }
+        if (mode == RunMode.Gate && a.isBoss) cleared = true
+    }
+
+    private fun updateItems(dt: Float) {
+        if (elapsed >= nextEvent) {
+            nextEvent += 20f
+            if (rng.nextFloat() < 0.55f) {
+                val v = addItem(ActorKind.Vehicle, clamp(position + Vec2(range(7f), range(7f)), catalog.bounds))
+                v.variant = rng.nextInt(4)
+            } else {
+                repeat(12) { addItem(ActorKind.Experience, clamp(position + Vec2(range(6f), range(6f)), catalog.bounds)) }
+            }
+        }
+        for (i in items.lastIndex downTo 0) {
+            val a = items[i]
+            val off = position - a.position
+            val dist = off.length()
+            val vis = arena == null || !arena.blocks(a.position, position)
+            when {
+                vis && a.kind == ActorKind.Crate && dist < 1f + level * 0.12f -> {
+                    items.removeAt(i)
+                    callbacks?.onItemPickedUp(ActorKind.Crate, a.position)
+                    addItem(ActorKind.Experience, a.position)
+                    for (e in enemies.indices.reversed()) {
+                        val enemy = enemies[e]
+                        if (Vec2.distance(enemy.position, a.position) < 2.2f &&
+                            (arena == null || !arena.blocks(a.position, enemy.position))
+                        ) hitEnemy(enemy)
+                    }
+                    award(50)
+                }
+                vis && a.kind == ActorKind.Vehicle && dist < 1.4f -> {
+                    vehicleKind = a.variant.coerceIn(0, 3)
+                    vehicleRemaining = vehicleTime[vehicleKind]
+                    items.removeAt(i)
+                    callbacks?.onItemPickedUp(ActorKind.Vehicle, a.position)
+                }
+                a.kind == ActorKind.Experience || a.kind == ActorKind.FusionCell -> {
+                    val isCell = a.kind == ActorKind.FusionCell
+                    if (vis && dist < (if (isCell) 0.85f else 0.70f)) {
+                        items.removeAt(i)
+                        callbacks?.onItemPickedUp(a.kind, a.position)
+                        if (isCell) {
+                            val upg = loadout.pickUpCell(a.variant)
+                            callbacks?.onCellCollected(a.variant, upg)
+                        } else {
+                            growth.registerShard()
+                            collected++
+                            loadout.earnCharge(1)
+                            award(20)
+                        }
+                    } else if (dist < loadout.stats.magnet && dist > 1e-4f) {
+                        val step = off * min(1f, dt * (if (isCell) 8f else 9f) / dist)
+                        a.position = if (arena == null) a.position + step else arena.move(a.position, step, 0.19f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rollOffers() {
+        offers.clear()
+        offerFrom(RunFocus.Assault)
+        offerFrom(RunFocus.Endurance)
+        offerFrom(RunFocus.Scavenge)
+        while (offers.size < 3 && offerFrom(RunFocus.Neutral)) {}
+        choosing = offers.isNotEmpty()
+    }
+
+    private fun offerFrom(f: RunFocus): Boolean {
+        var total = 0
+        var picked = -1
+        for (i in catalog.abilities.indices) {
+            val r = catalog.abilities[i].rarity
+            if (!loadout.canAddAbility(i) || offers.contains(i) ||
+                (f != RunFocus.Neutral && RunGrowth.abilityFocus(i) != f) ||
+                (level < 4 && r == 2)
+            ) continue
+            val w = if (r == 2) 2 else if (r == 1) 5 else 7
+            total += w
+            if (rng.nextInt(total) < w) picked = i
+        }
+        if (picked < 0) return false
+        offers.add(picked)
+        return true
+    }
+
+    private fun addItem(kind: ActorKind, pos: Vec2): Actor {
+        val a = Actor(++seq, kind, free(pos, 0.19f, catalog.bounds))
+        items.add(a)
+        return a
+    }
+
+    private fun damage(value: Float, stage: Int) {
+        val applied = value * (1f + 0.16f * sqrt(stage.toFloat())) * (1f - loadout.stats.armor)
+        loadout.health = max(0f, loadout.health - applied)
+        if (applied > 0f) callbacks?.onPlayerDamaged(applied)
+    }
+
+    private fun award(value: Int) {
+        combo = min(combo + 1, 20)
+        comboRemaining = 3f
+        val pts = value * (1 + combo / 5) * (1f + loadout.scoreBonus * 0.1f)
+        score = min(Int.MAX_VALUE.toDouble(), score.toDouble() + floor(pts.toDouble())).toInt()
+    }
+
+    private fun free(p: Vec2, r: Float, limit: Float) = arena?.findFree(p, r, limit) ?: p
+    private fun clamp(v: Vec2, limit: Float) = Vec2(v.x.coerceIn(-limit, limit), v.y.coerceIn(-limit, limit))
+    private fun range(radius: Float) = (rng.nextFloat() * 2f - 1f) * radius
+
+    companion object {
+        fun growthScale(level: Int): Float = 1f + 0.22f * (1f - exp(-max(0, level - 1) / 14f))
+    }
+}

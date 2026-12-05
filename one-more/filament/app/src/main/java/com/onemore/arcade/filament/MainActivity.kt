@@ -1,0 +1,491 @@
+package com.onemore.arcade.filament
+
+import android.content.Context
+import android.os.Bundle
+import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import com.onemore.arcade.filament.audio.SoundEngine
+import com.onemore.arcade.filament.core.AbilitySpec
+import com.onemore.arcade.filament.core.ActorKind
+import com.onemore.arcade.filament.core.ArenaLayout
+import com.onemore.arcade.filament.core.BossRules
+import com.onemore.arcade.filament.core.Catalog
+import com.onemore.arcade.filament.core.Profile
+import com.onemore.arcade.filament.core.RunCallbacks
+import com.onemore.arcade.filament.core.RunMode
+import com.onemore.arcade.filament.core.RunSimulation
+import com.onemore.arcade.filament.core.TerrainHeight
+import com.onemore.arcade.filament.core.Vec2
+import com.onemore.arcade.filament.render.FilamentArenaController
+import com.onemore.arcade.filament.ui.HudSnapshot
+import com.onemore.arcade.filament.ui.OneMoreRootUi
+import com.onemore.arcade.filament.ui.RunResultData
+import com.onemore.arcade.filament.ui.UiScreen
+import java.io.File
+import kotlin.math.max
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var catalog: Catalog
+    private lateinit var profile: Profile
+    private lateinit var profileFile: File
+    private lateinit var sound: SoundEngine
+    private lateinit var filament: FilamentArenaController
+    private val arenaLayouts = arrayOfNulls<ArenaLayout>(5)
+
+    private var screen by mutableStateOf(UiScreen.HUB)
+    private var selectedBiome by mutableIntStateOf(1) // Default City Depot (depot-combat.png)
+    private var selectedMode by mutableIntStateOf(0)
+    private var selectedGate by mutableIntStateOf(0)
+    private var qualityTier by mutableIntStateOf(2) // Default Max (Filament PBR + Bloom + SSAO + 2048 Shadows)
+    private var fpsCap by mutableIntStateOf(60)
+    private var musicOn by mutableStateOf(true)
+    private var sfxOn by mutableStateOf(true)
+    private var blenderArenas by mutableStateOf(true)
+    private var profileTick by mutableIntStateOf(0)
+    private var hud by mutableStateOf(HudSnapshot())
+    private var offers by mutableStateOf<List<AbilitySpec>>(emptyList())
+    private var lastResult by mutableStateOf<RunResultData?>(null)
+
+    private var sim: RunSimulation? = null
+    @Volatile private var joyX = 0f
+    @Volatile private var joyZ = 0f
+    private var hurtFlash = 0f
+    private var toastMsg = ""
+    private var toastTimer = 0f
+    private var hudPublishAccum = 0f
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        catalog = Catalog.parse(assets.open("catalog.json").bufferedReader().use { it.readText() })
+        for (i in 0 until 5) {
+            runCatching {
+                val txt = assets.open("arenas/layout_$i.json").bufferedReader().use { it.readText() }
+                arenaLayouts[i] = ArenaLayout.parse(txt)
+            }
+        }
+        profileFile = File(filesDir, "records.cfg")
+        profile = Profile.load(profileFile, catalog)
+
+        val prefs = getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE)
+        selectedBiome = prefs.getInt("biome", 1).coerceIn(0, 4)
+        qualityTier = prefs.getInt("quality", 2).coerceIn(0, 2)
+        fpsCap = prefs.getInt("fpsCap", 60)
+        musicOn = prefs.getBoolean("music", true)
+        sfxOn = prefs.getBoolean("sfx", true)
+        blenderArenas = prefs.getBoolean("blenderArenas", true)
+
+        sound = SoundEngine(this).apply {
+            musicEnabled = musicOn
+            sfxEnabled = sfxOn
+        }
+
+        filament = FilamentArenaController(this, catalog) { dt, fps ->
+            stepGameLoop(dt, fps)
+        }.apply {
+            activeBiome = selectedBiome
+            showcaseHeroId = profile.selected
+            qualityTier = this@MainActivity.qualityTier
+            targetFps = this@MainActivity.fpsCap
+            useBlenderArenas = this@MainActivity.blenderArenas
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when (screen) {
+                    UiScreen.COMBAT -> pauseRun()
+                    UiScreen.PAUSE, UiScreen.SYNTH -> resumeRun()
+                    UiScreen.HEROES, UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> screen = UiScreen.HUB
+                    UiScreen.RESULTS -> exitToHub()
+                    UiScreen.OFFERS -> {} // Wait for offer choice
+                    UiScreen.HUB -> finish()
+                }
+            }
+        })
+
+        setContent {
+            val _refresh = profileTick
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    factory = { ctx ->
+                        SurfaceView(ctx).also { sv ->
+                            filament.attach(sv)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                OneMoreRootUi(
+                    catalog = catalog,
+                    profile = profile,
+                    screen = screen,
+                    selectedBiome = selectedBiome,
+                    selectedMode = selectedMode,
+                    selectedGate = selectedGate,
+                    qualityTier = qualityTier,
+                    fpsCap = fpsCap,
+                    musicOn = musicOn,
+                    sfxOn = sfxOn,
+                    blenderArenas = blenderArenas,
+                    hud = hud,
+                    simulation = sim,
+                    offers = offers,
+                    result = lastResult,
+                    onSelectBiome = { idx ->
+                        selectedBiome = idx.coerceIn(0, 4)
+                        filament.activeBiome = selectedBiome
+                        savePrefs()
+                    },
+                    onSelectMode = { m -> selectedMode = m.coerceIn(0, 2) },
+                    onSelectGate = { g -> selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex) },
+                    onNavigate = { target ->
+                        if (target == UiScreen.SYNTH && sim != null) {
+                            sim?.paused = true
+                        }
+                        screen = target
+                    },
+                    onStartRun = { startRun() },
+                    onSelectHero = { id ->
+                        val h = catalog.heroes.firstOrNull { it.id == id } ?: return@OneMoreRootUi
+                        if (profile.selectOrBuyHero(h)) {
+                            filament.showcaseHeroId = profile.selected
+                            persistProfile()
+                        }
+                    },
+                    onBuyHero = { id ->
+                        val h = catalog.heroes.firstOrNull { it.id == id } ?: return@OneMoreRootUi
+                        if (profile.selectOrBuyHero(h)) {
+                            filament.showcaseHeroId = profile.selected
+                            sound.playLevelUp()
+                            persistProfile()
+                        }
+                    },
+                    onUpgradeStat = { statIdx ->
+                        if (profile.raiseStat(statIdx)) {
+                            sound.playPickup(true)
+                            persistProfile()
+                        }
+                    },
+                    onClaimQuest = { qIdx ->
+                        if (profile.claimQuest(qIdx)) {
+                            sound.playLevelUp()
+                            persistProfile()
+                        }
+                    },
+                    onSetQuality = { q ->
+                        qualityTier = q.coerceIn(0, 2)
+                        filament.qualityTier = qualityTier
+                        savePrefs()
+                    },
+                    onSetFpsCap = { cap ->
+                        fpsCap = cap
+                        filament.targetFps = cap
+                        savePrefs()
+                    },
+                    onToggleMusic = { on ->
+                        musicOn = on
+                        sound.musicEnabled = on
+                        savePrefs()
+                    },
+                    onToggleSfx = { on ->
+                        sfxOn = on
+                        sound.sfxEnabled = on
+                        savePrefs()
+                    },
+                    onToggleBlenderArenas = { on ->
+                        blenderArenas = on
+                        filament.useBlenderArenas = on
+                        savePrefs()
+                    },
+                    onJoystick = { x, z ->
+                        joyX = x
+                        joyZ = z
+                    },
+                    onPause = { pauseRun() },
+                    onResume = { resumeRun() },
+                    onExitToHub = { exitToHub() },
+                    onPickOffer = { slot ->
+                        sim?.choose(slot)
+                        offers = emptyList()
+                        sound.playPickup(true)
+                        screen = UiScreen.COMBAT
+                    },
+                    onCraftSynth = { recipeId ->
+                        val s = sim ?: return@OneMoreRootUi
+                        if (s.loadout.craft(recipeId)) {
+                            sound.playSynth()
+                            showToast("СИНТЕЗ: ${catalog.recipe(recipeId)?.name ?: ""}")
+                            profileTick++
+                        }
+                    },
+                    onTriggerEcho = {
+                        if (sim?.triggerEcho() == true) {
+                            sound.playSynth()
+                            showToast("ЭХО МАРШРУТА АКТИВИРОВАНО")
+                        }
+                    },
+                    onRetry = { startRun() },
+                )
+            }
+        }
+    }
+
+    private fun startRun() {
+        val mode = when (selectedMode) {
+            1 -> RunMode.Sprint
+            2 -> RunMode.Gate
+            else -> RunMode.Endless
+        }
+        val biome = selectedBiome.coerceIn(0, 4)
+        val layout = arenaLayouts[biome]
+        val activeArena = if (blenderArenas) layout else null
+        val seed = (System.nanoTime() xor (profile.runs shl 7)).toInt()
+        val run = RunSimulation(
+            catalog = catalog,
+            profile = profile,
+            mode = mode,
+            biome = biome,
+            seed = seed,
+            gateRank = selectedGate,
+            arena = activeArena,
+            spawnLayout = layout,
+            callbacks = object : RunCallbacks {
+                override fun onShot(from: Vec2, to: Vec2, styleId: Int) {
+                    val y1 = TerrainHeight.sample(biome, from.x, from.y, catalog.bounds) + 1.15f
+                    val y2 = TerrainHeight.sample(biome, to.x, to.y, catalog.bounds) + 0.95f
+                    filament.addBeam(from.x, y1, from.y, to.x, y2, to.y, if (styleId >= 110) 1.55f else 1.0f)
+                    sound.playShot()
+                }
+
+                override fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean) {
+                    val y = TerrainHeight.sample(biome, at.x, at.y, catalog.bounds)
+                    filament.addRing(at.x, y, at.y, if (boss) 5.0f else if (armored) 2.2f else 1.4f)
+                    if (boss) {
+                        filament.addShake(0.7f)
+                        sound.playSlam()
+                        showToast("БОСС ПОВЕРЖЕН!")
+                    } else {
+                        sound.playHit()
+                    }
+                }
+
+                override fun onPlayerDamaged(amount: Float) {
+                    hurtFlash = 1.0f
+                    filament.triggerHurtAnim()
+                    sound.playHurt()
+                }
+
+                override fun onLevelUp(level: Int) {
+                    sound.playLevelUp()
+                    showToast("УРОВЕНЬ $level!")
+                }
+
+                override fun onItemPickedUp(kind: ActorKind, at: Vec2) {
+                    when (kind) {
+                        ActorKind.Experience -> sound.playPickup(false)
+                        ActorKind.FusionCell -> sound.playPickup(true)
+                        ActorKind.Crate -> {
+                            val y = TerrainHeight.sample(biome, at.x, at.y, catalog.bounds)
+                            filament.addRing(at.x, y, at.y, 2.4f)
+                            sound.playHit()
+                        }
+                        ActorKind.Vehicle -> {
+                            sound.playSynth()
+                            showToast("ТЕХНИКА АКТИВИРОВАНА!")
+                        }
+                        else -> {}
+                    }
+                }
+
+                override fun onCellCollected(recipeId: Int, upgraded: Boolean) {
+                    val name = catalog.recipe(recipeId)?.name ?: "СИНТЕЗ"
+                    showToast(if (upgraded) "ЭНЕРГОЯЧЕЙКА: $name" else "+6 ЗАРЯД СИНТЕЗА")
+                }
+
+                override fun onBossSlammed(center: Vec2) {
+                    val y = TerrainHeight.sample(biome, center.x, center.y, catalog.bounds)
+                    filament.addRing(center.x, y, center.y, 4.6f)
+                    filament.addShake(0.65f)
+                    sound.playSlam()
+                }
+            }
+        )
+        sim = run
+        joyX = 0f
+        joyZ = 0f
+        hurtFlash = 0f
+        toastMsg = ""
+        toastTimer = 0f
+        offers = emptyList()
+        lastResult = null
+        filament.simulation = run
+        filament.activeBiome = biome
+        filament.isInCombat = true
+        filament.resetCamera()
+        screen = UiScreen.COMBAT
+    }
+
+    private fun stepGameLoop(dt: Float, fps: Float) {
+        if (hurtFlash > 0f) hurtFlash = max(0f, hurtFlash - dt * 2.8f)
+        if (toastTimer > 0f) {
+            toastTimer = max(0f, toastTimer - dt)
+            if (toastTimer <= 0f) toastMsg = ""
+        }
+
+        val run = sim ?: return
+        if (screen == UiScreen.COMBAT && !run.paused && !run.choosing && !run.finished) {
+            run.step(dt, Vec2(joyX, joyZ))
+            if (run.choosing && run.offers.isNotEmpty()) {
+                offers = run.offers.mapNotNull { id -> catalog.abilities.getOrNull(id) }
+                screen = UiScreen.OFFERS
+            } else if (run.finished) {
+                finishRun(run)
+                return
+            }
+        }
+
+        hudPublishAccum += dt
+        if (hudPublishAccum >= 0.05f) {
+            hudPublishAccum = 0f
+            val boss = run.activeBoss
+            val bp = if (boss != null) BossRules.forBiome(run.biome) else null
+            val readySynths = catalog.recipes.count { run.loadout.canCraft(it) }
+            val modeChar = when (run.mode) {
+                RunMode.Sprint -> "S"
+                RunMode.Gate -> "G"
+                RunMode.Endless -> "M"
+            }
+            val vehLabel = if (run.vehicleRemaining > 0f) {
+                when (run.vehicleKind) {
+                    0 -> "БАЙК"
+                    1 -> "ТУРБО"
+                    2 -> "ТУРЕЛЬ"
+                    else -> "МЕХ"
+                }
+            } else null
+
+            hud = HudSnapshot(
+                elapsed = run.elapsed,
+                score = run.score,
+                kills = run.kills,
+                level = run.level,
+                xp = run.experience.toFloat(),
+                xpNeed = max(1, run.experienceTarget).toFloat(),
+                hp = run.loadout.health,
+                maxHp = run.loadout.stats.health,
+                combo = run.combo,
+                cells = run.loadout.synthesisCharge,
+                runCredits = 0,
+                fps = fps.toInt(),
+                hurtAlpha = hurtFlash,
+                bossName = bp?.name,
+                bossHp = boss?.health ?: 0f,
+                bossMaxHp = boss?.maximum ?: 1f,
+                bossWarning = boss?.telegraphActive == true,
+                vehicleKind = vehLabel,
+                vehicleTimer = run.vehicleRemaining,
+                echoReady = run.echo.canTrigger(run.position),
+                echoActive = run.echo.isActive,
+                synthReadyCount = readySynths,
+                modeLabel = modeChar,
+                toast = toastMsg,
+            )
+        }
+    }
+
+    private fun finishRun(run: RunSimulation) {
+        val prevBest = if (run.mode == RunMode.Sprint) profile.sprintBest else profile.best
+        val reward = run.settle(profile)
+        val newRec = (if (run.mode == RunMode.Sprint) profile.sprintBest else profile.best) > prevBest
+        persistProfile()
+        val victory = run.cleared || (run.mode == RunMode.Sprint && run.loadout.health > 0f)
+        lastResult = RunResultData(
+            victory = victory,
+            score = run.score,
+            kills = run.kills,
+            level = run.level,
+            elapsed = run.elapsed,
+            reward = reward,
+            newRecord = newRec,
+        )
+        screen = UiScreen.RESULTS
+    }
+
+    private fun pauseRun() {
+        sim?.paused = true
+        joyX = 0f
+        joyZ = 0f
+        screen = UiScreen.PAUSE
+    }
+
+    private fun resumeRun() {
+        sim?.paused = false
+        screen = UiScreen.COMBAT
+    }
+
+    private fun exitToHub() {
+        sim = null
+        filament.simulation = null
+        filament.isInCombat = false
+        filament.showcaseHeroId = profile.selected
+        joyX = 0f
+        joyZ = 0f
+        screen = UiScreen.HUB
+        profileTick++
+    }
+
+    private fun showToast(text: String) {
+        toastMsg = text
+        toastTimer = 2.4f
+    }
+
+    private fun persistProfile() {
+        profile.save(profileFile)
+        profileTick++
+    }
+
+    private fun savePrefs() {
+        getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE).edit()
+            .putInt("biome", selectedBiome)
+            .putInt("quality", qualityTier)
+            .putInt("fpsCap", fpsCap)
+            .putBoolean("music", musicOn)
+            .putBoolean("sfx", sfxOn)
+            .putBoolean("blenderArenas", blenderArenas)
+            .apply()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        sound.startMusic()
+        filament.startLoop()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (screen == UiScreen.COMBAT) pauseRun()
+        sound.pauseMusic()
+        filament.stopLoop()
+        profile.save(profileFile)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        filament.detach()
+        sound.release()
+    }
+}
