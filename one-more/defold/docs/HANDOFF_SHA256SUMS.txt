@@ -1,0 +1,5 @@
+17b1dbcd732910b3a03a938e5f41113bc26630ada063e258906a42bdbd67b743  docs/screenshots/depot-combat.png
+2d67b19c170bcb7ef4c9cd919aff40f8da633bf50ea2d677f3a6af1ad46bb5cb  docs/screenshots/depot-menu.png
+5246a170c9b410806ac4109aceddf14b9bce013631da43e379d9009eb7905c65  source/vega/VEGA_A_Pose_Study.blend
+d3f2ea4684f22579c5b200b2707e9c495d87d20db5122f74818d8bda144b1a34  source/vega/review/vega-face-study.png
+82e89e6bd1154b766858cd779867fe1e7ffa3a5d0a68277739def0913e7957ac  source/vega/review/vega-study.png
