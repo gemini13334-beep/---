@@ -90,8 +90,15 @@ internal static class RunCheckpointRegression
         report(Reject(x => x.version++) && Reject(x => x.elapsed = float.NaN) &&
             Reject(x => x.items[0].id = x.items[1].id) && Reject(x => x.lootRandom = 0) &&
             Reject(x => { x.growth.level = RunGrowth.MaxLevel + 1; }) &&
-            Reject(x => x.loadout.charge = EconomyRules.MaxCharge + 1),
+            Reject(x => x.loadout.charge = EconomyRules.MaxCharge + 1) &&
+            Reject(x => x.vehicleRemaining = 16f),
             "Restore rejects unsupported format, invalid time, duplicate actors, and corrupt RNG or progression");
+        var mechRun = RoundTrip(saved);
+        mechRun.vehicleKind = 3;
+        mechRun.vehicleRemaining = 15f;
+        report(RunSimulation.TryRestore(mechRun, catalog, profile, city, city, out var withMech) &&
+            withMech.VehicleKind == 3 && MathF.Abs(withMech.VehicleRemaining - 15f) < .001f,
+            "Mech vehicle checkpoint (15 seconds) restores cleanly without false rejection");
         report(!RunSimulation.TryRestore(saved, catalog, profile, null, null, out _),
             "Restore cannot silently switch to a different arena configuration");
 

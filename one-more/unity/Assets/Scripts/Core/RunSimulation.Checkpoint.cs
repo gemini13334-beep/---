@@ -58,7 +58,7 @@ namespace OneMore.Core
             if (saved.sequence < 0 || saved.waves < 0 || saved.shotSequence < 0 || saved.score < 0 ||
                 saved.kills < 0 || saved.collected < 0 || saved.combo < 0 || saved.combo > 20 ||
                 saved.vehicleKind < 0 || saved.vehicleKind >= VehicleTime.Length ||
-                !ValidTimer(saved.vehicleRemaining) || saved.vehicleRemaining < -.051f || saved.vehicleRemaining > 12f ||
+                !ValidTimer(saved.vehicleRemaining) || saved.vehicleRemaining < -.051f || saved.vehicleRemaining > MaxVehicleTime + .05f ||
                 !ValidTimer(saved.nextSpawn) || !ValidTimer(saved.nextShot) || !ValidTimer(saved.comboRemaining) ||
                 !ValidTimer(saved.nextEvent) || saved.nextEvent <= 0 || saved.nextEvent > saved.elapsed + 20.1f ||
                 !WithinMap(saved.pendingX, saved.pendingZ, catalog.bounds) || !ValidTimer(saved.waveDelay) ||

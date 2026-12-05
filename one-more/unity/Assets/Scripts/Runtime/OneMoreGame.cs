@@ -75,11 +75,12 @@ namespace OneMore.UnityPort
             profile = Profile.Load(profilePath, catalog);
             OpenCheckpointStore();
             InitWorld();
+            InitVisuals();
             music = gameObject.AddComponent<AudioSource>();
             music.clip = Resources.Load<AudioClip>("OneMore/Imported/vega-signal");
             music.loop = true;
             music.volume = PlayerPrefs.GetFloat("music-volume", .7f) * .5f;
-            if (PlayerPrefs.GetInt("music-on") != 0 && music.clip != null) music.Play();
+            if (PlayerPrefs.GetInt("music-on", 1) != 0 && music.clip != null) music.Play();
             ShowMenu();
             if (hero) Debug.Log("ONEMORE_MENU_READY");
         }
@@ -117,11 +118,11 @@ namespace OneMore.UnityPort
             run = null;
             ClearWorld();
             var modelSpec = catalog.heroes[profile.Selected];
-            hero = Model(modelSpec.model, Vector3.zero);
-            WorldEnvironment(0, false);
-            view.orthographicSize = 3.9f;
-            view.transform.position = new Vector3(3.2f, 2.8f, -9f);
-            view.transform.LookAt(new Vector3(0, -.2f, 0));
+            hero = Model(modelSpec.model, Vector3.zero, true);
+            WorldEnvironment(biome, false);
+            view.orthographicSize = 3.65f;
+            view.transform.position = new Vector3(2.8f, 2.4f, -8.8f);
+            view.transform.LookAt(new Vector3(0, .35f, 0));
             Play("Idle");
             DrawHub(modelSpec);
         }
@@ -129,9 +130,9 @@ namespace OneMore.UnityPort
         private void ShowHeroes(float position = 1f, string feedback = "")
         {
             NewPage(true);
-            Section("02  /  СОСТАВ", "Коллекция", $"Кредиты   {profile.Credits}     /     Героев   {profile.Owned.Count}");
-            ScrollBody(290 + catalog.heroes.Length * 114, position);
-            Label(feedback.Length > 0 ? feedback : "Герои открываются навсегда", 226, 31, 18);
+            Section("02  /  СОСТАВ", "Коллекция", $"Кредиты   {profile.Credits}     /     Героев   {profile.Owned.Count} из {catalog.heroes.Length}");
+            ScrollBody(290 + catalog.heroes.Length * 118, position);
+            Label(feedback.Length > 0 ? feedback : "Герои открываются навсегда · Выбери бойца", 226, 31, 18);
             for (int i = 0; i < catalog.heroes.Length; i++)
             {
                 var entry = catalog.heroes[i];
@@ -139,14 +140,13 @@ namespace OneMore.UnityPort
                 bool selected = i == profile.Selected;
                 int cost = EconomyRules.HeroPrice(entry);
                 string state = selected ? "В СОСТАВЕ" : owned ? "ВЫБРАТЬ" :
-                    profile.Credits >= cost ? $"ОТКРЫТЬ   {cost} КР." : $"{cost} КР.   ·   НЕ ХВАТАЕТ {cost - profile.Credits}";
-                var card = Row($"{i + 1:00}", entry.name, $"{state}   ·   ЗДОРОВЬЕ {entry.health:0}   ·   СИЛА {entry.power}",
-                    265 + i * 114, () =>
-                    {
-                        float scroll = ScrollPosition();
-                        if (owned) Select(entry, scroll);
-                        else ConfirmHeroPurchase(entry, scroll);
-                    }, selected);
+                    profile.Credits >= cost ? $"ОТКРЫТЬ · {cost} КР." : $"{cost} КР. · НЕ ХВАТАЕТ {cost - profile.Credits}";
+                var card = HeroRow(entry, state, 265 + i * 118, () =>
+                {
+                    float scroll = ScrollPosition();
+                    if (owned) Select(entry, scroll);
+                    else ConfirmHeroPurchase(entry, scroll);
+                }, selected);
                 card.interactable = !selected && (owned || profile.Credits >= cost);
             }
             Back("В штаб", ShowMenu);
@@ -247,9 +247,15 @@ namespace OneMore.UnityPort
         private void ShowSettings()
         {
             NewPage(true);
-            Section("05  /  СИСТЕМА", "Настройки", "Экран, звук и перенос профиля");
-            ScrollBody(718);
-            Row("01", "Лимит кадров", $"{Application.targetFrameRate} КАДР/С   ·   НАЖМИ, ЧТОБЫ СМЕНИТЬ", 237, () =>
+            Section("05  /  СИСТЕМА", "Настройки", "Графика URP, звук, экран и сохранения");
+            int rows = AndroidProfileDocuments.Available ? 6 : 5;
+            ScrollBody(260 + rows * 114);
+            Row("01", "Качество графики", $"{QualityLabel}   ·   ТЕНИ URP, BLOOM И СГЛАЖИВАНИЕ", 237, () =>
+            {
+                CycleGraphicsQuality();
+                ShowSettings();
+            }, graphicsQuality == 2);
+            Row("02", "Лимит кадров", $"{Application.targetFrameRate} КАДР/С   ·   НАЖМИ, ЧТОБЫ СМЕНИТЬ", 351, () =>
             {
                 int[] limits = { 30, 60, 90, 120, 144 };
                 int index = Array.IndexOf(limits, Application.targetFrameRate);
@@ -258,8 +264,8 @@ namespace OneMore.UnityPort
                 PlayerPrefs.Save();
                 ShowSettings();
             });
-            var audio = Row("02", "Сигнал Веги", music.clip == null ? "ТРЕК НЕДОСТУПЕН" :
-                music.isPlaying ? "МУЗЫКА ВКЛЮЧЕНА" : "МУЗЫКА ВЫКЛЮЧЕНА", 351, () =>
+            var audio = Row("03", "Сигнал Веги", music.clip == null ? "ТРЕК НЕДОСТУПЕН" :
+                music.isPlaying ? "МУЗЫКА ВКЛЮЧЕНА" : "МУЗЫКА ВЫКЛЮЧЕНА", 465, () =>
             {
                 if (music.isPlaying) music.Stop();
                 else music.Play();
@@ -268,16 +274,23 @@ namespace OneMore.UnityPort
                 ShowSettings();
             }, music.isPlaying);
             audio.interactable = music.clip != null;
-            if (AndroidProfileDocuments.Available)
-                Row("03", "Сохранения", "ИМПОРТ, ЭКСПОРТ И ВОССТАНОВЛЕНИЕ", 465, () => ShowProfileTransfer());
+            Row("04", "Звуковые эффекты", sfxEnabled ? "ВКЛЮЧЕНЫ   ·   ВЫСТРЕЛЫ, ОСКОЛКИ И БОСС" : "ВЫКЛЮЧЕНЫ", 579, () =>
+            {
+                sfxEnabled = !sfxEnabled;
+                PlayerPrefs.SetInt(SfxPref, sfxEnabled ? 1 : 0);
+                PlayerPrefs.Save();
+                ShowSettings();
+            }, sfxEnabled);
             bool newEnvironment = UsesBlenderArenas;
-            Row("04", "Окружение арен", newEnvironment ? "BLENDER  ·  С ОБЪЕКТАМИ И КОЛЛИЗИЯМИ" :
-                "ОРИГИНАЛ  ·  БЕЗ ДОБАВЛЕННЫХ ОБЪЕКТОВ", AndroidProfileDocuments.Available ? 579 : 465, () =>
+            Row("05", "Окружение арен", newEnvironment ? "BLENDER  ·  С ОБЪЕКТАМИ И КОЛЛИЗИЯМИ" :
+                "ОРИГИНАЛ  ·  БЕЗ ДОБАВЛЕННЫХ ОБЪЕКТОВ", 693, () =>
             {
                 PlayerPrefs.SetInt(ArenaArtPreference, newEnvironment ? 0 : 1);
                 PlayerPrefs.Save();
                 ShowSettings();
             }, newEnvironment);
+            if (AndroidProfileDocuments.Available)
+                Row("06", "Сохранения", "ИМПОРТ, ЭКСПОРТ И ВОССТАНОВЛЕНИЕ", 807, () => ShowProfileTransfer());
             Back("В штаб", ShowMenu);
         }
 
@@ -299,24 +312,31 @@ namespace OneMore.UnityPort
             activeArena = arena;
             run = next;
             run.Fired += DrawShot;
+            run.EnemyDefeated += OnEnemyDefeated;
+            run.PlayerDamaged += OnPlayerDamaged;
+            run.LeveledUp += OnLeveledUp;
+            run.ItemPickedUp += OnItemPickedUp;
+            run.BossSlammed += OnBossSlammed;
             run.CellCollected += (id, upgraded) => ShowNotice(upgraded
                 ? "ЯЧЕЙКА · " + catalog.Recipe(id).name + " · РАНГ " + run.Loadout.Rank(id)
                 : "ЯЧЕЙКА МАКСИМАЛЬНОГО РАНГА · ЗАРЯД СИНТЕЗА");
-            WorldEnvironment(run.Biome,true,arena);
-            hero = Model(run.Hero.model,Point(run.Position));
+            WorldEnvironment(run.Biome, true, arena);
+            hero = Model(run.Hero.model, Point(run.Position), true);
             if (!hero)
             {
                 lastResult = "Нет модели " + run.Hero.model;
                 ShowMenu();
                 return;
             }
+            fireUntil = hurtUntil = hurtFlash = shakeMagnitude = 0f;
             stanceScale = RunSimulation.Growth(run.Level);
             hero.transform.localScale = Vector3.one * stanceScale;
             hasMoved = restored;
             Play("Idle");
-            view.orthographicSize = 10.25f;
+            view.orthographicSize = 9.4f;
             Follow(true);
             SyncActors();
+            UpdateHeroRing();
             checkpointWarning = false;
             if (restored && run.Choosing) ShowOffers();
             else if (restored)
@@ -370,11 +390,15 @@ namespace OneMore.UnityPort
             Back("К забегу", Resume);
         }
 
-        private void Pause()
+        private void Pause() => Pause(null);
+
+        private void Pause(string warning)
         {
             run.Paused = true;
             NewPage(true);
-            Section("ЗАБЕГ ПРИОСТАНОВЛЕН", "Пауза", $"Очки   {run.Score}     /     Уровень   {run.Level}");
+            Section(warning == null ? "ЗАБЕГ ПРИОСТАНОВЛЕН" : "ПАУЗА  /  СОХРАНЕНИЕ",
+                warning ?? "Пауза",
+                warning != null ? "Забег не прерван" : $"Очки   {run.Score}     /     Уровень   {run.Level}");
             Row("01", "Продолжить", "ВЕРНУТЬСЯ В ЗАБЕГ", 340, Resume, true);
             Row("02", "Выйти в штаб", "ТЕКУЩИЙ ЗАБЕГ ПРЕРВЁТСЯ", 460, ConfirmLeaveRun);
             pageBack = Resume;
@@ -389,11 +413,7 @@ namespace OneMore.UnityPort
             Button("Выйти без результата", 435, () =>
             {
                 if (DiscardCheckpoint()) ShowMenu();
-                else
-                {
-                    Pause();
-                    Section("ПАУЗА / СОХРАНЕНИЕ","Не удалось удалить точку","Забег не прерван");
-                }
+                else Pause("Не удалось удалить точку");
             });
             Back("К паузе", Pause);
         }
@@ -408,22 +428,25 @@ namespace OneMore.UnityPort
         {
             hasOfferPage = true;
             NewPage(true);
-            Section("ЗАБЕГ  /  УСИЛЕНИЕ", $"Уровень {run.Level}", "Выбери усиление и темп набора опыта");
+            Section("ЗАБЕГ  /  УСИЛЕНИЕ", $"Уровень {run.Level}", "Выбери усиление и тактику набора опыта");
             for (int slot = 0; slot < run.Offers.Count; slot++)
             {
                 int choice = slot;
                 var offer = catalog.abilities[run.Offers[slot]];
                 RunFocus focus = RunGrowth.AbilityFocus(offer.id);
-                Row($"{slot + 1:00}", offer.name, offer.description + "\n" + FocusRule(focus), 250 + slot * 155,
-                    () => { run.Choose(choice); ShowCombat(); }, focus == run.Focus, height: 136);
+                OfferCard(offer, focus, 248 + slot * 164, () => { run.Choose(choice); ShowCombat(); }, focus == run.Focus);
             }
         }
 
         private void Update()
         {
             if (suspended) return;
+            if (Time.unscaledDeltaTime > .0001f)
+                smoothedFps = Mathf.Lerp(smoothedFps, Mathf.Clamp(1f / Time.unscaledDeltaTime, 1f, 240f), .08f);
             UpdateSafeArea();
             PollProfileTransfer();
+            UpdatePostFeedback();
+            UpdateBursts();
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 if (pageBack != null)
@@ -438,7 +461,8 @@ namespace OneMore.UnityPort
                 }
             }
             if (run == null || !hero) return;
-            FieldPoint direction = run.Paused || run.Choosing ? FieldPoint.Zero : Direction();
+            FieldPoint screenInput = run.Paused || run.Choosing ? FieldPoint.Zero : RawScreenDirection();
+            FieldPoint direction = ScreenToWorldDirection(screenInput);
             if (!hasMoved && direction.LengthSquared() > .01f)
             {
                 hasMoved = true;
@@ -448,16 +472,18 @@ namespace OneMore.UnityPort
             {
                 stick.gameObject.SetActive(fingerId >= 0 && !run.Paused && !run.Choosing);
                 if (stick.gameObject.activeSelf)
-                    PlaceStick(direction);
+                    PlaceStick(screenInput);
             }
             run.Step(Time.deltaTime, direction);
             if (run.Finished)
             {
                 var finished = run;
+                if (finished.Loadout.Health <= 0f) Play("Fall", true);
                 SaveCheckpoint(finished);
                 run = null;
                 if (waveMarker) waveMarker.enabled = false;
                 if (echoMarker) echoMarker.enabled = false;
+                if (bossFillObject) bossFillObject.SetActive(false);
                 foreach (var line in bossLines) if (line) line.enabled = false;
                 SaveFinishedRun(finished);
                 return;
@@ -467,12 +493,14 @@ namespace OneMore.UnityPort
             stanceScale = Mathf.Lerp(stanceScale, RunSimulation.Growth(run.Level), 1f - Mathf.Exp(-3.2f * Time.deltaTime));
             hero.transform.position = Point(run.Position);
             hero.transform.localScale = Vector3.one * stanceScale;
-            if (direction.LengthSquared() > .01f)
+            if (Time.time >= fireUntil && direction.LengthSquared() > .01f)
             {
                 Quaternion rotation = Quaternion.LookRotation(new Vector3(direction.X, 0, direction.Y));
-                hero.transform.rotation = Quaternion.Slerp(hero.transform.rotation, rotation, 1f - Mathf.Exp(-12f * Time.deltaTime));
+                hero.transform.rotation = Quaternion.Slerp(hero.transform.rotation, rotation, 1f - Mathf.Exp(-14f * Time.deltaTime));
             }
-            Play(direction.LengthSquared() > .01f ? "Run" : "Idle");
+            if (Time.time >= Mathf.Max(fireUntil, hurtUntil))
+                Play(direction.LengthSquared() > .01f ? "Run" : "Idle");
+            UpdateHeroRing();
             Follow();
             SyncActors();
             if (!run.Paused && Time.realtimeSinceStartup >= nextCheckpointAt) SaveCheckpoint(run);
@@ -497,7 +525,7 @@ namespace OneMore.UnityPort
             else if (run != null) SaveCheckpoint(run);
         }
 
-        private FieldPoint Direction()
+        private FieldPoint RawScreenDirection()
         {
             if (Input.touchCount == 0)
             {
@@ -526,11 +554,20 @@ namespace OneMore.UnityPort
                     fingerId = -1;
                     return FieldPoint.Zero;
                 }
-                FieldPoint motion = (cursor - stickOrigin) / stickRadius;
-                return motion.LengthSquared() < .0064f ? FieldPoint.Zero : motion;
+                FieldPoint input = (cursor - stickOrigin) / stickRadius;
+                return input.LengthSquared() < .0064f ? FieldPoint.Zero : input;
             }
             fingerId = -1;
             return FieldPoint.Zero;
+        }
+
+        private FieldPoint ScreenToWorldDirection(FieldPoint screen)
+        {
+            if (screen.LengthSquared() < .0001f || !view) return screen;
+            Vector3 right = Vector3.ProjectOnPlane(view.transform.right, Vector3.up).normalized;
+            Vector3 forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+            Vector3 worldDir = right * screen.X + forward * screen.Y;
+            return new FieldPoint(worldDir.x, worldDir.z);
         }
 
         private RectTransform stick;
@@ -539,53 +576,51 @@ namespace OneMore.UnityPort
 
         private void BuildStick()
         {
-            if (!stickArt)
-            {
-                const int size = 96;
-                stickArt = new Texture2D(size, size, TextureFormat.RGBA32, false);
-                var colors = new Color[size * size];
-                for (int y = 0; y < size; y++)
-                    for (int x = 0; x < size; x++)
-                    {
-                        Vector2 axis = new Vector2((x + .5f) / size - .5f, (y + .5f) / size - .5f);
-                        float radius = axis.magnitude * 2f;
-                        float alpha = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.93f,1f,radius));
-                        colors[y * size + x] = new Color(.27f, .86f, .79f, alpha * (radius > .80f ? .82f : .28f));
-                    }
-                stickArt.SetPixels(colors);
-                stickArt.Apply(false, true);
-            }
-            stick = TouchDisc("Джойстик", page, 176, .68f);
-            knob = TouchDisc("Кнопка джойстика", stick, 70, .83f);
+            if (!stickArt) stickArt = MakeTacticalStickRing();
+            if (!stickDiamondArt) stickDiamondArt = MakeTacticalDiamond();
+            stick = TouchDisc("Джойстик", page, 186, .92f, stickArt);
+            knob = TouchDisc("Кнопка джойстика", stick, 62, .96f, stickDiamondArt);
             stick.gameObject.SetActive(false);
         }
 
-        private RectTransform TouchDisc(string label, RectTransform parent, float size, float opacity)
+        private RectTransform TouchDisc(string label, RectTransform parent, float size, float opacity, Texture2D tex)
         {
             var image = new GameObject(label, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            image.texture = stickArt;
-            image.color = new Color(1,1,1,opacity);
+            image.texture = tex;
+            image.color = new Color(1, 1, 1, opacity);
             image.raycastTarget = false;
             var rect = image.rectTransform;
-            rect.SetParent(parent,false);
-            rect.anchorMin = rect.anchorMax = new Vector2(.5f,.5f);
-            rect.sizeDelta = new Vector2(size,size);
+            rect.SetParent(parent, false);
+            rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+            rect.sizeDelta = new Vector2(size, size);
             return rect;
         }
 
         private void PlaceStick(FieldPoint direction)
         {
-            var point = new Vector2(stickOrigin.X * Screen.width,stickOrigin.Y * Screen.width);
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(page,point,null,out Vector2 local))
+            var point = new Vector2(stickOrigin.X * Screen.width, stickOrigin.Y * Screen.width);
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(page, point, null, out Vector2 local))
                 stick.anchoredPosition = local;
-            knob.anchoredPosition = Vector2.ClampMagnitude(new Vector2(direction.X,direction.Y),1f) * 55f;
+            knob.anchoredPosition = Vector2.ClampMagnitude(new Vector2(direction.X, direction.Y), 1f) * 58f;
         }
 
         private void Follow(bool instant = false)
         {
-            Vector3 focus = hero.transform.position;
-            Vector3 goal = focus + new Vector3(0, 16, -18);
-            view.transform.position = instant ? goal : Vector3.Lerp(view.transform.position, goal, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            Vector3 focus = hero.transform.position + new Vector3(0f, .55f, 0f);
+            // Cinematic diagonal isometric orbit matching Defold Depot Nine composition.
+            Vector3 orbit = new Vector3(9.2f, 13.4f, -15.4f);
+            Vector3 goal = focus + orbit;
+            Vector3 basePos = instant ? goal : Vector3.Lerp(view.transform.position, goal, 1f - Mathf.Exp(-8.5f * Time.deltaTime));
+            if (shakeMagnitude > .001f && !instant)
+            {
+                Vector3 jitter = new Vector3(
+                    Mathf.Sin(Time.time * 57f) * shakeMagnitude,
+                    Mathf.Cos(Time.time * 63f) * shakeMagnitude * .5f,
+                    Mathf.Sin(Time.time * 49f + 1.3f) * shakeMagnitude);
+                view.transform.position = basePos + jitter;
+            }
+            else
+                view.transform.position = basePos;
             view.transform.LookAt(focus);
         }
 
@@ -615,34 +650,57 @@ namespace OneMore.UnityPort
                 if (kind < Models.Length)
                     viewActor = Model(Models[kind], location);
                 else if (actor.Kind == ActorKind.Vehicle)
-                    viewActor = Model(Vehicles[actor.Variant], location);
+                    viewActor = Model(Vehicles[Mathf.Clamp(actor.Variant, 0, Vehicles.Length - 1)], location);
                 else
                     viewActor = Pickup(actor.Kind, location);
                 if (viewActor == null) return;
                 visibleActors.Add(actor.Id, viewActor);
             }
-            viewActor.transform.position = location + (actor.Kind == ActorKind.FusionCell ? Vector3.up * (.55f + Mathf.Sin(Time.time * 4) * .09f) : Vector3.zero);
             if (actor.Kind == ActorKind.FusionCell || actor.Kind == ActorKind.Experience)
-                viewActor.transform.Rotate(0, Time.deltaTime * 110f, 0);
+            {
+                float lift = actor.Kind == ActorKind.FusionCell ? .55f + Mathf.Sin(Time.time * 4.2f + actor.Id) * .11f
+                    : .26f + Mathf.Sin(Time.time * 3.4f + actor.Id) * .08f;
+                viewActor.transform.position = location + Vector3.up * lift;
+                viewActor.transform.Rotate(0, Time.deltaTime * (actor.Kind == ActorKind.FusionCell ? 120f : 145f), 0);
+            }
             else if (actor.Kind <= ActorKind.Inferno)
             {
+                float bob = .03f + Mathf.Sin(Time.time * 5.8f + actor.Id) * .04f;
+                viewActor.transform.position = location + Vector3.up * bob;
+                if (actor.Boss)
+                {
+                    float s = actor.TelegraphActive ? 1.20f + Mathf.Sin(Time.time * 18f) * .06f : 1.15f;
+                    viewActor.transform.localScale = Vector3.one * s;
+                }
                 Vector3 look = hero.transform.position - location;
                 look.y = 0;
-                if (look.sqrMagnitude > .01f) viewActor.transform.rotation = Quaternion.LookRotation(look);
+                if (look.sqrMagnitude > .01f)
+                    viewActor.transform.rotation = Quaternion.Slerp(viewActor.transform.rotation, Quaternion.LookRotation(look), 1f - Mathf.Exp(-12f * Time.deltaTime));
+            }
+            else
+            {
+                viewActor.transform.position = location;
             }
         }
 
         private void DrawShot(FieldPoint from, FieldPoint to, int style)
         {
-            var origin = Point(from) + Vector3.up;
-            var receiver = Point(to) + Vector3.up * .45f;
+            var origin = Point(from) + Vector3.up * .95f;
+            var receiver = Point(to) + Vector3.up * .48f;
+            Vector3 aim = receiver - origin;
+            aim.y = 0f;
+            if (aim.sqrMagnitude > .01f && hero)
+            {
+                hero.transform.rotation = Quaternion.LookRotation(aim);
+                origin += aim.normalized * .48f;
+            }
             ShotSpec spec = catalog.Shot(style);
             Color core = Html(spec.core, Paper);
-            Color halo = Html(spec.halo,Brass);
-            float width = .04f * spec.recoil;
-            DrawLine(origin, receiver, halo, width * 2.2f);
+            Color halo = Html(spec.halo, Gold);
+            float width = .052f * spec.recoil;
+            DrawLine(origin, receiver, halo, width * 2.4f);
             DrawLine(origin, receiver, core, width);
-            Vector3 cross = Vector3.Cross((receiver - origin).normalized,Vector3.up);
+            Vector3 cross = Vector3.Cross((receiver - origin).normalized, Vector3.up);
             switch (spec.shape)
             {
                 case 1:
@@ -654,7 +712,7 @@ namespace OneMore.UnityPort
                     break;
                 case 3:
                     for (int ray = 0; ray < 4; ray++)
-                        DrawLine(receiver, receiver + Quaternion.Euler(0,ray * 90f,0) * Vector3.forward * .9f, halo, width * .62f);
+                        DrawLine(receiver, receiver + Quaternion.Euler(0, ray * 90f, 0) * Vector3.forward * .9f, halo, width * .62f);
                     break;
                 case 4:
                     DrawLine(origin + Vector3.up * .24f, receiver - cross * .30f, halo, width * .57f);
@@ -665,6 +723,70 @@ namespace OneMore.UnityPort
                         DrawLine(origin, receiver + cross * (ray * .18f), ray % 2 == 0 ? core : halo, width * .50f);
                     break;
             }
+            SpawnBurst(origin, new Color(core.r, core.g, core.b, .92f), .24f, .04f, .09f, false);
+            SpawnBurst(receiver, new Color(halo.r, halo.g, halo.b, .85f), .18f, .62f, .14f, true);
+            fireUntil = Time.time + .13f;
+            if (Time.time >= hurtUntil) Play("Fire", true);
+            PlaySfx(sfxShot, .42f, .94f + (Mathf.Abs(style) % 5) * .03f);
+        }
+
+        private void OnEnemyDefeated(FieldPoint at, bool boss, bool armored)
+        {
+            Vector3 pos = Point(at) + Vector3.up * .12f;
+            Color color = boss ? new Color(1f, .42f, .24f, .95f) : armored ? new Color(1f, .76f, .36f, .88f) : new Color(.45f, .94f, .92f, .82f);
+            SpawnBurst(pos, color, .28f, boss ? 3.8f : armored ? 1.65f : 1.15f, boss ? .45f : .22f, true);
+            SpawnBurst(pos + Vector3.up * .35f, Paper, boss ? .85f : .35f, .05f, .18f, false);
+            if (boss) AddShake(.38f);
+            PlaySfx(boss ? sfxBoss : sfxKill, boss ? .85f : .48f, boss ? .82f : 1.05f);
+        }
+
+        private void OnPlayerDamaged(float amount)
+        {
+            hurtFlash = Mathf.Clamp01(hurtFlash + Mathf.Clamp(amount / 18f, .35f, .95f));
+            AddShake(amount > 12f ? .28f : .12f);
+            hurtUntil = Time.time + .20f;
+            Play("Hit", true);
+            PlaySfx(sfxHurt, .58f, .95f);
+        }
+
+        private void OnLeveledUp(int newLevel)
+        {
+            if (run != null)
+                SpawnBurst(Point(run.Position) + Vector3.up * .14f, new Color(.38f, .95f, .92f, .95f), .4f, 3.2f, .38f, true);
+            PlaySfx(sfxLevel, .62f, 1f);
+        }
+
+        private void OnItemPickedUp(ActorKind kind, FieldPoint at)
+        {
+            Vector3 pos = Point(at) + Vector3.up * .16f;
+            if (kind == ActorKind.Experience)
+            {
+                SpawnBurst(pos, new Color(1f, .82f, .38f, .75f), .16f, .62f, .16f, true);
+                PlaySfx(sfxPickup, .30f, .96f + (run != null ? (run.Collected % 6) * .03f : 0f));
+            }
+            else if (kind == ActorKind.FusionCell)
+            {
+                SpawnBurst(pos, new Color(.38f, .94f, 1f, .92f), .25f, 1.85f, .32f, true);
+                PlaySfx(sfxCell, .58f, 1f);
+            }
+            else if (kind == ActorKind.Crate)
+            {
+                SpawnBurst(pos, new Color(1f, .68f, .28f, .92f), .35f, 2.4f, .28f, true);
+                AddShake(.18f);
+                PlaySfx(sfxKill, .55f, .85f);
+            }
+            else if (kind == ActorKind.Vehicle)
+            {
+                SpawnBurst(pos, new Color(1f, .84f, .36f, .95f), .35f, 2.1f, .32f, true);
+                PlaySfx(sfxCell, .64f, 1.15f);
+            }
+        }
+
+        private void OnBossSlammed(FieldPoint center)
+        {
+            SpawnBurst(Point(center) + Vector3.up * .14f, new Color(1f, .26f, .18f, .92f), .5f, 4.2f, .36f, true);
+            AddShake(.32f);
+            PlaySfx(sfxBoss, .65f, .92f);
         }
 
         private readonly List<LineRenderer> trails = new List<LineRenderer>();
@@ -710,14 +832,29 @@ namespace OneMore.UnityPort
 
         private GameObject Pickup(ActorKind kind, Vector3 location)
         {
-            var pickup = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            pickup.name = kind.ToString();
-            pickup.transform.SetParent(world.transform);
+            var pickup = new GameObject(kind.ToString(), typeof(MeshFilter), typeof(MeshRenderer));
+            pickup.transform.SetParent(world.transform, false);
             pickup.transform.position = location;
-            pickup.transform.localScale = Vector3.one * (kind == ActorKind.FusionCell ? .43f : .16f);
-            pickup.transform.rotation = Quaternion.Euler(22, 32, 29);
-            Destroy(pickup.GetComponent<Collider>());
-            pickup.GetComponent<Renderer>().sharedMaterial = kind == ActorKind.FusionCell ? cellMaterial : xpMaterial;
+            pickup.GetComponent<MeshFilter>().sharedMesh = crystalMesh;
+            var renderer = pickup.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = kind == ActorKind.FusionCell ? cellMaterial : xpMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            if (kind == ActorKind.FusionCell)
+            {
+                pickup.transform.localScale = Vector3.one * .58f;
+                var halo = new GameObject("Оправа ячейки", typeof(MeshFilter), typeof(MeshRenderer));
+                halo.transform.SetParent(pickup.transform, false);
+                halo.transform.localRotation = Quaternion.Euler(35f, 0f, 0f);
+                halo.transform.localScale = Vector3.one * .82f;
+                halo.GetComponent<MeshFilter>().sharedMesh = ringMesh;
+                var hmr = halo.GetComponent<MeshRenderer>();
+                hmr.sharedMaterial = cellFrameMaterial;
+                hmr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            else
+            {
+                pickup.transform.localScale = Vector3.one * .26f;
+            }
             return pickup;
         }
 
@@ -727,24 +864,26 @@ namespace OneMore.UnityPort
         private Mesh groundMesh;
         private void WorldEnvironment(int index, bool arena, ArenaLayout layout = null)
         {
-            sun.color = Html(catalog.biomes[index].sun, Paper);
-            RenderSettings.fog = arena;
-            RenderSettings.fogColor = Html(catalog.biomes[index].fog, Color.gray);
-            RenderSettings.fogDensity = .009f;
-            if (cellMaterial == null) cellMaterial = Surface(new Color(.37f,.89f,1f));
-            if (xpMaterial == null) xpMaterial = Surface(new Color(1f,.77f,.28f));
+            ConfigureBiomeLighting(index, arena);
+            if (cellMaterial == null)
+                cellMaterial = EmissiveSurface(new Color(.34f, .92f, 1f), new Color(.35f, 1.35f, 1.55f), .85f, .2f);
+            if (cellFrameMaterial == null)
+                cellFrameMaterial = EmissiveSurface(new Color(.92f, .76f, .42f), new Color(.65f, .48f, .18f), .75f, .65f);
+            if (xpMaterial == null)
+                xpMaterial = EmissiveSurface(new Color(1f, .80f, .32f), new Color(1.15f, .74f, .16f), .78f, .15f);
             var floor = new GameObject("Поверхность", typeof(MeshFilter), typeof(MeshRenderer));
             floor.transform.SetParent(world.transform);
             groundMesh = CreateGround(index, arena ? catalog.bounds + 39 : 8, arena ? 144 : 8, arena);
             floor.GetComponent<MeshFilter>().sharedMesh = groundMesh;
-            groundMaterial = Surface(arena ? Html(catalog.biomes[index].surface, Color.grey) : new Color(.18f,.18f,.2f));
+            groundMaterial = Surface(arena ? Html(catalog.biomes[index].surface, Color.grey) : new Color(.14f, .17f, .22f));
             var texture = Resources.Load<Texture2D>("OneMore/Imported/ground-" + index);
             if (arena && texture != null)
             {
                 groundMaterial.mainTexture = texture;
-                groundMaterial.mainTextureScale = new Vector2(46f,46f);
-                groundMaterial.color = Color.Lerp(Color.white, groundMaterial.color, .28f);
+                groundMaterial.mainTextureScale = new Vector2(46f, 46f);
+                groundMaterial.color = Color.Lerp(Color.white, groundMaterial.color, .22f);
             }
+            ConfigureGroundPbr(groundMaterial, index, arena);
             floor.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
             if (arena && layout != null) BuildArena(layout);
         }
@@ -775,12 +914,12 @@ namespace OneMore.UnityPort
             return mesh;
         }
 
-        private GameObject Model(string name, Vector3 position)
+        private GameObject Model(string name, Vector3 position, bool isHero = false)
         {
             var prefab = Resources.Load<GameObject>("OneMore/Models/" + name);
             if (!prefab) return null;
             var model = Instantiate(prefab, position, Quaternion.identity, world.transform);
-            if (name == (run?.Hero.model ?? catalog.heroes[profile.Selected].model))
+            if (isHero)
             {
                 motion = model.GetComponentInChildren<Animation>();
                 clipName = "";
@@ -788,20 +927,21 @@ namespace OneMore.UnityPort
             return model;
         }
 
-        private void Play(string clip)
+        private void Play(string clip, bool forced = false)
         {
-            if (!motion || clip == clipName || motion[clip] == null) return;
+            if (!motion || (!forced && clip == clipName) || motion[clip] == null) return;
             clipName = clip;
-            motion.CrossFade(clip, .13f);
+            motion.CrossFade(clip, forced ? .06f : .13f);
         }
 
         private Vector3 Point(FieldPoint point)
         {
-            return new Vector3(point.X, ArenaHeight(run.Biome,point.X,point.Y), point.Y);
+            return new Vector3(point.X, ArenaHeight(run.Biome, point.X, point.Y), point.Y);
         }
 
         private void ClearWorld()
         {
+            ClearBursts();
             if (world) Destroy(world);
             if (groundMaterial) Destroy(groundMaterial);
             if (groundMesh) Destroy(groundMesh);

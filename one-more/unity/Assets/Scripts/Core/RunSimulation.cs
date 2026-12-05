@@ -42,6 +42,7 @@ namespace OneMore.Core
             new[] { ActorKind.Enemy, ActorKind.Armored, ActorKind.Fast }
         };
         private static readonly float[] VehicleTime = { 10, 8, 12, 15 };
+        private const float MaxVehicleTime = 15f;
         private static readonly float[] VehicleSpeed = { 4f, 6f, 1.5f, 2.5f };
         private static readonly float[] VehicleFire = { .3f, .15f, .45f, .35f };
         private readonly Catalog catalog;
@@ -140,6 +141,8 @@ namespace OneMore.Core
         public int Kills { get; private set; }
         public int Collected { get; private set; }
         public int Combo { get; private set; }
+        public float VehicleRemaining => Math.Max(0f, vehicleRemaining);
+        public int VehicleKind => vehicleKind;
         public bool Paused { get; set; }
         public bool Choosing { get; private set; }
         public bool Finished { get; private set; }
@@ -157,6 +160,11 @@ namespace OneMore.Core
         }
         public event Action<Vector2, Vector2, int> Fired;
         public event Action<int, bool> CellCollected;
+        public event Action<Vector2, bool, bool> EnemyDefeated;
+        public event Action<float> PlayerDamaged;
+        public event Action<int> LeveledUp;
+        public event Action<ActorKind, Vector2> ItemPickedUp;
+        public event Action<Vector2> BossSlammed;
 
         public static float Growth(int level) => 1f + .22f * (1f - MathF.Exp(-Math.Max(0, level - 1) / 14f));
         public static int Stage(int level) => level / 5;
@@ -223,6 +231,7 @@ namespace OneMore.Core
                     waves = 3;
                     nextSpawn = Math.Min(nextSpawn, .6f);
                 }
+                LeveledUp?.Invoke(Level);
                 RollOffers();
             }
         }
@@ -385,6 +394,7 @@ namespace OneMore.Core
                     {
                         actor.TelegraphActive = false;
                         actor.NextPulse = Elapsed + boss.Cooldown;
+                        BossSlammed?.Invoke(actor.Telegraph.Center);
                         if (visible && actor.Telegraph.Contains(Position)) Damage(boss.Damage,stage);
                     }
                     else if (!actor.TelegraphActive && Elapsed >= actor.NextPulse && visible && distance <= boss.TriggerRadius)
@@ -443,6 +453,7 @@ namespace OneMore.Core
             growth.RegisterKill(actor.Boss, actor.Kind == ActorKind.Armored);
             Loadout.EarnCharge(2);
             Award(actor.Boss ? 1500 : 100);
+            EnemyDefeated?.Invoke(actor.Position, actor.Boss, actor.Kind == ActorKind.Armored);
             AddItem(ActorKind.Experience, actor.Position);
             if (actor.Boss)
                 for (int i = 0; i < 8; i++) AddItem(ActorKind.Experience, actor.Position + new Vector2(Range(2), Range(2)));
@@ -485,6 +496,7 @@ namespace OneMore.Core
                 if (visible && actor.Kind == ActorKind.Crate && distance < 1f + Level * .12f)
                 {
                     items.RemoveAt(i);
+                    ItemPickedUp?.Invoke(ActorKind.Crate, actor.Position);
                     AddItem(ActorKind.Experience, actor.Position);
                     for (int e = enemies.Count - 1; e >= 0; e--)
                         if (Vector2.Distance(enemies[e].Position, actor.Position) < 2.2f &&
@@ -496,6 +508,7 @@ namespace OneMore.Core
                     vehicleKind = actor.Variant;
                     vehicleRemaining = VehicleTime[vehicleKind];
                     items.RemoveAt(i);
+                    ItemPickedUp?.Invoke(ActorKind.Vehicle, actor.Position);
                 }
                 else if (actor.Kind == ActorKind.Experience || actor.Kind == ActorKind.FusionCell)
                 {
@@ -503,6 +516,7 @@ namespace OneMore.Core
                     if (visible && distance < (cell ? .8f : .65f))
                     {
                         items.RemoveAt(i);
+                        ItemPickedUp?.Invoke(actor.Kind, actor.Position);
                         if (cell)
                         {
                             bool upgraded = Loadout.PickUpCell(actor.Variant);
@@ -563,7 +577,9 @@ namespace OneMore.Core
 
         private void Damage(float value, int stage)
         {
-            Loadout.Health = Math.Max(0, Loadout.Health - value * (1f + .16f * MathF.Sqrt(stage)) * (1f - Loadout.Stats.armor));
+            float applied = value * (1f + .16f * MathF.Sqrt(stage)) * (1f - Loadout.Stats.armor);
+            Loadout.Health = Math.Max(0, Loadout.Health - applied);
+            if (applied > 0f) PlayerDamaged?.Invoke(applied);
         }
 
         private void Award(int value)

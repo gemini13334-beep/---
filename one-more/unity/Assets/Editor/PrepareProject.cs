@@ -132,8 +132,21 @@ namespace OneMore.Editor
                 pipeline = UniversalRenderPipelineAsset.Create(data);
                 AssetDatabase.CreateAsset(pipeline, pipelinePath);
             }
-            pipeline.msaaSampleCount = 2;
-            pipeline.shadowDistance = 56;
+            pipeline.supportsHDR = true;
+            pipeline.renderScale = 1f;
+            pipeline.msaaSampleCount = 4;
+            pipeline.shadowDistance = 58f;
+            pipeline.shadowCascadeCount = 2;
+            pipeline.cascade2Split = .35f;
+            var pipelineSerialized = new SerializedObject(pipeline);
+            var softShadows = pipelineSerialized.FindProperty("m_SoftShadowsSupported");
+            if (softShadows != null) softShadows.boolValue = true;
+            var mainShadowRes = pipelineSerialized.FindProperty("m_MainLightShadowmapResolution");
+            if (mainShadowRes != null) mainShadowRes.intValue = 2048;
+            var colorGrading = pipelineSerialized.FindProperty("m_ColorGradingMode");
+            if (colorGrading != null) colorGrading.intValue = 1; // HighDynamicRange
+            pipelineSerialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(pipeline);
             GraphicsSettings.defaultRenderPipeline = pipeline;
             QualitySettings.renderPipeline = pipeline;
         }

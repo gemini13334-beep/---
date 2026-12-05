@@ -14,4 +14,7 @@
     <None Include="../Assets/Resources/OneMore/Arenas/Glacier/layout.json" Link="glacier-layout.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Assets/Resources/OneMore/Arenas/Volcano/layout.json" Link="volcano-layout.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="RuntimeCompile/OneMore.RuntimeCompile.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

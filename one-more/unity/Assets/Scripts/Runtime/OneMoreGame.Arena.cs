@@ -90,7 +90,11 @@ namespace OneMore.UnityPort
                 color = DepotColors[key];
             }
             if (!depotMaterials.TryGetValue(key,out Material result))
-                depotMaterials[key] = result = Surface(color);
+            {
+                result = Surface(color);
+                ConfigurePbrMaterial(result, key);
+                depotMaterials[key] = result;
+            }
             return result;
         }
 
