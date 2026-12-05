@@ -31,6 +31,9 @@ import com.onemore.arcade.filament.core.TerrainHeight
 import com.onemore.arcade.filament.core.Vec2
 import com.onemore.arcade.filament.render.FilamentArenaController
 import com.onemore.arcade.filament.ui.HudSnapshot
+import com.onemore.arcade.filament.ui.MinimapBlip
+import com.onemore.arcade.filament.ui.MinimapObstacle
+import com.onemore.arcade.filament.ui.MinimapSnapshot
 import com.onemore.arcade.filament.ui.OneMoreRootUi
 import com.onemore.arcade.filament.ui.RunResultData
 import com.onemore.arcade.filament.ui.UiScreen
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var lastResult by mutableStateOf<RunResultData?>(null)
 
     private var sim: RunSimulation? = null
+    private var cachedMinimapObstacles: List<MinimapObstacle> = emptyList()
     @Volatile private var joyX = 0f
     @Volatile private var joyZ = 0f
     private var hurtFlash = 0f
@@ -339,6 +343,9 @@ class MainActivity : ComponentActivity() {
             }
         )
         sim = run
+        cachedMinimapObstacles = run.arena?.obstacles?.map { o ->
+            MinimapObstacle(o.x, o.z, o.width, o.depth, o.yaw)
+        }.orEmpty()
         joyX = 0f
         joyZ = 0f
         hurtFlash = 0f
@@ -403,6 +410,29 @@ class MainActivity : ComponentActivity() {
                 RunFocus.Neutral -> ""
             }
 
+            val blips = ArrayList<MinimapBlip>(run.enemies.size + 24)
+            for (item in run.items) {
+                when (item.kind) {
+                    ActorKind.Crate -> blips.add(MinimapBlip(item.position.x, item.position.y, 3))
+                    ActorKind.FusionCell -> blips.add(MinimapBlip(item.position.x, item.position.y, 4))
+                    ActorKind.Vehicle -> blips.add(MinimapBlip(item.position.x, item.position.y, 5))
+                    else -> {}
+                }
+            }
+            for (e in run.enemies) {
+                val k = when {
+                    e.isBoss -> 2
+                    e.kind == ActorKind.Armored -> 1
+                    else -> 0
+                }
+                blips.add(MinimapBlip(e.position.x, e.position.y, k))
+            }
+            run.incomingWave?.let { wp -> blips.add(MinimapBlip(wp.x, wp.y, 6)) }
+            if (run.echo.isActive) {
+                val ep = run.echo.position
+                blips.add(MinimapBlip(ep.x, ep.y, 7))
+            }
+
             hud = HudSnapshot(
                 elapsed = run.elapsed,
                 score = run.score,
@@ -428,6 +458,15 @@ class MainActivity : ComponentActivity() {
                 modeLabel = modeChar,
                 focusLabel = focusStr,
                 toast = toastMsg,
+                minimap = MinimapSnapshot(
+                    playerX = run.position.x,
+                    playerZ = run.position.y,
+                    headingX = run.heading.x,
+                    headingZ = run.heading.y,
+                    bounds = catalog.bounds,
+                    obstacles = cachedMinimapObstacles,
+                    blips = blips,
+                ),
             )
         }
     }

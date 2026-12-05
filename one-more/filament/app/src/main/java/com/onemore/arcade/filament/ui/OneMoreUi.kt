@@ -54,12 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +102,30 @@ enum class UiScreen {
     HUB, COMBAT, HEROES, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, RESULTS
 }
 
+data class MinimapBlip(
+    val x: Float,
+    val z: Float,
+    val kind: Int, // 0=enemy, 1=armored, 2=boss, 3=crate, 4=cell, 5=vehicle, 6=wave, 7=echo
+)
+
+data class MinimapObstacle(
+    val x: Float,
+    val z: Float,
+    val w: Float,
+    val d: Float,
+    val yawDeg: Float,
+)
+
+data class MinimapSnapshot(
+    val playerX: Float = 0f,
+    val playerZ: Float = 0f,
+    val headingX: Float = 0f,
+    val headingZ: Float = 1f,
+    val bounds: Float = 32f,
+    val obstacles: List<MinimapObstacle> = emptyList(),
+    val blips: List<MinimapBlip> = emptyList(),
+)
+
 data class HudSnapshot(
     val elapsed: Float = 0f,
     val score: Int = 0,
@@ -125,6 +151,7 @@ data class HudSnapshot(
     val modeLabel: String = "M",
     val focusLabel: String = "",
     val toast: String = "",
+    val minimap: MinimapSnapshot = MinimapSnapshot(),
 )
 
 data class RunResultData(
@@ -833,30 +860,37 @@ private fun CombatHudScreen(
                     }
                 }
 
-                Surface(
-                    color = ObsidianGlass,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BorderSubtle),
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.End,
+                    Surface(
+                        color = ObsidianGlass,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BorderSubtle),
                     ) {
-                        Text(
-                            text = "${hud.score}",
-                            color = GoldBright,
-                            fontFamily = font,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                        )
-                        Text(
-                            text = if (hud.combo > 1) "x${hud.combo} КОМБО · ${hud.kills}" else "УБИЙСТВ: ${hud.kills}",
-                            color = if (hud.combo > 1) Cyan else TextSub,
-                            fontFamily = font,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text(
+                                text = "${hud.score}",
+                                color = GoldBright,
+                                fontFamily = font,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                            )
+                            Text(
+                                text = if (hud.combo > 1) "x${hud.combo} КОМБО · ${hud.kills}" else "УБИЙСТВ: ${hud.kills}",
+                                color = if (hud.combo > 1) Cyan else TextSub,
+                                fontFamily = font,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp,
+                            )
+                        }
                     }
+
+                    TacticalMinimap(minimap = hud.minimap)
                 }
             }
 
@@ -1912,6 +1946,131 @@ private fun ConfirmModal(
                         Text(confirmText, fontFamily = font, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TacticalMinimap(minimap: MinimapSnapshot) {
+    var expanded by remember { mutableStateOf(false) }
+    val sizeDp = if (expanded) 138.dp else 98.dp
+    val radarRange = if (expanded) 34f else 24f
+
+    Surface(
+        color = Color(0xD4080D16),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, GoldDim),
+        modifier = Modifier
+            .size(sizeDp)
+            .clickable { expanded = !expanded },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val scale = (min(w, h) * 0.45f) / radarRange
+
+            // Camera-aligned basis so UP on minimap == UP on screen
+            fun project(wx: Float, wz: Float): Offset {
+                val dx = wx - minimap.playerX
+                val dz = wz - minimap.playerZ
+                val sx = dx * 0.749f + dz * 0.663f
+                val sy = -(dx * 0.663f - dz * 0.749f)
+                return Offset(cx + sx * scale, cy + sy * scale)
+            }
+
+            clipRect(0f, 0f, w, h) {
+                // Subtle radar crosshairs & range rings
+                drawLine(Color(0x229FB0C7), Offset(cx, 0f), Offset(cx, h), 1f)
+                drawLine(Color(0x229FB0C7), Offset(0f, cy), Offset(w, cy), 1f)
+                drawCircle(Color(0x24E8AE45), radius = min(w, h) * 0.24f, center = Offset(cx, cy), style = Stroke(1f))
+                drawCircle(Color(0x1EE8AE45), radius = min(w, h) * 0.44f, center = Offset(cx, cy), style = Stroke(1f))
+
+                // Arena boundary box projected into camera basis
+                val b = minimap.bounds
+                val p1 = project(-b, -b)
+                val p2 = project(b, -b)
+                val p3 = project(b, b)
+                val p4 = project(-b, b)
+                val borderPath = Path().apply {
+                    moveTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y); lineTo(p4.x, p4.y); close()
+                }
+                drawPath(borderPath, color = Color(0x66E8AE45), style = Stroke(1.5f))
+
+                // Arena obstacles
+                for (o in minimap.obstacles) {
+                    val rad = (o.yawDeg * kotlin.math.PI / 180.0)
+                    val co = kotlin.math.cos(rad).toFloat()
+                    val si = kotlin.math.sin(rad).toFloat()
+                    val hw = o.w * 0.5f
+                    val hd = o.d * 0.5f
+                    fun corner(lx: Float, lz: Float): Offset {
+                        val wx = o.x + co * lx + si * lz
+                        val wz = o.z - si * lx + co * lz
+                        return project(wx, wz)
+                    }
+                    val c0 = corner(-hw, -hd)
+                    val c1 = corner(hw, -hd)
+                    val c2 = corner(hw, hd)
+                    val c3 = corner(-hw, hd)
+                    val poly = Path().apply {
+                        moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
+                    }
+                    drawPath(poly, color = Color(0x8842556E))
+                    drawPath(poly, color = Color(0xAA7B92AE), style = Stroke(0.8f))
+                }
+
+                // Blips (crates, cells, vehicles, enemies, boss, wave, echo)
+                for (blip in minimap.blips) {
+                    var pt = project(blip.x, blip.z)
+                    val pad = 5f
+                    val clamped = blip.kind == 2 || blip.kind == 4 || blip.kind == 5 || blip.kind == 6
+                    if (clamped) {
+                        pt = Offset(pt.x.coerceIn(pad, w - pad), pt.y.coerceIn(pad, h - pad))
+                    } else if (pt.x < -4f || pt.x > w + 4f || pt.y < -4f || pt.y > h + 4f) {
+                        continue
+                    }
+                    when (blip.kind) {
+                        0 -> drawCircle(Crimson, radius = 2.4f, center = pt)
+                        1 -> drawCircle(Color(0xFFF59E0B), radius = 3.2f, center = pt)
+                        2 -> {
+                            drawCircle(Crimson.copy(alpha = 0.35f), radius = 8.5f, center = pt)
+                            drawCircle(Crimson, radius = 4.8f, center = pt)
+                            drawCircle(GoldBright, radius = 4.8f, center = pt, style = Stroke(1.3f))
+                        }
+                        3 -> drawCircle(Gold.copy(alpha = 0.65f), radius = 1.8f, center = pt)
+                        4 -> {
+                            val r = 4.2f
+                            val d = Path().apply {
+                                moveTo(pt.x, pt.y - r); lineTo(pt.x + r, pt.y); lineTo(pt.x, pt.y + r); lineTo(pt.x - r, pt.y); close()
+                            }
+                            drawPath(d, color = Cyan)
+                        }
+                        5 -> drawRect(Emerald, topLeft = Offset(pt.x - 3.5f, pt.y - 3.5f), size = Size(7f, 7f))
+                        6 -> drawCircle(GoldBright, radius = 5.5f, center = pt, style = Stroke(1.5f))
+                        7 -> drawCircle(Cyan, radius = 4.5f, center = pt, style = Stroke(1.6f))
+                    }
+                }
+
+                // Player arrow at center pointing in camera-projected heading
+                val hx = minimap.headingX * 0.749f + minimap.headingZ * 0.663f
+                val hy = -(minimap.headingX * 0.663f - minimap.headingZ * 0.749f)
+                val hLen = hypot(hx, hy).coerceAtLeast(0.001f)
+                val fx = hx / hLen
+                val fy = hy / hLen
+                val rx = -fy
+                val ry = fx
+                val arrow = Path().apply {
+                    moveTo(cx + fx * 6.5f, cy + fy * 6.5f)
+                    lineTo(cx - fx * 4.5f + rx * 4.0f, cy - fy * 4.5f + ry * 4.0f)
+                    lineTo(cx - fx * 2.2f, cy - fy * 2.2f)
+                    lineTo(cx - fx * 4.5f - rx * 4.0f, cy - fy * 4.5f - ry * 4.0f)
+                    close()
+                }
+                drawPath(arrow, color = TextMain)
+                drawPath(arrow, color = Cyan, style = Stroke(1.1f))
             }
         }
     }
