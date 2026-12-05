@@ -148,6 +148,8 @@ data class HudSnapshot(
     val echoReady: Boolean = false,
     val echoActive: Boolean = false,
     val synthReadyCount: Int = 0,
+    val activeAbilityIcons: List<Pair<Int, Int>> = emptyList(), // (abilityId, rank)
+    val activeSynthCount: Int = 0,
     val modeLabel: String = "M",
     val focusLabel: String = "",
     val toast: String = "",
@@ -227,10 +229,12 @@ fun OneMoreRootUi(
     val context = LocalContext.current
     val cache = remember { AssetBitmapCache(context) }
     val font = remember { cache.exoFontFamily() }
+    val selectedHero = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
+    val isVegaSelected = selectedHero.model == "vega"
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Approved full-bleed Hangar art for Vega on Hub; all other 9 heroes show the live 3D Filament pedestal showcase
-        if (screen == UiScreen.HUB && profile.selected == 0) {
+        // Approved full-bleed Hangar art for Vega (id 6) on Hub; all other 9 heroes show the live 3D Filament pedestal showcase
+        if (screen == UiScreen.HUB && isVegaSelected) {
             val bg = cache.get("ui/hangar-vega.jpg")
             if (bg != null) {
                 Image(
@@ -358,6 +362,7 @@ fun OneMoreRootUi(
             )
 
             UiScreen.OFFERS -> OffersOverlay(
+                catalog = catalog,
                 offers = offers,
                 simulation = simulation,
                 cache = cache,
@@ -372,7 +377,7 @@ fun OneMoreRootUi(
                 cache = cache,
                 font = font,
                 onCraft = onCraftSynth,
-                onClose = onResume,
+                onClose = { if (simulation != null) onResume() else onNavigate(UiScreen.HUB) },
             )
 
             UiScreen.RESULTS -> ResultsOverlay(
@@ -601,15 +606,16 @@ private fun HubScreen(
                 )
             }
 
-            // 4-tab Bottom Navigation
+            // 5-tab Bottom Navigation (including Синтез!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 NavTabButton("Герои", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.HEROES) }
+                NavTabButton("Синтез", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SYNTH) }
                 NavTabButton("Пробужд.", awakenAlert, font, Modifier.weight(1f)) { onNavigate(UiScreen.AWAKENING) }
                 NavTabButton("Врата", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.GATES) }
-                NavTabButton("Настройки", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SETTINGS) }
+                NavTabButton("Опции", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SETTINGS) }
             }
         }
     }
@@ -819,43 +825,95 @@ private fun CombatHudScreen(
                 }
             }
 
-            // Left Hero Card & Right Score/Combo Card
+            // Left Hero Card + Active Abilities Strip & Right Score/Combo + Tactical Minimap
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                Surface(
-                    color = ObsidianGlass,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        color = ObsidianGlass,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BorderSubtle),
                     ) {
-                        HeroAvatar(hero, cache, 36)
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "${hero.name} · Lv.${hud.level}",
-                                color = TextMain,
-                                fontFamily = font,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                            )
-                            val sub = when {
-                                hud.vehicleKind != null -> "${hud.vehicleKind} ${hud.vehicleTimer.toInt()}с"
-                                hud.focusLabel.isNotEmpty() -> "${hud.focusLabel} · ЗАРЯД ${hud.charge}"
-                                else -> "ЗАРЯД: ${hud.charge}"
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HeroAvatar(hero, cache, 36)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "${hero.name} · Lv.${hud.level}",
+                                    color = TextMain,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                                val sub = when {
+                                    hud.vehicleKind != null -> "${hud.vehicleKind} ${hud.vehicleTimer.toInt()}с"
+                                    hud.focusLabel.isNotEmpty() -> "${hud.focusLabel} · ЗАРЯД ${hud.charge}"
+                                    else -> "ЗАРЯД: ${hud.charge}"
+                                }
+                                Text(
+                                    text = sub,
+                                    color = if (hud.vehicleKind != null) GoldBright else Cyan,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                )
                             }
-                            Text(
-                                text = sub,
-                                color = if (hud.vehicleKind != null) GoldBright else Cyan,
-                                fontFamily = font,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                            )
+                        }
+                    }
+
+                    // Active acquired abilities & synthesis count strip
+                    if (hud.activeAbilityIcons.isNotEmpty() || hud.activeSynthCount > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            hud.activeAbilityIcons.take(6).forEach { (abId, rank) ->
+                                val bmp = cache.get("hud/${abId.coerceIn(0, 15).toString().padStart(2, '0')}.webp")
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(ObsidianGlass)
+                                        .border(1.dp, GoldDim, RoundedCornerShape(6.dp)),
+                                ) {
+                                    if (bmp != null) {
+                                        Image(bitmap = bmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                    }
+                                    Text(
+                                        text = "$rank",
+                                        color = GoldBright,
+                                        fontFamily = font,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 8.sp,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .background(Color(0xCC0A0E16), RoundedCornerShape(3.dp))
+                                            .padding(horizontal = 2.dp),
+                                    )
+                                }
+                            }
+                            if (hud.activeSynthCount > 0) {
+                                Surface(
+                                    color = Color(0xDD11333E),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, Cyan),
+                                ) {
+                                    Text(
+                                        text = "S×${hud.activeSynthCount}",
+                                        color = Cyan,
+                                        fontFamily = font,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 9.sp,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1527,12 +1585,34 @@ private fun PauseOverlay(
 
 @Composable
 private fun OffersOverlay(
+    catalog: Catalog,
     offers: List<AbilitySpec>,
     simulation: RunSimulation?,
     cache: AssetBitmapCache,
     font: FontFamily,
     onPick: (Int) -> Unit,
 ) {
+    fun synthHint(abilityId: Int): Pair<String, Boolean>? {
+        val lo = simulation?.loadout ?: return null
+        // Check automatic synergies first
+        if (abilityId == 0 && lo.rank(3) > 0 && lo.rank(100) == 0) return "ОТКРОЕТ СИНТЕЗ: ПЕРЕГРУЗКА!" to true
+        if (abilityId == 3 && lo.rank(0) > 0 && lo.rank(100) == 0) return "ОТКРОЕТ СИНТЕЗ: ПЕРЕГРУЗКА!" to true
+        if (abilityId == 1 && lo.rank(2) > 0 && lo.rank(101) == 0) return "ОТКРОЕТ СИНТЕЗ: ВИХРЬ!" to true
+        if (abilityId == 2 && lo.rank(1) > 0 && lo.rank(101) == 0) return "ОТКРОЕТ СИНТЕЗ: ВИХРЬ!" to true
+        // Check 10 Fusion Lab recipes
+        val matching = catalog.recipes.filter { it.ingredients.contains(abilityId) }
+        val completable = matching.firstOrNull { r ->
+            r.ingredients.all { ing -> ing == abilityId || lo.rank(ing) > 0 }
+        }
+        if (completable != null) return "ГОТОВ СИНТЕЗ: ${completable.name}" to true
+        if (matching.isNotEmpty()) return "Рецепт синтеза: ${matching.first().name}" to false
+        return when (abilityId) {
+            0, 3 -> "Синергия: ПЕРЕГРУЗКА (Форсаж + Нова)" to false
+            1, 2 -> "Синергия: ВИХРЬ (Рывок + Магнит)" to false
+            else -> null
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1553,9 +1633,11 @@ private fun OffersOverlay(
                 val curLvl = simulation?.loadout?.rank(ab.id) ?: 0
                 val iconIdx = ab.id.coerceIn(0, 15)
                 val iconPath = "hud/${iconIdx.toString().padStart(2, '0')}.webp"
-                val borderCol = when (ab.rarity) {
-                    2 -> GoldBright
-                    1 -> Cyan
+                val hint = synthHint(ab.id)
+                val borderCol = when {
+                    hint?.second == true -> Emerald
+                    ab.rarity == 2 -> GoldBright
+                    ab.rarity == 1 -> Cyan
                     else -> Color(0xFF60A5FA)
                 }
                 Surface(
@@ -1595,6 +1677,16 @@ private fun OffersOverlay(
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(ab.description, color = TextSub, fontFamily = font, fontSize = 12.sp)
+                            if (hint != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = hint.first,
+                                    color = if (hint.second) Emerald else Cyan,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -1615,15 +1707,121 @@ private fun SynthOverlay(
 ) {
     @Suppress("UNUSED_VARIABLE")
     val sync = stateVersion
+    val inRun = simulation != null
     val charge = simulation?.loadout?.synthesisCharge ?: 0
-    OverlayShell("ЛАБОРАТОРИЯ СИНТЕЗА · ЗАРЯД: $charge", font, onClose) {
+    val headerTitle = if (inRun) "СИНТЕЗ УМЕНИЙ · ЗАРЯД: $charge" else "СИНТЕЗЫ УМЕНИЙ · 12 РЕЦЕПТОВ"
+    val autoSynergies = listOf(
+        Triple(100, "ПЕРЕГРУЗКА", "+2 к радиусу взрыва (активируется автоматически)") to intArrayOf(0, 3),
+        Triple(101, "ВИХРЬ", "+2 к радиусу магнита (активируется автоматически)") to intArrayOf(1, 2),
+    )
+
+    OverlayShell(headerTitle, font, onClose) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (inRun) {
+                val ownedAb = catalog.abilities.filter { (simulation?.loadout?.rank(it.id) ?: 0) > 0 }
+                item {
+                    Surface(color = CardBg, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, GoldDim)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (ownedAb.isEmpty()) "АКТИВНЫЕ УМЕНИЯ: ПОКА НЕТ (ПОЛУЧИ УРОВЕНЬ В БОЮ)" else "ТВОИ УМЕНИЯ В ЗАБЕГЕ",
+                                color = GoldBright,
+                                fontFamily = font,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                            )
+                            if (ownedAb.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ownedAb) { ab ->
+                                        val r = simulation?.loadout?.rank(ab.id) ?: 0
+                                        val bmp = cache.get("hud/${ab.id.coerceIn(0, 15).toString().padStart(2, '0')}.webp")
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(ObsidianGlass)
+                                                .border(1.dp, Cyan, RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        ) {
+                                            if (bmp != null) {
+                                                Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)))
+                                            }
+                                            Text("${ab.name} $r", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Surface(color = CardBg, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Cyan)) {
+                        Text(
+                            text = "Собирай нужные умения при повышении уровня в бою и объединяй их в Лаборатории синтеза (кнопка СИНТЕЗ внизу экрана боя) или подбирай Энергоячейки из врагов и боссов.",
+                            color = TextSub,
+                            fontFamily = font,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text("АВТОМАТИЧЕСКИЕ СИНЕРГИИ (С 1 УРОВНЯ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+
+            items(autoSynergies) { (meta, ings) ->
+                val (synId, synName, synDesc) = meta
+                val active = (simulation?.loadout?.rank(synId) ?: 0) > 0
+                Surface(
+                    color = CardBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (active) Emerald else GoldDim),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(synName, color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(synDesc, color = TextSub, fontFamily = font, fontSize = 11.sp)
+                            IngredientChipsRow(ings, catalog, simulation, cache, font)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            color = if (active) Emerald else Color(0x33E8AE45),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = if (active) "АКТИВНО" else "АВТО",
+                                color = if (active) Obsidian else GoldBright,
+                                fontFamily = font,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(2.dp))
+                Text("ЛАБОРАТОРИЯ СИНТЕЗА (10 ЭПИЧЕСКИХ СЛИЯНИЙ)", color = Cyan, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+
             items(catalog.recipes, key = { it.id }) { recipe: RecipeSpec ->
                 val rank = simulation?.loadout?.rank(recipe.id) ?: 0
                 val canCraft = simulation?.loadout?.canCraft(recipe) == true
                 val price = EconomyRules.craftPrice(recipe, rank)
                 val hasAllIng = recipe.ingredients.all { (simulation?.loadout?.rank(it) ?: 0) > 0 }
                 val btnLabel = when {
+                    !inRun -> "ЗАРЯД $price"
                     rank >= EconomyRules.PaidSynthesisRanks -> "MAX"
                     canCraft -> "СИНТЕЗ · $price"
                     !hasAllIng -> "МОДУЛИ"
@@ -1644,60 +1842,88 @@ private fun SynthOverlay(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${recipe.name}${if (rank > 0) " · Ур.$rank" else ""}", color = TextMain, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(recipe.description, color = TextSub, fontFamily = font, fontSize = 11.sp)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                recipe.ingredients.forEach { ingId ->
-                                    val ok = (simulation?.loadout?.rank(ingId) ?: 0) > 0
-                                    val iconPath = "hud/${ingId.coerceIn(0, 15).toString().padStart(2, '0')}.webp"
-                                    val bmp = cache.get(iconPath)
-                                    val abName = catalog.abilities.getOrNull(ingId)?.name ?: "#$ingId"
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (ok) Color(0x3334D399) else Color(0x289FB0C7))
-                                            .border(1.dp, if (ok) Emerald else BorderSubtle, RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 5.dp, vertical = 3.dp),
-                                    ) {
-                                        if (bmp != null) {
-                                            Image(
-                                                bitmap = bmp,
-                                                contentDescription = null,
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .clip(RoundedCornerShape(3.dp)),
-                                            )
-                                        }
-                                        Text(
-                                            text = abName,
-                                            color = if (ok) Emerald else TextSub,
-                                            fontFamily = font,
-                                            fontSize = 9.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                            IngredientChipsRow(recipe.ingredients, catalog, simulation, cache, font)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = { onCraft(recipe.id) },
-                            enabled = canCraft,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (rank >= EconomyRules.PaidSynthesisRanks) Emerald else Cyan,
-                                contentColor = Obsidian,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(btnLabel, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
+                        if (inRun) {
+                            Button(
+                                onClick = { onCraft(recipe.id) },
+                                enabled = canCraft,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (rank >= EconomyRules.PaidSynthesisRanks) Emerald else Cyan,
+                                    contentColor = Obsidian,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(btnLabel, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
+                            }
+                        } else {
+                            Surface(
+                                color = Color(0x2839D5F5),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                            ) {
+                                Text(
+                                    text = btnLabel,
+                                    color = Cyan,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IngredientChipsRow(
+    ingredients: IntArray,
+    catalog: Catalog,
+    simulation: RunSimulation?,
+    cache: AssetBitmapCache,
+    font: FontFamily,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ingredients.forEach { ingId ->
+            val ok = (simulation?.loadout?.rank(ingId) ?: 0) > 0
+            val iconPath = "hud/${ingId.coerceIn(0, 15).toString().padStart(2, '0')}.webp"
+            val bmp = cache.get(iconPath)
+            val abName = catalog.abilities.getOrNull(ingId)?.name ?: "#$ingId"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (ok) Color(0x3334D399) else Color(0x289FB0C7))
+                    .border(1.dp, if (ok) Emerald else BorderSubtle, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+            ) {
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+                Text(
+                    text = abName,
+                    color = if (ok) Emerald else TextSub,
+                    fontFamily = font,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -1859,7 +2085,7 @@ private fun NavTabButton(label: String, hasAlert: Boolean, font: FontFamily, mod
 
 @Composable
 private fun HeroAvatar(hero: HeroSpec, cache: AssetBitmapCache, sizeDp: Int) {
-    val path = if (hero.id == 0) "ui/vega-portrait.jpg" else "portraits/${hero.model}.png"
+    val path = if (hero.model == "vega") "ui/vega-portrait.jpg" else "portraits/${hero.model}.png"
     val bmp = cache.get(path) ?: cache.get("portraits/vega.png")
     Box(
         modifier = Modifier

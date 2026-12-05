@@ -260,20 +260,44 @@ class FilamentArenaController(
     private fun generateBiomeDecor(biome: Int): List<DecorProp> {
         val list = ArrayList<DecorProp>()
         val rng = java.util.Random(4099L + biome * 7919L)
-        val count = if (biome == 0) 64 else 28
-        for (i in 0 until count) {
-            val ang = (i.toFloat() / count) * (PI * 2.0).toFloat() + (rng.nextFloat() - 0.5f) * 0.12f
-            val ringOffset = if (i % 2 == 0) 32.6f + rng.nextFloat() * 3.8f else 35.8f + rng.nextFloat() * 5.2f
-            val x = (cos(ang) * ringOffset).coerceIn(-40.5f, 40.5f)
-            val z = (sin(ang) * ringOffset).coerceIn(-40.5f, 40.5f)
+        // Outer perimeter ring framing the true 72m arena boundary
+        val perimCount = if (biome == 0) 96 else 44
+        for (i in 0 until perimCount) {
+            val side = i % 4
+            val t = ((i / 4).toFloat() / (perimCount / 4).coerceAtLeast(1)) * 2f - 1f
+            val jitter = (rng.nextFloat() - 0.5f) * 4.5f
+            val edge = 73.5f + rng.nextFloat() * 7.5f
+            val (x, z) = when (side) {
+                0 -> (t * 74f + jitter) to -edge
+                1 -> (t * 74f + jitter) to edge
+                2 -> -edge to (t * 74f + jitter)
+                else -> edge to (t * 74f + jitter)
+            }
             val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
             val (model, scale) = when (biome) {
-                0 -> if (i % 3 != 0) "tree" to (1.75f + rng.nextFloat() * 1.45f)
-                else (if (rng.nextBoolean()) "forest" else "rock") to (1.35f + rng.nextFloat() * 0.95f)
-                1 -> (if (i % 2 == 0) "ruin" else "city") to (1.65f + rng.nextFloat() * 1.15f)
-                2 -> (if (i % 3 == 0) "cactus" else "desert") to (1.45f + rng.nextFloat() * 1.05f)
-                3 -> (if (i % 2 == 0) "ice_spire" else "ice") to (1.60f + rng.nextFloat() * 1.30f)
-                else -> (if (i % 3 == 0) "lava_vent" else "volcano") to (1.50f + rng.nextFloat() * 1.15f)
+                0 -> if (i % 3 != 0) "tree" to (2.1f + rng.nextFloat() * 1.5f)
+                else (if (rng.nextBoolean()) "forest" else "rock") to (1.5f + rng.nextFloat() * 1.0f)
+                1 -> (if (i % 2 == 0) "ruin" else "city") to (1.8f + rng.nextFloat() * 1.2f)
+                2 -> (if (i % 3 == 0) "cactus" else "desert") to (1.5f + rng.nextFloat() * 1.1f)
+                3 -> (if (i % 2 == 0) "ice_spire" else "ice") to (1.7f + rng.nextFloat() * 1.3f)
+                else -> (if (i % 3 == 0) "lava_vent" else "volcano") to (1.6f + rng.nextFloat() * 1.2f)
+            }
+            list.add(DecorProp(model, x.coerceIn(-83f, 83f), z.coerceIn(-83f, 83f), yaw, scale))
+        }
+        // Natural woodland pine & rock scatter in outer clearing (radius 44..69m) for Forest & biomes
+        val scatterCount = if (biome == 0) 48 else 18
+        for (i in 0 until scatterCount) {
+            val ang = (i.toFloat() / scatterCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.25f
+            val rad = 44f + rng.nextFloat() * 24f
+            val x = cos(ang) * rad
+            val z = sin(ang) * rad
+            val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
+            val (model, scale) = when (biome) {
+                0 -> if (i % 4 != 0) "tree" to (1.65f + rng.nextFloat() * 1.25f) else "rock" to (1.0f + rng.nextFloat() * 0.65f)
+                1 -> "city" to (1.25f + rng.nextFloat() * 0.65f)
+                2 -> (if (i % 2 == 0) "cactus" else "desert") to (1.15f + rng.nextFloat() * 0.7f)
+                3 -> "ice_spire" to (1.35f + rng.nextFloat() * 0.85f)
+                else -> "lava_vent" to (1.25f + rng.nextFloat() * 0.75f)
             }
             list.add(DecorProp(model, x, z, yaw, scale))
         }
@@ -604,9 +628,15 @@ class FilamentArenaController(
             }
         }
 
-        // 2b. Organic perimeter 3D scenery (dense pine tree clearing in Forest, ruins in City, spires in Glacier, etc.)
+        // 2b. Organic perimeter & woodland 3D scenery (culled around camera for high FPS, never overlapping obstacles)
+        val pxNow = sim.position.x
+        val pzNow = sim.position.y
         for (dec in biomeDecor[biome]) {
-            val dy = TerrainHeight.sample(biome, dec.x, dec.z, bounds)
+            val dx = dec.x - pxNow
+            val dz = dec.z - pzNow
+            if (dx * dx + dz * dz > 52f * 52f) continue
+            if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) continue
+            val dy = groundY(dec.x, dec.z)
             placeModel(dec.model, 48, dec.x, dy - 0.08f, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
         }
 

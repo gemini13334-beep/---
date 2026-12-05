@@ -14,7 +14,7 @@ UNITY_ARENAS = ROOT / "unity" / "Assets" / "Resources" / "OneMore" / "Arenas"
 ART_DIR = ROOT / "assets"
 OUT_MODELS = ROOT / "filament" / "app" / "src" / "main" / "assets" / "models"
 OUT_MODELS.mkdir(parents=True, exist_ok=True)
-ARENA_BOUNDS = 32.0
+ARENA_BOUNDS = 72.0
 
 
 def clear_scene():
@@ -358,10 +358,10 @@ def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_pa
         dirt_mix = dirt_col * (0.78 + 0.35 * micro[..., None]) + pebble_col * (np.clip(n3 - 0.35, 0.0, 1.0)[..., None] * 0.5)
         col = col * (1.0 - trail_mask[..., None]) + dirt_mix * trail_mask[..., None]
 
-        # Darken outer forest canopy edge smoothly (natural tree shade around perimeter!)
-        edge_r = np.hypot(wx, wz)
-        canopy_shade = np.clip((edge_r - 24.5) / 14.0, 0.0, 1.0)
-        col *= (1.0 - 0.48 * canopy_shade[..., None])
+        # Darken outer forest canopy edge smoothly (natural tree shade around 72m perimeter!)
+        edge_r = np.maximum(np.abs(wx), np.abs(wz))
+        canopy_shade = np.clip((edge_r - 58.0) / 22.0, 0.0, 1.0)
+        col *= (1.0 - 0.45 * canopy_shade[..., None])
         col *= lum
     elif biome == 1:
         # CITY DEPOT: Weathered asphalt + concrete yard + worn tactical gold road markings
@@ -372,8 +372,8 @@ def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_pa
         col = col * (1.0 - stain) + grime * stain
         # Painted amber road dashes along X=0 and Z=0 (naturally worn!)
         stripe_col = np.array([0.82, 0.62, 0.22], dtype=np.float32)
-        in_x_dash = (np.abs(wx) < 0.22) & (np.abs(wz) < 30.0) & (((wz + 40.0) % 3.2) < 1.55)
-        in_z_dash = (np.abs(wz) < 0.22) & (np.abs(wx) < 30.0) & (np.abs(wx) > 2.4) & (((wx + 40.0) % 3.2) < 1.55)
+        in_x_dash = (np.abs(wx) < 0.26) & (np.abs(wz) < 68.0) & (((wz + 80.0) % 3.6) < 1.8)
+        in_z_dash = (np.abs(wz) < 0.26) & (np.abs(wx) < 68.0) & (np.abs(wx) > 2.6) & (((wx + 80.0) % 3.6) < 1.8)
         wear = np.clip(0.55 + 0.45 * micro, 0.25, 1.0)
         stripe_m = (in_x_dash | in_z_dash).astype(np.float32) * wear
         col = col * (1.0 - stripe_m[..., None]) + stripe_col * stripe_m[..., None]
@@ -415,9 +415,9 @@ def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_pa
         ao = np.minimum(ao, shade)
     col *= ao[..., None]
 
-    # Subtle natural boundary darkening outside playable radius 32m
-    outer = np.clip((np.maximum(np.abs(wx), np.abs(wz)) - 31.5) / 8.0, 0.0, 1.0)
-    col *= (1.0 - 0.38 * outer[..., None])
+    # Subtle natural boundary darkening outside playable 72m arena bounds
+    outer = np.clip((np.maximum(np.abs(wx), np.abs(wz)) - 71.0) / 12.0, 0.0, 1.0)
+    col *= (1.0 - 0.42 * outer[..., None])
 
     return make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(col))
 
@@ -456,8 +456,8 @@ def build_grounds():
         layout_path = UNITY_ARENAS / folder / "layout.json"
         obstacles = json.loads(layout_path.read_text()).get("obstacles", []) if layout_path.exists() else []
 
-        grid = 76
-        half = 42.0
+        grid = 96
+        half = 86.0
         verts = []
         faces = []
         uvs = []

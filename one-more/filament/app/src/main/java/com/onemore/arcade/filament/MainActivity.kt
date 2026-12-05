@@ -114,7 +114,8 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when (screen) {
                     UiScreen.COMBAT -> pauseRun()
-                    UiScreen.PAUSE, UiScreen.SYNTH -> resumeRun()
+                    UiScreen.PAUSE -> resumeRun()
+                    UiScreen.SYNTH -> if (sim != null) resumeRun() else screen = UiScreen.HUB
                     UiScreen.HEROES, UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> screen = UiScreen.HUB
                     UiScreen.RESULTS -> exitToHub()
                     UiScreen.OFFERS -> {} // Wait for offer choice
@@ -236,9 +237,20 @@ class MainActivity : ComponentActivity() {
                     onResume = { resumeRun() },
                     onExitToHub = { exitToHub() },
                     onPickOffer = { slot ->
-                        sim?.choose(slot)
+                        val s = sim
+                        val had100 = (s?.loadout?.rank(100) ?: 0) > 0
+                        val had101 = (s?.loadout?.rank(101) ?: 0) > 0
+                        s?.choose(slot)
                         offers = emptyList()
-                        sound.playPickup(true)
+                        if (!had100 && (s?.loadout?.rank(100) ?: 0) > 0) {
+                            sound.playSynth()
+                            showToast("СИНТЕЗ ОТКРЫТ: ПЕРЕГРУЗКА!")
+                        } else if (!had101 && (s?.loadout?.rank(101) ?: 0) > 0) {
+                            sound.playSynth()
+                            showToast("СИНТЕЗ ОТКРЫТ: ВИХРЬ!")
+                        } else {
+                            sound.playPickup(true)
+                        }
                         screen = UiScreen.COMBAT
                     },
                     onCraftSynth = { recipeId ->
@@ -433,6 +445,12 @@ class MainActivity : ComponentActivity() {
                 blips.add(MinimapBlip(ep.x, ep.y, 7))
             }
 
+            val activeAb = run.loadout.ranks.entries
+                .filter { it.key in 0..15 && it.value > 0 }
+                .sortedBy { it.key }
+                .map { it.key to it.value }
+            val activeSynths = run.loadout.ranks.entries.count { it.key >= 100 && it.value > 0 }
+
             hud = HudSnapshot(
                 elapsed = run.elapsed,
                 score = run.score,
@@ -455,6 +473,8 @@ class MainActivity : ComponentActivity() {
                 echoReady = run.echo.canTrigger(run.position),
                 echoActive = run.echo.isActive,
                 synthReadyCount = readySynths,
+                activeAbilityIcons = activeAb,
+                activeSynthCount = activeSynths,
                 modeLabel = modeChar,
                 focusLabel = focusStr,
                 toast = toastMsg,
