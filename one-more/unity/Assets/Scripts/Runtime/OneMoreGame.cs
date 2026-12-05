@@ -4,6 +4,7 @@ using System.IO;
 using OneMore.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 using FieldPoint = System.Numerics.Vector2;
 
@@ -15,8 +16,8 @@ namespace OneMore.UnityPort
         private static readonly string[] Models = { "enemy", "enemy_fast", "enemy_armored", "boss_overlord", "boss_crystal", "boss_inferno", "crate" };
         private static readonly string[] GateNames = { "E", "D", "C", "B", "A", "S", "SS" };
 
-        [SerializeField] private Shader surfaceShader;
-        [SerializeField] private Shader tracerShader;
+        [SerializeField] private Shader surfaceShader = null;
+        [SerializeField] private Shader tracerShader = null;
 
         private readonly Dictionary<int, GameObject> visibleActors = new Dictionary<int, GameObject>();
         private readonly HashSet<int> visibleIds = new HashSet<int>();
