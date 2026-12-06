@@ -364,158 +364,136 @@ def surface_height_with_layout(biome: int, x: float, z: float, obstacles, bounds
     return height / influence
 
 
-def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_path: Path):
-    """Generate a high-res 1024x1024 organic non-repeating terrain texture with baked obstacle contact AO."""
-    sz = 1024
-    coords = np.linspace(-half, half, sz, dtype=np.float32)
-    wx, wz = np.meshgrid(coords, coords)  # (sz, sz) matching u=[0..1]->wx, v=[0..1]->wz
+def periodic_fbm2d(u, v, seed=1, octaves=4):
+    """100% seamlessly tileable multi-octave noise over u,v in [0..2*pi) with ZERO seams."""
+    rng = np.random.default_rng(seed)
+    acc = np.zeros_like(u, dtype=np.float32)
+    amp = 0.55
+    for oct_i in range(octaves):
+        k = 1 << oct_i
+        for _ in range(2):
+            kx = int(rng.integers(1, 3)) * k
+            ky = int(rng.integers(1, 3)) * k
+            p1 = rng.uniform(0, math.tau)
+            p2 = rng.uniform(0, math.tau)
+            acc += (np.sin(u * kx + v * ky + p1) * 0.5 + np.cos(u * ky - v * kx + p2) * 0.5) * amp * 0.5
+        amp *= 0.52
+    return acc
 
-    # Tile real photo/material detail seamlessly (but break up tiling with macro fBM & biome features!)
+
+def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_path: Path):
+    """Generate a super-sharp, bright, seamlessly tileable 1024x1024 PBR terrain texture (albedo + ORM + normal)."""
+    sz = 1024
+    t = np.linspace(0.0, math.tau, sz, endpoint=False, dtype=np.float32)
+    tu, tv = np.meshgrid(t, t)
+
+    # Load real seamless material detail tiled 4x4 inside the 1024x1024 tile
     detail = load_image_rgba(base_tex_path, 256)
     if detail is not None:
-        # Tile 8x8 across 1024x1024 using modular index with slight organic warp
-        u_idx = ((np.arange(sz) * 2) % 256).astype(np.int32)
-        v_idx = ((np.arange(sz) * 2) % 256).astype(np.int32)
-        tile_srgb = detail[v_idx[:, None], u_idx[None, :]]
+        idx = (np.arange(sz) % 256).astype(np.int32)
+        tile_srgb = detail[idx[:, None], idx[None, :]]
         tile_lin = srgb_to_linear(tile_srgb)
     else:
-        tile_lin = np.full((sz, sz, 3), 0.35, dtype=np.float32)
+        tile_lin = np.full((sz, sz, 3), 0.42, dtype=np.float32)
 
-    n1 = fbm2d(wx * 0.14, wz * 0.14, seed=101 + biome * 19, octaves=4)
-    n2 = fbm2d(wx * 0.36, wz * 0.36, seed=313 + biome * 23, octaves=3)
-    n3 = fbm2d(wx * 0.85, wz * 0.85, seed=701 + biome * 29, octaves=2)
-    macro = np.clip(0.5 + 0.35 * n1 + 0.18 * n2, 0.0, 1.0)
-    micro = np.clip(0.5 + 0.45 * n3, 0.0, 1.0)
+    n1 = periodic_fbm2d(tu, tv, seed=101 + biome * 19, octaves=3)
+    n2 = periodic_fbm2d(tu * 2.0, tv * 2.0, seed=313 + biome * 23, octaves=3)
+    n3 = periodic_fbm2d(tu * 4.0, tv * 4.0, seed=701 + biome * 29, octaves=2)
+    macro = np.clip(0.5 + 0.42 * n1 + 0.22 * n2, 0.0, 1.0)
+    micro = np.clip(0.5 + 0.50 * n3, 0.0, 1.0)
+    tile_lum_full = (0.299 * tile_lin[..., 0] + 0.587 * tile_lin[..., 1] + 0.114 * tile_lin[..., 2])
 
     if biome == 0:
-        # FOREST CROSSING: Deep natural moss, rich woodland loam, autumn pine needles, winding dirt footpath
-        moss_col = np.array([0.14, 0.24, 0.11], dtype=np.float32)
-        needle_col = np.array([0.22, 0.19, 0.11], dtype=np.float32)
-        loam_col = np.array([0.11, 0.10, 0.07], dtype=np.float32)
-        dirt_col = np.array([0.34, 0.25, 0.16], dtype=np.float32)
-        pebble_col = np.array([0.42, 0.35, 0.25], dtype=np.float32)
+        # FOREST CROSSING: Bright sunlit woodland grass, lush moss, golden pine needles, warm forest soil & pebbles
+        grass_sun = np.array([0.30, 0.50, 0.19], dtype=np.float32)
+        moss_rich = np.array([0.19, 0.36, 0.14], dtype=np.float32)
+        needle_bed = np.array([0.42, 0.32, 0.18], dtype=np.float32)
+        dirt_path = np.array([0.50, 0.38, 0.24], dtype=np.float32)
+        pebble = np.array([0.58, 0.54, 0.46], dtype=np.float32)
 
-        # Modulate photo texture luminance to preserve natural micro-detail without green plastic tint
-        lum = (0.299 * tile_lin[..., 0] + 0.587 * tile_lin[..., 1] + 0.114 * tile_lin[..., 2])
-        lum = np.clip(0.68 + 0.65 * lum, 0.45, 1.35)[..., None]
-
-        # Organic mix of moss + pine needle beds + damp shaded loam
-        col = moss_col * (1.0 - macro[..., None]) + needle_col * macro[..., None]
-        loam_mask = np.clip((n2 - 0.15) * 1.4, 0.0, 0.65)[..., None]
-        col = col * (1.0 - loam_mask) + loam_col * loam_mask
-
-        # Natural meandering forest trails (main N-S trail + cross trail)
-        trail_x = np.sin(wz * 0.095) * 3.2 + np.sin(wz * 0.038 + 0.9) * 1.9
-        trail_w = 2.4 + 0.55 * np.sin(wz * 0.21 + n2)
-        d_main = np.abs(wx - trail_x) / trail_w
-        trail_z = np.cos(wx * 0.085) * 2.8 - 1.5
-        d_cross = np.abs(wz - trail_z) / (2.0 + 0.4 * np.cos(wx * 0.19))
-        d_trail = np.minimum(d_main, d_cross * 1.15)
-        trail_mask = np.clip(1.0 - (d_trail - 0.55) / 0.65, 0.0, 1.0) ** 1.6
-        dirt_mix = dirt_col * (0.78 + 0.35 * micro[..., None]) + pebble_col * (np.clip(n3 - 0.35, 0.0, 1.0)[..., None] * 0.5)
-        col = col * (1.0 - trail_mask[..., None]) + dirt_mix * trail_mask[..., None]
-
-        # Darken outer forest canopy edge smoothly (natural tree shade around 72m perimeter!)
-        edge_r = np.maximum(np.abs(wx), np.abs(wz))
-        canopy_shade = np.clip((edge_r - 58.0) / 22.0, 0.0, 1.0)
-        col *= (1.0 - 0.45 * canopy_shade[..., None])
-        col *= lum
+        lum = np.clip(0.78 + 0.48 * tile_lum_full, 0.62, 1.32)[..., None]
+        col = moss_rich * (1.0 - macro[..., None]) + grass_sun * macro[..., None]
+        # Warm fallen pine needle & earthy forest clearings
+        needle_mask = np.clip((n2 - 0.08) * 1.6, 0.0, 0.72)[..., None]
+        col = col * (1.0 - needle_mask) + needle_bed * needle_mask
+        # Winding worn dirt patch ribbons inside tile
+        dirt_mask = np.clip((np.sin(tu + n1 * 1.8) - 0.52) * 2.2, 0.0, 0.85)[..., None]
+        col = col * (1.0 - dirt_mask) + dirt_path * dirt_mask
+        # Crisp micro grass blades & light forest pebbles
+        peb_mask = np.clip((n3 - 0.46) * 3.5, 0.0, 0.55)[..., None]
+        col = col * (1.0 - peb_mask) + pebble * peb_mask
+        col *= lum * (0.86 + 0.28 * micro[..., None])
     elif biome == 1:
-        # CITY DEPOT: Weathered asphalt + concrete yard + worn tactical gold road markings
-        asphalt = tile_lin * np.array([0.78, 0.82, 0.88], dtype=np.float32)
-        grime = np.array([0.11, 0.12, 0.14], dtype=np.float32)
-        col = asphalt * (0.82 + 0.30 * macro[..., None])
-        stain = np.clip((n2 - 0.22) * 1.2, 0.0, 0.42)[..., None]
-        col = col * (1.0 - stain) + grime * stain
-        # Painted amber road dashes along X=0 and Z=0 (naturally worn!)
-        stripe_col = np.array([0.82, 0.62, 0.22], dtype=np.float32)
-        in_x_dash = (np.abs(wx) < 0.26) & (np.abs(wz) < 68.0) & (((wz + 80.0) % 3.6) < 1.8)
-        in_z_dash = (np.abs(wz) < 0.26) & (np.abs(wx) < 68.0) & (np.abs(wx) > 2.6) & (((wx + 80.0) % 3.6) < 1.8)
-        wear = np.clip(0.55 + 0.45 * micro, 0.25, 1.0)
-        stripe_m = (in_x_dash | in_z_dash).astype(np.float32) * wear
-        col = col * (1.0 - stripe_m[..., None]) + stripe_col * stripe_m[..., None]
+        # CITY DEPOT: Crisp bright tactical concrete slabs, weathered asphalt, expansion seams & painted amber accents
+        asphalt = np.array([0.27, 0.30, 0.35], dtype=np.float32)
+        concrete = np.array([0.38, 0.41, 0.45], dtype=np.float32)
+        seam_col = np.array([0.14, 0.16, 0.19], dtype=np.float32)
+        lum = np.clip(0.80 + 0.45 * tile_lum_full, 0.65, 1.30)[..., None]
+        col = (asphalt * (1.0 - macro[..., None]) + concrete * macro[..., None]) * lum
+        # Crisp concrete slab joints (2x2 slabs per tile)
+        slab_u = np.minimum(tu % math.pi, math.pi - (tu % math.pi))
+        slab_v = np.minimum(tv % math.pi, math.pi - (tv % math.pi))
+        seam = ((slab_u < 0.032) | (slab_v < 0.032)).astype(np.float32)[..., None]
+        col = col * (1.0 - seam * 0.65) + seam_col * (seam * 0.65)
+        # Worn tactical amber hazard dashes along one axis
+        amber = np.array([0.86, 0.64, 0.22], dtype=np.float32)
+        dash = ((np.abs(tu - math.pi) < 0.09) & ((tv % 1.047) < 0.52)).astype(np.float32) * (0.55 + 0.45 * micro)
+        col = col * (1.0 - dash[..., None]) + amber * dash[..., None]
     elif biome == 2:
-        # SOLAR DESERT: Warm wind-rippled ochre dunes + terracotta ridges
-        sand_a = tile_lin * np.array([0.96, 0.84, 0.66], dtype=np.float32)
-        sand_b = np.array([0.52, 0.32, 0.16], dtype=np.float32)
-        ripples = 0.5 + 0.5 * np.sin(wx * 1.4 + wz * 0.5 + n1 * 3.0)
-        col = sand_a * (0.84 + 0.22 * ripples[..., None])
-        col = col * (1.0 - 0.30 * macro[..., None]) + sand_b * (0.30 * macro[..., None])
+        # SOLAR DESERT: Sun-drenched golden rippled dunes + warm terracotta sandstone
+        sand_a = np.array([0.74, 0.58, 0.38], dtype=np.float32)
+        sand_b = np.array([0.56, 0.38, 0.22], dtype=np.float32)
+        ripples = 0.5 + 0.5 * np.sin(tu * 6.0 + tv * 2.0 + n1 * 2.2)
+        lum = np.clip(0.82 + 0.38 * tile_lum_full, 0.68, 1.25)[..., None]
+        col = (sand_b * (1.0 - macro[..., None]) + sand_a * macro[..., None]) * (0.86 + 0.24 * ripples[..., None]) * lum
     elif biome == 3:
-        # GLACIER: Crisp snowdrifts + exposed translucent glacial blue ice
-        snow = tile_lin * np.array([0.86, 0.93, 1.0], dtype=np.float32)
-        ice = np.array([0.22, 0.48, 0.68], dtype=np.float32)
-        ice_patch = np.clip((n1 - 0.12) * 1.6, 0.0, 0.72)[..., None]
-        col = snow * (1.0 - ice_patch) + ice * ice_patch
+        # GLACIER: Crisp bright arctic snowdrifts + translucent glacial cyan ice veins
+        snow = np.array([0.74, 0.84, 0.94], dtype=np.float32)
+        ice = np.array([0.32, 0.62, 0.84], dtype=np.float32)
+        lum = np.clip(0.86 + 0.28 * tile_lum_full, 0.72, 1.18)[..., None]
+        ice_patch = np.clip((n1 - 0.06) * 1.8, 0.0, 0.75)[..., None]
+        col = (snow * (1.0 - ice_patch) + ice * ice_patch) * lum
     else:
-        # VOLCANO: Charred dark basalt + warm ember ash + glowing fissures
-        basalt = tile_lin * np.array([0.46, 0.40, 0.40], dtype=np.float32)
-        ash = np.array([0.08, 0.06, 0.06], dtype=np.float32)
-        col = basalt * (1.0 - 0.45 * macro[..., None]) + ash * (0.45 * macro[..., None])
-        crack = np.clip(1.0 - np.abs(n2) * 8.5, 0.0, 1.0) * (np.hypot(wx, wz) > 8.0)
-        ember = np.array([1.0, 0.32, 0.05], dtype=np.float32)
+        # VOLCANO: Textured charcoal basalt plates + warm ash + glowing magma fissures
+        basalt = np.array([0.23, 0.20, 0.21], dtype=np.float32)
+        ash = np.array([0.32, 0.27, 0.25], dtype=np.float32)
+        lum = np.clip(0.80 + 0.45 * tile_lum_full, 0.65, 1.28)[..., None]
+        col = (basalt * (1.0 - macro[..., None]) + ash * macro[..., None]) * lum
+        crack = np.clip(1.0 - np.abs(n2) * 7.5, 0.0, 1.0)
+        ember = np.array([1.0, 0.36, 0.07], dtype=np.float32)
         col = col * (1.0 - crack[..., None] * 0.75) + ember * (crack[..., None] * 0.95)
 
-    # Bake soft ambient occlusion & dirt wear rings right underneath EVERY arena obstacle!
-    ao = np.ones((sz, sz), dtype=np.float32)
-    for o in obstacles:
-        rad = math.radians(o.get("yaw", 0.0))
-        c, s = math.cos(rad), math.sin(rad)
-        rx = wx - o["x"]
-        rz = wz - o["z"]
-        lx = c * rx - s * rz
-        lz = s * rx + c * rz
-        dx = np.maximum(0.0, np.abs(lx) - o["width"] * 0.48)
-        dz = np.maximum(0.0, np.abs(lz) - o["depth"] * 0.48)
-        dist = np.hypot(dx, dz)
-        shade = 1.0 - 0.52 * np.exp(-dist * 1.15)
-        ao = np.minimum(ao, shade)
-    col *= ao[..., None]
+    albedo_img = make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(np.clip(col, 0.0, 1.0)))
 
-    # Subtle natural boundary darkening outside playable 72m arena bounds
-    outer = np.clip((np.maximum(np.abs(wx), np.abs(wz)) - 71.0) / 12.0, 0.0, 1.0)
-    col *= (1.0 - 0.42 * outer[..., None])
-
-    # Build paired PBR Roughness map (wet reflective puddles / glacial ice / lava gloss so SSR reflections pop!)
-    # and Tangent-Space Normal map (512x512) for crisp directional sunlight relief!
-    albedo_img = make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(col))
-
-    # Downsample 1024 -> 512 for lean Normal + Roughness maps
+    # Downsample 1024 -> 512 for crisp Normal + Roughness maps
     n1_s = n1[::2, ::2]
     n2_s = n2[::2, ::2]
     n3_s = n3[::2, ::2]
-    ao_s = ao[::2, ::2]
-    tile_lum = (0.299 * tile_lin[::2, ::2, 0] + 0.587 * tile_lin[::2, ::2, 1] + 0.114 * tile_lin[::2, ::2, 2])
+    tile_lum = tile_lum_full[::2, ::2]
 
     if biome == 0:
-        # Forest: damp mossy hollows & dew puddles reflect warm golden sky via SSR!
-        wet = np.clip((-n1_s - 0.28) * 2.4, 0.0, 1.0) * np.clip((ao_s - 0.55) * 2.0, 0.0, 1.0)
-        rough_map = np.clip(0.92 - 0.68 * wet + 0.08 * n3_s, 0.14, 0.96)
-        height_map = (tile_lum * 0.55 + n2_s * 0.25 + n3_s * 0.20) * (1.0 - 0.85 * wet)
+        wet = np.clip((-n1_s - 0.30) * 2.2, 0.0, 1.0)
+        rough_map = np.clip(0.88 - 0.48 * wet + 0.08 * n3_s, 0.28, 0.95)
+        height_map = (tile_lum * 0.55 + n2_s * 0.28 + n3_s * 0.25) * (1.0 - 0.65 * wet)
     elif biome == 1:
-        # City Depot: rain-slick asphalt puddles reflect buildings, hero & HDR lasers via SSR!
-        puddle = np.clip((-n1_s - 0.18) * 2.8, 0.0, 1.0)
-        rough_map = np.clip(0.80 - 0.68 * puddle + 0.06 * n3_s, 0.08, 0.92)
-        height_map = (tile_lum * 0.45 + n3_s * 0.18) * (1.0 - 0.92 * puddle)
+        puddle = np.clip((-n1_s - 0.22) * 2.5, 0.0, 1.0)
+        rough_map = np.clip(0.76 - 0.58 * puddle + 0.06 * n3_s, 0.14, 0.90)
+        height_map = (tile_lum * 0.48 + n3_s * 0.22) * (1.0 - 0.80 * puddle)
     elif biome == 2:
-        # Desert: matte wind-rippled dunes with glinting silica grains
-        rough_map = np.clip(0.86 + 0.08 * n2_s - 0.12 * np.clip(n3_s, 0.0, 1.0), 0.52, 0.96)
-        height_map = tile_lum * 0.40 + 0.35 * np.sin(wx[::2, ::2] * 1.4 + wz[::2, ::2] * 0.5 + n1_s * 3.0)
+        rough_map = np.clip(0.84 + 0.08 * n2_s, 0.58, 0.95)
+        height_map = tile_lum * 0.38 + 0.42 * np.sin(tu[::2, ::2] * 6.0 + tv[::2, ::2] * 2.0 + n1_s * 2.2)
     elif biome == 3:
-        # Glacier: mirror-like exposed glacial ice patches vs soft snowdrifts (stunning SSR reflections!)
-        ice_mask = np.clip((n1_s - 0.06) * 2.2, 0.0, 1.0)
-        rough_map = np.clip(0.76 - 0.64 * ice_mask + 0.06 * n3_s, 0.08, 0.88)
-        height_map = (tile_lum * 0.35 + n2_s * 0.30) * (1.0 - 0.70 * ice_mask)
+        ice_mask = np.clip((n1_s - 0.06) * 1.8, 0.0, 1.0)
+        rough_map = np.clip(0.74 - 0.54 * ice_mask + 0.06 * n3_s, 0.14, 0.88)
+        height_map = (tile_lum * 0.35 + n2_s * 0.32) * (1.0 - 0.60 * ice_mask)
     else:
-        # Volcano: glassy cooled obsidian flows + glowing fissures reflect HDR fire!
-        obsidian = np.clip((-n1_s - 0.10) * 2.2, 0.0, 1.0)
-        rough_map = np.clip(0.84 - 0.62 * obsidian + 0.08 * n3_s, 0.14, 0.94)
-        height_map = tile_lum * 0.50 + n2_s * 0.35
+        obsidian = np.clip((-n1_s - 0.12) * 2.0, 0.0, 1.0)
+        rough_map = np.clip(0.82 - 0.54 * obsidian + 0.08 * n3_s, 0.20, 0.94)
+        height_map = tile_lum * 0.52 + n2_s * 0.38
 
-    # glTF packs Metallic(B) + Roughness(G) + AO(R) automatically when feeding Roughness & Metallic
-    rough_rgb = np.stack([ao_s, rough_map, np.zeros_like(rough_map)], axis=-1)
+    rough_rgb = np.stack([np.ones_like(rough_map), rough_map, np.zeros_like(rough_map)], axis=-1)
     rough_img = make_packed_image(f"GroundORM_{biome}", rough_rgb, colorspace="Non-Color")
-    normal_img = make_packed_image(f"GroundNorm_{biome}", height_to_normal_map(height_map, strength=2.6), colorspace="Non-Color")
+    normal_img = make_packed_image(f"GroundNorm_{biome}", height_to_normal_map(height_map, strength=2.8), colorspace="Non-Color")
     return albedo_img, rough_img, normal_img
 
 
@@ -580,7 +558,8 @@ def build_grounds():
                 wy = surface_height_with_layout(biome, wx, wz, obstacles, ARENA_BOUNDS)
                 # Blender (x, y, z) -> glTF (x, z, -y), so glTF (wx, wy, wz) == Blender (wx, -wz, wy)
                 verts.append((wx, -wz, wy))
-                uvs.append((u, v))
+                # 12x12 seamless UV tiling across 172m -> 72 sharp pixels per meter under the camera!
+                uvs.append((u * 12.0, v * 12.0))
         for j in range(grid):
             for i in range(grid):
                 a = j * (grid + 1) + i

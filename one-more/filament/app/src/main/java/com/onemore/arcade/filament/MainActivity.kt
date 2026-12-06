@@ -312,6 +312,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onTriggerEcho = {
                         if (sim?.triggerEcho() == true) {
+                            filament.triggerHeroPop()
                             sound.playSynth()
                             showToast("ЭХО МАРШРУТА АКТИВИРОВАНО")
                         }
@@ -363,10 +364,12 @@ class MainActivity : ComponentActivity() {
                     val y = surfaceY(at.x, at.y)
                     filament.addRing(at.x, y, at.y, if (boss) 5.0f else if (armored) 2.2f else 1.4f)
                     if (boss) {
-                        filament.addShake(0.7f)
+                        filament.addShake(0.75f)
+                        filament.triggerHitStop(0.055f)
                         sound.playSlam()
                         showToast("БОСС ПОВЕРЖЕН!")
                     } else {
+                        if (armored) filament.addShake(0.22f)
                         sound.playHit()
                     }
                 }
@@ -378,6 +381,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onLevelUp(level: Int) {
+                    filament.triggerHeroPop()
                     sound.playLevelUp()
                     showToast("УРОВЕНЬ $level!")
                 }
@@ -407,7 +411,8 @@ class MainActivity : ComponentActivity() {
                 override fun onBossSlammed(center: Vec2) {
                     val y = surfaceY(center.x, center.y)
                     filament.addRing(center.x, y, center.y, 4.6f)
-                    filament.addShake(0.65f)
+                    filament.addShake(0.68f)
+                    filament.triggerHitStop(0.045f)
                     sound.playSlam()
                 }
             }

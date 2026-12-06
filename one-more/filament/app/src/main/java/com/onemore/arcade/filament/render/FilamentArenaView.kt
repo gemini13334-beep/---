@@ -263,7 +263,10 @@ class FilamentArenaController(
     private var camX = 0f
     private var camZ = 0f
     private var camInit = false
-    private var shakeAmp = 0f
+    private var shakeAmp = 0f // trauma in [0..1], rendered as trauma^2 with summed sines (game-feel)
+    private var shakeClock = 0f
+    private var hitStopTimer = 0f
+    private var heroPopTimer = 0f
     private var showcaseTime = 0f
     private var animTime = 0f
     private var lastPlayerX = 0f
@@ -453,7 +456,18 @@ class FilamentArenaController(
     }
 
     fun addShake(amount: Float) {
-        shakeAmp = max(shakeAmp, amount.coerceIn(0f, 0.9f))
+        shakeAmp = min(1.0f, shakeAmp + amount)
+    }
+
+    fun triggerHitStop(durationSec: Float = 0.045f) {
+        // Real-time brief impact freeze (game-feel: skip re-triggering if already frozen)
+        if (hitStopTimer <= 0f) {
+            hitStopTimer = durationSec.coerceIn(0.02f, 0.09f)
+        }
+    }
+
+    fun triggerHeroPop() {
+        heroPopTimer = 0.22f
     }
 
     fun resetCamera() {
@@ -472,15 +486,23 @@ class FilamentArenaController(
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
         val instFps = (1f / dtRaw.coerceAtLeast(0.004f)).coerceIn(1f, 144f)
         fpsSmooth = fpsSmooth * 0.90f + instFps * 0.10f
-        animTime += dt
-        showcaseTime += dt
-        if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - dt)
-        if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - dt)
-        if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - dt)
-        if (flashTimer > 0f) flashTimer = max(0f, flashTimer - dt)
-        if (shakeAmp > 0f) shakeAmp = max(0f, shakeAmp - dt * 2.4f)
+        val realDt = dt
+        if (hitStopTimer > 0f) hitStopTimer = max(0f, hitStopTimer - realDt)
+        val simDt = if (hitStopTimer > 0f) realDt * 0.08f else realDt
+        animTime += simDt
+        showcaseTime += realDt
+        if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - realDt)
+        if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - realDt)
+        if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - realDt)
+        if (flashTimer > 0f) flashTimer = max(0f, flashTimer - realDt)
+        if (heroPopTimer > 0f) heroPopTimer = max(0f, heroPopTimer - realDt)
+        // Trauma decays smoothly in real time so hit-stop never freezes camera off-center
+        if (shakeAmp > 0f) {
+            shakeAmp = max(0f, shakeAmp - realDt * 1.65f)
+            shakeClock += realDt * 28f
+        }
 
-        onFrameStep(dt, fpsSmooth)
+        onFrameStep(simDt, fpsSmooth)
 
         val eng = engine ?: return
         val ren = renderer ?: return
@@ -705,13 +727,22 @@ class FilamentArenaController(
     }
 
     private fun heroBaseScale(model: String): Float = when (model) {
-        "hero" -> 1.30f      // CC0 Cyberpunk Character (1.36m -> 1.77m)
+        "vega" -> 1.32f      // CC0 Cyberpunk Rifle Operative (1.36m -> 1.80m)
+        "north" -> 1.04f     // MIT Vanguard Armored Soldier (1.73m -> 1.80m)
+        "fox" -> 0.076f      // Apache HVGirl Cyberpunk Heroine (23.41m -> 1.78m)
+        "amber" -> 0.48f     // CC0 Armed Sci-Fi Scout (3.69m -> 1.77m)
+        "hero" -> 0.48f      // CC0 Stylized Runner/Fighter (3.69m -> 1.77m)
         "cyborg" -> 0.46f    // MIT RobotExpressive (3.90m -> 1.79m)
         "titan" -> 0.32f     // CC0 Mech Stan (6.12m -> 1.96m heavy titan)
         "inferno" -> 0.38f   // CC0 Mech Mike (4.99m -> 1.90m inferno mech)
         "ghost" -> 0.98f     // MIT Xbot exo-suit (1.80m -> 1.76m)
         "cryo" -> 0.32f      // CC0 Cyber-Knight (5.60m -> 1.79m)
-        else -> 1.0f         // vega, fox, amber, north (1.76m)
+        else -> 1.0f
+    }
+
+    private fun heroYawOffset(model: String): Float = when (model) {
+        "north", "cryo" -> PI.toFloat() // Models built facing -Z in source GLB
+        else -> 0f
     }
 
     private fun renderShowcase(tm: TransformManager) {
@@ -748,11 +779,11 @@ class FilamentArenaController(
         }
 
         // Full-body animated 3D Hero centered in viewport with swipe-to-rotate!
-        val yaw = showcaseDragYaw + sin(showcaseTime * 0.50f) * 0.22f
+        val yaw = showcaseDragYaw + heroYawOffset(hero.model) + sin(showcaseTime * 0.50f) * 0.22f
         val sc = heroBaseScale(hero.model) * 1.06f
         val heroInst = placeModel(hero.model, 2, 0f, 0.0f, 0f, yaw, sc, sc, sc, tm, castShadows = true, receiveShadows = true)
         if (heroInst != null) {
-            applyModelAnimation(heroInst, listOf("Idle_Gun_Pointing", "Idle", "idle"), showcaseTime)
+            applyModelAnimation(heroInst, listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle"), showcaseTime)
         }
 
         // Camera pulled back to z=6.45 so EVERY hero fits completely head-to-boots between top header and bottom dock!
@@ -827,31 +858,45 @@ class FilamentArenaController(
         val growthScale = RunSimulation.growthScale(sim.level)
 
         val hasVehicle = sim.vehicleRemaining > 0f
-        // Expand tactical cyan ring AROUND vehicle when mounted instead of clipping underneath it!
-        val ringScale = (if (hasVehicle) 1.68f else 1.0f) * (1.0f + sin(animTime * 4.5f) * 0.04f) * growthScale
-        placeModel("hero_ring", 2, px, py + 0.06f, pz, animTime * 0.8f, ringScale, 1f, ringScale, tm, castShadows = false, receiveShadows = false)
+        // Raised slightly (+0.16f) so cyan tactical ring NEVER clips into sloped hills, and expands AROUND vehicles!
+        val ringScale = (if (hasVehicle) 1.66f else 1.0f) * (1.0f + sin(animTime * 4.5f) * 0.04f) * growthScale
+        placeModel("hero_ring", 2, px, py + 0.16f, pz, animTime * 0.8f, ringScale, 1f, ringScale, tm, castShadows = false, receiveShadows = false)
 
         val mountHeight = when {
             !hasVehicle -> 0.0f
-            sim.vehicleKind == 1 -> 0.62f // hovercraft deck height
-            sim.vehicleKind == 2 -> 0.72f // tank turret hatch
-            sim.vehicleKind == 3 -> 0.85f // mech cockpit
-            else -> 0.45f                 // buggy seat
+            sim.vehicleKind == 0 -> 0.34f // open buggy driver seat
+            sim.vehicleKind == 1 -> 0.48f // hovercraft deck
+            sim.vehicleKind == 2 -> 0.26f // tank commander emerging from turret hatch
+            else -> 0.42f                 // mech pilot hatch
         }
         val heroY = py + mountHeight
         val heroBase = heroBaseScale(sim.hero.model)
-        val heroScale = heroBase * (if (hasVehicle) 0.86f else 1.06f) * growthScale
-        val heroInst = placeModel(sim.hero.model, 2, px, heroY, pz, playerYaw, heroScale, heroScale, heroScale, tm, castShadows = true, receiveShadows = true)
+        val mountedFactor = when {
+            !hasVehicle -> 1.06f
+            sim.vehicleKind == 2 || sim.vehicleKind == 3 -> 0.76f
+            else -> 0.86f
+        }
+        // Squash-and-stretch scale pop on level-up / Echo (game-feel)
+        val popFrac = if (heroPopTimer > 0f) sin((heroPopTimer / 0.22f) * PI).toFloat() else 0f
+        val popXZ = 1f + 0.14f * popFrac
+        val popY = 1f - 0.10f * popFrac
+        val heroScale = heroBase * mountedFactor * growthScale
+        val modelYaw = playerYaw + heroYawOffset(sim.hero.model)
+        val heroInst = placeModel(
+            sim.hero.model, 2, px, heroY, pz, modelYaw,
+            heroScale * popXZ, heroScale * popY, heroScale * popXZ,
+            tm, castShadows = true, receiveShadows = true,
+        )
         if (heroInst != null) {
             val clips = when {
                 sim.loadout.health <= 0f -> listOf("Fall", "Death", "Dead")
-                hurtAnimTimer > 0f -> listOf("Hit", "HitRecieve")
-                hasVehicle && shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Shoot", "Idle_Gun_Pointing", "Idle")
-                hasVehicle -> listOf("Idle_Gun_Pointing", "Idle", "idle")
-                moveSpeed > 0.9f && shotAnimTimer > 0f -> listOf("Run_Shoot", "Run_swordAttack", "Running", "Run", "run")
-                moveSpeed > 0.9f -> listOf("Running", "Run", "run", "Walk", "Walking", "walk")
-                shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle")
-                else -> listOf("Idle_Gun_Pointing", "Idle", "idle")
+                hurtAnimTimer > 0f -> listOf("Hit", "HitRecieve", "HitReact")
+                hasVehicle && shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Idle_Gun_Pointing", "Idle_Gun", "Idle")
+                hasVehicle -> listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle")
+                moveSpeed > 0.9f && shotAnimTimer > 0f -> listOf("Run_Shoot", "Run_Gun", "Run_swordAttack", "Running", "Run", "run", "Walking")
+                moveSpeed > 0.9f -> listOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk", "walk")
+                shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle_Gun", "Idle")
+                else -> listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle")
             }
             applyModelAnimation(heroInst, clips, animTime, stopAtEnd = sim.loadout.health <= 0f)
         }
@@ -873,18 +918,18 @@ class FilamentArenaController(
         if (sim.echo.isActive) {
             val ep = sim.echo.position
             val ey = groundY(ep.x, ep.y)
-            placeModel("hero_ring", 2, ep.x, ey + 0.08f, ep.y, -animTime * 2.2f, 1.15f, 1f, 1.15f, tm, castShadows = false, receiveShadows = false)
-            val echoInst = placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, playerYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
+            placeModel("hero_ring", 2, ep.x, ey + 0.16f, ep.y, -animTime * 2.2f, 1.12f, 1f, 1.12f, tm, castShadows = false, receiveShadows = false)
+            val echoInst = placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, modelYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
             if (echoInst != null) {
-                applyModelAnimation(echoInst, listOf("Running", "Run", "run", "Walk"), animTime)
+                applyModelAnimation(echoInst, listOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk"), animTime)
             }
         }
 
         // 4. Incoming Wave Portal Telegraph
         sim.incomingWave?.let { wp ->
             val wy = groundY(wp.x, wp.y)
-            val pulse = 1.35f + sin(animTime * 14f) * 0.20f
-            placeModel("vfx_ring", 24, wp.x, wy + 0.10f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
+            val pulse = 1.30f + sin(animTime * 14f) * 0.18f
+            placeModel("vfx_ring", 24, wp.x, wy + 0.18f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
         }
 
         // 5. Rigged & Animated Enemies & Giant Battle-Mech Bosses + Crimson Danger Telegraphs
@@ -905,9 +950,9 @@ class FilamentArenaController(
                 ActorKind.Overlord -> 0.48f // CC0 Mech George (6.26m -> ~3.0m towering boss!)
                 ActorKind.Crystal -> 0.58f  // CC0 Mech Leela (4.99m -> ~2.9m polar boss!)
                 ActorKind.Inferno -> 0.60f  // CC0 Mech Mike (4.99m -> ~3.0m volcanic boss!)
-                ActorKind.Armored -> 1.36f  // CC0 Heavy Gun Bot (1.28m -> ~1.74m)
-                ActorKind.Fast -> 1.38f     // CC0 Flying Gun Drone (0.84m -> ~1.16m)
-                else -> 1.34f               // CC0 Bipedal Gun Bot (0.96m -> ~1.29m)
+                ActorKind.Armored -> 1.26f  // CC0 Heavy Gun Bot
+                ActorKind.Fast -> 1.14f     // CC0 Flying Gun Drone
+                else -> 1.12f               // CC0 Bipedal Gun Bot
             }
             val hoverOff = if (e.kind == ActorKind.Fast) 0.24f + sin(animTime * 6.0f + e.id) * 0.16f else 0f
             val cap = if (e.isBoss) 3 else 44
@@ -1015,7 +1060,7 @@ class FilamentArenaController(
                 }
                 val progress = (fx.age / fx.life).coerceIn(0f, 1f)
                 val r = (0.35f + min(fx.maxRadius * 0.58f, 2.4f) * progress)
-                placeModel("vfx_ring", 24, fx.x, fx.y + 0.10f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
+                placeModel("vfx_ring", 24, fx.x, fx.y + 0.18f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
             }
         }
 
@@ -1029,8 +1074,10 @@ class FilamentArenaController(
             camX += (px - camX) * alpha
             camZ += (pz - camZ) * alpha
         }
-        val shakeX = if (shakeAmp > 0.01f) sin(animTime * 68f) * shakeAmp * 0.35f else 0f
-        val shakeZ = if (shakeAmp > 0.01f) cos(animTime * 57f) * shakeAmp * 0.35f else 0f
+        // Trauma-squared camera shake using unrelated summed sines (game-feel skill)
+        val sqShake = shakeAmp * shakeAmp
+        val shakeX = if (sqShake > 0.001f) (sin(shakeClock * 1.7f) + 0.5f * sin(shakeClock * 3.1f)) * sqShake * 0.42f else 0f
+        val shakeZ = if (sqShake > 0.001f) (sin(shakeClock * 2.3f) + 0.5f * cos(shakeClock * 2.9f)) * sqShake * 0.42f else 0f
         val lookY = groundY(camX, camZ) + 0.85f
         camera?.lookAt(
             (camX - 10.8f + shakeX).toDouble(),

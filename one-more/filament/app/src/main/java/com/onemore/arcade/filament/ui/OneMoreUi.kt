@@ -693,7 +693,9 @@ private fun CombatHudScreen(
                                     val clamped = min(dist, maxRadius)
                                     val nx = dx / dist
                                     val ny = dy / dist
-                                    val mag = ((clamped - deadZone) / (maxRadius - deadZone)).coerceIn(0f, 1f)
+                                    val linearMag = ((clamped - deadZone) / (maxRadius - deadZone)).coerceIn(0f, 1f)
+                                    // Smooth response curve past radial deadzone (input-systems skill): precise dodging near center, full sprint at edge
+                                    val mag = Math.pow(linearMag.toDouble(), 1.25).toFloat()
                                     joyThumb = Offset(origin.x + nx * clamped, origin.y + ny * clamped)
                                     val jx = nx * mag
                                     val jy = ny * mag

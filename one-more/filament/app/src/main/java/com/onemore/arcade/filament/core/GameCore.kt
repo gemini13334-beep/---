@@ -640,9 +640,16 @@ class Profile(val catalog: Catalog) {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
             val bak = File(file.parentFile, "records.backup.cfg")
-            tmp.writeText(sb.toString())
+            java.io.FileOutputStream(tmp).use { fos ->
+                fos.write(sb.toString().toByteArray(Charsets.UTF_8))
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
             if (file.exists()) file.copyTo(bak, overwrite = true)
-            tmp.renameTo(file)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         } catch (_: Exception) { }
     }
 
@@ -667,6 +674,9 @@ class Profile(val catalog: Catalog) {
                         if (eq > 0 && cur != null) cur!![line.substring(0, eq).trim()] = line.substring(eq + 1).trim()
                     }
                 }
+                if (sections.isEmpty() || !sections.containsKey("records")) return null
+                val ver = sections["meta"]?.get("version")?.toIntOrNull() ?: 1
+                if (ver > 4) return null
                 val p = Profile(catalog)
                 fun num(sec: String, key: String, def: Long = 0L) =
                     sections[sec]?.get(key)?.toLongOrNull()?.coerceAtLeast(0L) ?: def
