@@ -203,6 +203,8 @@ fun OneMoreRootUi(
     simulation: RunSimulation?,
     offers: List<AbilitySpec>,
     result: RunResultData?,
+    lastCrashText: String? = null,
+    onDismissCrash: () -> Unit = {},
     onSelectBiome: (Int) -> Unit,
     onSelectMode: (Int) -> Unit,
     onSelectGate: (Int) -> Unit,
@@ -378,6 +380,18 @@ fun OneMoreRootUi(
                 onHub = onExitToHub,
             )
         }
+
+        if (!lastCrashText.isNullOrBlank()) {
+            ConfirmModal(
+                title = "Диагностика прошлого запуска",
+                body = lastCrashText,
+                confirmText = "Закрыть",
+                enabled = true,
+                font = font,
+                onConfirm = onDismissCrash,
+                onCancel = onDismissCrash,
+            )
+        }
     }
 }
 
@@ -400,7 +414,7 @@ private fun HubScreen(
 ) {
     @Suppress("UNUSED_VARIABLE")
     val sync = stateVersion
-    val hero = catalog.heroes.getOrElse(profile.selected) { catalog.heroes.first() }
+    val hero = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
     val biome = catalog.biomes.getOrNull(selectedBiome) ?: catalog.biomes.first()
     val gateLabels = arrayOf("E", "D", "C", "B", "A", "S", "SS")
     val gateTag = gateLabels.getOrElse(selectedGate) { "E" }
@@ -625,7 +639,7 @@ private fun CombatHudScreen(
     onOpenSynth: () -> Unit,
     onTriggerEcho: () -> Unit,
 ) {
-    val hero = catalog.heroes.getOrElse(profile.selected) { catalog.heroes.first() }
+    val hero = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
     var joyOrigin by remember { mutableStateOf<Offset?>(null) }
     var joyThumb by remember { mutableStateOf<Offset?>(null) }
 
@@ -1444,7 +1458,7 @@ private fun SettingsOverlay(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("КАЧЕСТВО ГРАФИКИ (PBR, IBL, BLOOM, GTAO, ТЕНИ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("КАЧЕСТВО ГРАФИКИ (PBR, BLOOM, SSAO, ТЕНИ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("Низкая", "Высокая", "Максимум").forEachIndexed { idx, label ->
                     val active = qualityTier == idx
@@ -1463,8 +1477,8 @@ private fun SettingsOverlay(
                 }
             }
 
-            SettingToggleRow("Трассировка лучей (SSR + SSCT + свет)", rayTracingOn, font, onToggleRayTracing)
-            SettingToggleRow("Умная оптимизация FPS (Dynamic Res)", dynamicResOn, font, onToggleDynamicRes)
+            SettingToggleRow("Лучи контактных теней (SSCT)", rayTracingOn, font, onToggleRayTracing)
+            SettingToggleRow("Динамическое разрешение (Dynamic Res)", dynamicResOn, font, onToggleDynamicRes)
 
             Text("ОГРАНИЧЕНИЕ КАДРОВ (FPS)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1546,7 +1560,7 @@ private fun PauseOverlay(
                         }
                     }
                 }
-                SettingToggleRow("Трассировка лучей (SSR + SSCT)", rayTracingOn, font, onToggleRayTracing)
+                SettingToggleRow("Лучи контактных теней (SSCT)", rayTracingOn, font, onToggleRayTracing)
                 SettingToggleRow("Музыка", musicOn, font, onToggleMusic)
                 SettingToggleRow("Эффекты", sfxOn, font, onToggleSfx)
                 Button(

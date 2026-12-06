@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var qualityTier by mutableIntStateOf(2)
     private var rayTracingOn by mutableStateOf(false)
     private var dynamicResOn by mutableStateOf(false)
+    private var lastCrashText by mutableStateOf<String?>(null)
     private var fpsCap by mutableIntStateOf(60)
     private var musicOn by mutableStateOf(true)
     private var sfxOn by mutableStateOf(true)
@@ -79,6 +80,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        val crashFile = File(filesDir, "last_crash.txt")
+        if (crashFile.exists()) {
+            lastCrashText = runCatching { crashFile.readText().take(900) }.getOrNull()
+            runCatching { crashFile.delete() }
+        }
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val trace = android.util.Log.getStackTraceString(throwable)
+                crashFile.writeText("Thread=${thread.name}\n$trace")
+            }
+            prevHandler?.uncaughtException(thread, throwable)
+        }
+
         catalog = Catalog.parse(assets.open("catalog.json").bufferedReader().use { it.readText() })
         for (i in 0 until 5) {
             runCatching {
@@ -91,17 +106,17 @@ class MainActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE)
         val prefsVer = prefs.getInt("prefsVer", 1)
-        val prevCrash = prefsVer >= 2 && prefs.getBoolean("bootInProgress", false)
+        val prevCrash = prefsVer >= 3 && prefs.getBoolean("bootInProgress", false)
         selectedBiome = prefs.getInt("biome", 1).coerceIn(0, 4)
         qualityTier = if (prevCrash) 1 else prefs.getInt("quality", 2).coerceIn(0, 2)
-        rayTracingOn = if (prefsVer < 2 || prevCrash) false else prefs.getBoolean("rayTracing", false)
-        dynamicResOn = if (prefsVer < 2 || prevCrash) false else prefs.getBoolean("dynamicRes", false)
+        rayTracingOn = if (prefsVer < 3 || prevCrash) false else prefs.getBoolean("rayTracing", false)
+        dynamicResOn = if (prefsVer < 3 || prevCrash) false else prefs.getBoolean("dynamicRes", false)
         fpsCap = prefs.getInt("fpsCap", 60)
         musicOn = prefs.getBoolean("music", true)
         sfxOn = prefs.getBoolean("sfx", true)
         blenderArenas = prefs.getBoolean("blenderArenas", true)
         prefs.edit()
-            .putInt("prefsVer", 2)
+            .putInt("prefsVer", 3)
             .putBoolean("rayTracing", rayTracingOn)
             .putBoolean("dynamicRes", dynamicResOn)
             .putBoolean("bootInProgress", true)
@@ -173,6 +188,8 @@ class MainActivity : ComponentActivity() {
                     simulation = sim,
                     offers = offers,
                     result = lastResult,
+                    lastCrashText = lastCrashText,
+                    onDismissCrash = { lastCrashText = null },
                     onSelectBiome = { idx ->
                         selectedBiome = idx.coerceIn(0, 4)
                         filament.activeBiome = selectedBiome
@@ -312,8 +329,13 @@ class MainActivity : ComponentActivity() {
             else -> RunMode.Endless
         }
         val biome = selectedBiome.coerceIn(0, 4)
+        val maxUnlockedGate = catalog.gateLevels.indices.lastOrNull { profile.hunterLevel >= catalog.gateLevels[it] } ?: 0
+        val effectiveGate = selectedGate.coerceIn(0, maxUnlockedGate)
+        if (mode == RunMode.Gate) selectedGate = effectiveGate
         val layout = arenaLayouts[biome]
         val activeArena = if (blenderArenas) layout else null
+        fun surfaceY(x: Float, z: Float): Float =
+            activeArena?.surfaceHeight(x, z, catalog.bounds) ?: TerrainHeight.sample(biome, x, z, catalog.bounds)
         val seed = (System.nanoTime() xor (profile.runs shl 7)).toInt()
         val run = RunSimulation(
             catalog = catalog,
@@ -321,20 +343,20 @@ class MainActivity : ComponentActivity() {
             mode = mode,
             biome = biome,
             seed = seed,
-            gateRank = selectedGate,
+            gateRank = effectiveGate,
             arena = activeArena,
             spawnLayout = layout,
             callbacks = object : RunCallbacks {
                 override fun onShot(from: Vec2, to: Vec2, styleId: Int) {
-                    val y1 = TerrainHeight.sample(biome, from.x, from.y, catalog.bounds) + 1.15f
-                    val y2 = TerrainHeight.sample(biome, to.x, to.y, catalog.bounds) + 0.95f
+                    val y1 = surfaceY(from.x, from.y) + 1.15f
+                    val y2 = surfaceY(to.x, to.y) + 0.95f
                     filament.addBeam(from.x, y1, from.y, to.x, y2, to.y, if (styleId >= 110) 1.55f else 1.0f)
                     filament.aimToward(to.x - from.x, to.y - from.y)
                     sound.playShot()
                 }
 
                 override fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean) {
-                    val y = TerrainHeight.sample(biome, at.x, at.y, catalog.bounds)
+                    val y = surfaceY(at.x, at.y)
                     filament.addRing(at.x, y, at.y, if (boss) 5.0f else if (armored) 2.2f else 1.4f)
                     if (boss) {
                         filament.addShake(0.7f)
@@ -361,7 +383,7 @@ class MainActivity : ComponentActivity() {
                         ActorKind.Experience -> sound.playPickup(false)
                         ActorKind.FusionCell -> sound.playPickup(true)
                         ActorKind.Crate -> {
-                            val y = TerrainHeight.sample(biome, at.x, at.y, catalog.bounds)
+                            val y = surfaceY(at.x, at.y)
                             filament.addRing(at.x, y, at.y, 2.4f)
                             sound.playHit()
                         }
@@ -379,7 +401,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onBossSlammed(center: Vec2) {
-                    val y = TerrainHeight.sample(biome, center.x, center.y, catalog.bounds)
+                    val y = surfaceY(center.x, center.y)
                     filament.addRing(center.x, y, center.y, 4.6f)
                     filament.addShake(0.65f)
                     sound.playSlam()

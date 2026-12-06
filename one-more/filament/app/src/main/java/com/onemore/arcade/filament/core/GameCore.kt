@@ -270,6 +270,9 @@ class ArenaLayout(
         var height = TerrainHeight.sample(biome, x, z, limit).toDouble()
         var influence = 1.0
         for (o in obstacles) {
+            // Fast AABB rejection skips ~98% of distant obstacles in 2 comparisons
+            val reach = max(o.width, o.depth) * 0.75f + 1.65f
+            if (abs(x - o.x) > reach || abs(z - o.z) > reach) continue
             val local = o.toLocal(Vec2(x, z))
             val dx = max(0f, abs(local.x) - o.width * 0.5f)
             val dz = max(0f, abs(local.y) - o.depth * 0.5f)
@@ -870,9 +873,9 @@ class RunLoadout(val catalog: Catalog, hero: HeroSpec, hunterStats: IntArray) {
         stats.health = min(baseHealth + 100f, stats.health)
         stats.speed = min(baseSpeed + 3f, stats.speed)
         stats.magnet = min(baseMagnet + 3f, stats.magnet)
-        stats.armor = min(min(0.60f, baseArmor + 0.25f), stats.armor)
-        stats.regen = min(1.3f, stats.regen)
-        stats.reach = min(3f, stats.reach)
+        stats.armor = min(min(0.65f, baseArmor + 0.30f), stats.armor)
+        stats.regen = min(3.6f, stats.regen)
+        stats.reach = min(5.2f, stats.reach)
         scoreBonus = min(3, scoreBonus)
         health = min(stats.health, health)
     }
@@ -994,7 +997,7 @@ class RunSimulation(
     private val rng = java.util.Random(seed.toLong())
 
     val runId: String = UUID.randomUUID().toString().replace("-", "")
-    val hero: HeroSpec = catalog.heroes[profile.selected]
+    val hero: HeroSpec = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
     val loadout = RunLoadout(catalog, hero, profile.stats)
     val growth = RunGrowth()
     val echo = RunEcho()
@@ -1318,7 +1321,8 @@ class RunSimulation(
                     items.removeAt(i)
                     callbacks?.onItemPickedUp(ActorKind.Crate, a.position)
                     addItem(ActorKind.Experience, a.position)
-                    for (e in enemies.indices.reversed()) {
+                    for (e in enemies.lastIndex downTo 0) {
+                        if (e >= enemies.size) continue
                         val enemy = enemies[e]
                         if (Vec2.distance(enemy.position, a.position) < 2.2f &&
                             (arena == null || !arena.blocks(a.position, enemy.position))

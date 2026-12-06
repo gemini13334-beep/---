@@ -210,19 +210,12 @@ class FilamentArenaController(
 
     private var sunLightEntity: Int = 0
     private var rimLightEntity: Int = 0
-    private var actionLightEntity: Int = 0
-    private var bossLightEntity: Int = 0
-    private var actionLightActive: Boolean = false
-    private var bossLightActive: Boolean = false
     private var flashTimer: Float = 0f
     private var flashMaxLife: Float = 0.14f
-    private var flashX: Float = 0f
-    private var flashY: Float = 1f
-    private var flashZ: Float = 0f
     private var flashR: Float = 1f
     private var flashG: Float = 0.82f
     private var flashB: Float = 0.42f
-    private var flashPower: Float = 26000f
+    private var dynResEverConfigured: Boolean = false
 
     private var skybox: Skybox? = null
     private var indirectLight: IndirectLight? = null
@@ -380,10 +373,7 @@ class FilamentArenaController(
 
         sunLightEntity = EntityManager.get().create()
         rimLightEntity = EntityManager.get().create()
-        actionLightEntity = EntityManager.get().create()
-        bossLightEntity = EntityManager.get().create()
-        actionLightActive = false
-        bossLightActive = false
+        dynResEverConfigured = false
 
         val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         helper.renderCallback = object : UiHelper.RendererCallback {
@@ -415,6 +405,7 @@ class FilamentArenaController(
 
         appliedBiome = -1
         appliedQuality = -1
+        applyBiomeAndQuality(activeBiome, qualityTier)
         startLoop()
     }
 
@@ -439,15 +430,11 @@ class FilamentArenaController(
             beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.13f, thickness))
         }
         shotAnimTimer = 0.24f
-        triggerPointFlash(
-            x = (x1 + x2) * 0.5f,
-            y = max(y1, y2) + 0.3f,
-            z = (z1 + z2) * 0.5f,
-            r = if (thickness > 1.2f) 0.35f else 1.0f,
-            g = if (thickness > 1.2f) 0.90f else 0.80f,
-            b = if (thickness > 1.2f) 1.0f else 0.36f,
-            power = if (thickness > 1.2f) 36000f else 22000f,
-            life = 0.11f,
+        triggerRimFlash(
+            r = if (thickness > 1.2f) 0.42f else 1.0f,
+            g = if (thickness > 1.2f) 0.92f else 0.82f,
+            b = if (thickness > 1.2f) 1.0f else 0.44f,
+            life = 0.12f,
         )
     }
 
@@ -456,13 +443,11 @@ class FilamentArenaController(
             if (rings.size >= 16) rings.removeAt(0)
             rings.add(RingFx(x, y, z, radius.coerceAtLeast(1.4f), 0f, 0.36f))
         }
-        triggerPointFlash(x, y + 1.2f, z, 1.0f, 0.62f, 0.22f, 48000f * (radius / 2.5f).coerceIn(0.8f, 2.2f), 0.22f)
+        triggerRimFlash(1.0f, 0.66f, 0.28f, 0.20f)
     }
 
-    private fun triggerPointFlash(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, power: Float, life: Float) {
-        flashX = x; flashY = y; flashZ = z
+    private fun triggerRimFlash(r: Float, g: Float, b: Float, life: Float) {
         flashR = r; flashG = g; flashB = b
-        flashPower = power
         flashMaxLife = life
         flashTimer = life
     }
@@ -549,8 +534,11 @@ class FilamentArenaController(
         scn.indirectLight = indirectLight
 
         // 2. Key Sun Light with Soft 2048px PCF Shadows + Screen-Space Contact Shadows + Rim Light
+        val lm = eng.lightManager
         scn.removeEntity(sunLightEntity)
         scn.removeEntity(rimLightEntity)
+        if (lm.hasComponent(sunLightEntity)) lm.destroy(sunLightEntity)
+        if (lm.hasComponent(rimLightEntity)) lm.destroy(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
             mapSize = if (appliedQuality >= 2) 2048 else 1024
             shadowCascades = if (appliedQuality >= 1) 2 else 1
@@ -625,6 +613,7 @@ class FilamentArenaController(
         }
 
         if (appliedDynRes) {
+            dynResEverConfigured = true
             v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
                 enabled = true
                 minScale = 0.75f
@@ -633,7 +622,7 @@ class FilamentArenaController(
                 homogeneousScaling = true
                 this.quality = View.QualityLevel.MEDIUM
             }
-        } else {
+        } else if (dynResEverConfigured) {
             v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
                 enabled = false
             }
@@ -656,87 +645,36 @@ class FilamentArenaController(
         }
     }
 
-    private fun setOrUpdatePointLight(
-        eng: Engine,
-        scn: Scene,
-        entity: Int,
-        currentlyActive: Boolean,
-        shouldBeActive: Boolean,
-        x: Float,
-        y: Float,
-        z: Float,
-        r: Float,
-        g: Float,
-        b: Float,
-        intensity: Float,
-        falloff: Float,
-    ): Boolean {
-        val lm = eng.lightManager
-        if (shouldBeActive) {
-            if (!lm.hasComponent(entity)) {
-                LightManager.Builder(LightManager.Type.POINT)
-                    .color(r, g, b)
-                    .intensity(intensity)
-                    .position(x, y, z)
-                    .falloff(falloff)
-                    .build(eng, entity)
-            } else {
-                val li = lm.getInstance(entity)
-                if (li != 0) {
-                    lm.setColor(li, r, g, b)
-                    lm.setIntensity(li, intensity)
-                    lm.setPosition(li, x, y, z)
-                }
-            }
-            if (!currentlyActive) scn.addEntity(entity)
-            return true
-        } else {
-            if (currentlyActive) scn.removeEntity(entity)
-            return false
-        }
-    }
-
-    private fun updateDynamicPointLights(sim: RunSimulation?) {
+    private fun updateDynamicRimLight(sim: RunSimulation?) {
+        // Pure proven Directional rim light modulation (ZERO punctual POINT lights / Froxelizer overhead)
         val eng = engine ?: return
-        val scn = scene ?: return
-
-        // 1. Muzzle Flash / Explosion Dynamic Point Light (or cinematic sweeping cyan rim light in 3D Hub!)
-        if (!isInCombat && qualityTier >= 1) {
-            val lx = sin(showcaseTime * 0.65f) * 2.4f
-            val lz = cos(showcaseTime * 0.65f) * 2.2f + 1.0f
-            actionLightActive = setOrUpdatePointLight(
-                eng, scn, actionLightEntity, actionLightActive, true,
-                lx, 2.2f, lz, 0.34f, 0.86f, 1.0f, 18000f, 9.5f,
-            )
-        } else if (qualityTier >= 1 && flashTimer > 0f) {
+        val lm = eng.lightManager
+        val li = lm.getInstance(rimLightEntity)
+        if (li == 0) return
+        val theme = biomeThemes[appliedBiome.coerceIn(0, biomeThemes.lastIndex)]
+        if (!isInCombat) {
+            // Smooth studio rim sweep around hero pedestal in live 3D Hangar
+            val ang = showcaseTime * 0.55f
+            val dx = -sin(ang) * 0.85f
+            val dz = -cos(ang) * 0.85f
+            lm.setDirection(li, dx, -0.38f, dz)
+            lm.setColor(li, 0.42f, 0.86f, 1.0f)
+            lm.setIntensity(li, theme.rimIntensity * 1.15f)
+        } else if (flashTimer > 0f) {
             val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-            actionLightActive = setOrUpdatePointLight(
-                eng, scn, actionLightEntity, actionLightActive, true,
-                flashX, flashY, flashZ, flashR, flashG, flashB, flashPower * fade, 10.5f,
-            )
+            val r = theme.rimColor[0] + (flashR - theme.rimColor[0]) * fade * 0.65f
+            val g = theme.rimColor[1] + (flashG - theme.rimColor[1]) * fade * 0.65f
+            val b = theme.rimColor[2] + (flashB - theme.rimColor[2]) * fade * 0.65f
+            lm.setColor(li, r, g, b)
+            lm.setIntensity(li, theme.rimIntensity * (1f + 0.45f * fade))
+        } else if (sim?.activeBoss?.telegraphActive == true) {
+            val pulse = 0.5f + 0.5f * sin(animTime * 16f)
+            lm.setColor(li, 1.0f, 0.24f + 0.2f * (1f - pulse), 0.22f)
+            lm.setIntensity(li, theme.rimIntensity * (1.15f + 0.35f * pulse))
         } else {
-            actionLightActive = setOrUpdatePointLight(
-                eng, scn, actionLightEntity, actionLightActive, false,
-                0f, 0f, 0f, 1f, 1f, 1f, 0f, 10f,
-            )
-        }
-
-        // 2. Active Boss Pulsing Aura Point Light
-        val boss = if (isInCombat) sim?.activeBoss else null
-        if (qualityTier >= 1 && boss != null && sim != null) {
-            val bx = boss.position.x
-            val bz = boss.position.y
-            val by = TerrainHeight.sample(sim.biome, bx, bz, sim.catalog.bounds) + 2.0f
-            val pulse = if (boss.telegraphActive) 1.55f + 0.45f * sin(animTime * 16f) else 0.85f + 0.15f * sin(animTime * 4f)
-            bossLightActive = setOrUpdatePointLight(
-                eng, scn, bossLightEntity, bossLightActive, true,
-                bx, by, bz, 1.0f, if (boss.telegraphActive) 0.18f else 0.36f, 0.16f, 34000f * pulse, 13.0f,
-            )
-        } else {
-            bossLightActive = setOrUpdatePointLight(
-                eng, scn, bossLightEntity, bossLightActive, false,
-                0f, 0f, 0f, 1f, 1f, 1f, 0f, 12f,
-            )
+            lm.setDirection(li, -theme.sunDir[0], -0.45f, -theme.sunDir[2])
+            lm.setColor(li, theme.rimColor[0], theme.rimColor[1], theme.rimColor[2])
+            lm.setIntensity(li, theme.rimIntensity)
         }
     }
 
@@ -746,7 +684,7 @@ class FilamentArenaController(
         for (pool in pools.values) pool.usedThisFrame = 0
 
         val sim = simulation
-        updateDynamicPointLights(sim)
+        updateDynamicRimLight(sim)
 
         if (isInCombat && sim != null) {
             renderCombat(sim, tm, dt)
@@ -1136,6 +1074,28 @@ class FilamentArenaController(
         return inst
     }
 
+    private fun canonicalPoolCap(modelKey: String, requestedCap: Int): Int {
+        // Prevent Hub showcase from ever capping shared combat pools to tiny sizes!
+        val minCombatCap = when {
+            modelKey.startsWith("arena_") -> 28
+            modelKey == "tree" || modelKey == "rock" || modelKey == "ruin" ||
+                modelKey == "cactus" || modelKey == "ice_spire" || modelKey == "lava_vent" ||
+                modelKey == "forest" || modelKey == "city" || modelKey == "desert" ||
+                modelKey == "ice" || modelKey == "volcano" -> 36
+            modelKey == "hero_ring" -> 2
+            modelKey == "vfx_ring" -> 24
+            modelKey == "vfx_beam" -> 28
+            modelKey == "crate" -> 32
+            modelKey == "xp_crystal" -> 48
+            modelKey == "fusion_cell" -> 16
+            modelKey == "hub_pedestal" || modelKey.startsWith("ground_") -> 1
+            modelKey.startsWith("boss_") -> 2
+            modelKey.startsWith("enemy") -> 44
+            else -> 2 // Heroes need 2 instances (Player + Route Echo hologram!)
+        }
+        return max(requestedCap, minCombatCap)
+    }
+
     private fun getOrLoadPool(
         modelKey: String,
         capacity: Int,
@@ -1156,30 +1116,31 @@ class FilamentArenaController(
             return null
         }
 
-        val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-        val instances = arrayOfNulls<FilamentInstance>(capacity.coerceAtLeast(1))
-        val asset = loader.createInstancedAsset(buffer, instances)
-        if (asset == null) {
-            failedModels.add(modelKey)
-            return null
-        }
-        resLoader.loadResources(asset)
-        asset.releaseSourceData()
+        val finalCap = canonicalPoolCap(modelKey, capacity)
+        return runCatching {
+            val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
+            val instances = arrayOfNulls<FilamentInstance>(finalCap.coerceAtLeast(1))
+            val asset = loader.createInstancedAsset(buffer, instances) ?: return@runCatching null
+            resLoader.loadResources(asset)
+            asset.releaseSourceData()
 
-        val rm = eng.renderableManager
-        val nonNull = instances.filterNotNull().toTypedArray()
-        for (inst in nonNull) {
-            for (entity in inst.entities) {
-                val ri = rm.getInstance(entity)
-                if (ri != 0) {
-                    rm.setCastShadows(ri, castShadows)
-                    rm.setReceiveShadows(ri, receiveShadows)
+            val rm = eng.renderableManager
+            val nonNull = instances.filterNotNull().toTypedArray()
+            for (inst in nonNull) {
+                for (entity in inst.entities) {
+                    val ri = rm.getInstance(entity)
+                    if (ri != 0) {
+                        rm.setCastShadows(ri, castShadows)
+                        rm.setReceiveShadows(ri, receiveShadows)
+                    }
                 }
             }
-        }
-        val pool = PooledModel(asset, nonNull, BooleanArray(nonNull.size), 0, castShadows, receiveShadows)
-        pools[modelKey] = pool
-        return pool
+            PooledModel(asset, nonNull, BooleanArray(nonNull.size), 0, castShadows, receiveShadows)
+        }.onSuccess { pool ->
+            if (pool != null) pools[modelKey] = pool else failedModels.add(modelKey)
+        }.onFailure {
+            failedModels.add(modelKey)
+        }.getOrNull()
     }
 
     fun detach() {
@@ -1199,16 +1160,13 @@ class FilamentArenaController(
         pools.clear()
         failedModels.clear()
 
+        val lm = eng.lightManager
         scn?.removeEntity(sunLightEntity)
         scn?.removeEntity(rimLightEntity)
-        if (actionLightActive) scn?.removeEntity(actionLightEntity)
-        if (bossLightActive) scn?.removeEntity(bossLightEntity)
+        if (lm.hasComponent(sunLightEntity)) lm.destroy(sunLightEntity)
+        if (lm.hasComponent(rimLightEntity)) lm.destroy(rimLightEntity)
         EntityManager.get().destroy(sunLightEntity)
         EntityManager.get().destroy(rimLightEntity)
-        EntityManager.get().destroy(actionLightEntity)
-        EntityManager.get().destroy(bossLightEntity)
-        actionLightActive = false
-        bossLightActive = false
 
         skybox?.let { eng.destroySkybox(it) }; skybox = null
         indirectLight?.let { eng.destroyIndirectLight(it) }; indirectLight = null

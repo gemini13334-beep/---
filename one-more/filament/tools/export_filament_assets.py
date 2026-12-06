@@ -235,7 +235,19 @@ def upgrade_arena_materials(biome_idx: int):
             nt.links.new(nmap.outputs["Normal"], p.inputs["Normal"])
 
 
-def export_selected_glb(path: Path):
+def ensure_triangulated(ob):
+    """Triangulate mesh cleanly so Blender glTF exporter always writes valid MikkTSpace TANGENT attributes."""
+    import bmesh
+    mesh = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def export_selected_glb(path: Path, export_tangents: bool = True):
     res = bpy.ops.export_scene.gltf(
         filepath=str(path),
         export_format="GLB",
@@ -243,6 +255,7 @@ def export_selected_glb(path: Path):
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
+        export_tangents=export_tangents,
         export_materials="EXPORT",
         export_image_format="JPEG",
         export_jpeg_quality=84,
@@ -283,6 +296,7 @@ def build_all_arenas():
                     models[kit] = ob
         for kit_name, ob in models.items():
             ensure_box_uvs(ob)
+            ensure_triangulated(ob)
             bpy.ops.object.select_all(action="DESELECT")
             ob.hide_viewport = False
             ob.hide_render = False
@@ -580,6 +594,7 @@ def build_grounds():
         mesh.materials.append(mat)
         ob = bpy.data.objects.new(f"Ground_{biome}", mesh)
         bpy.context.collection.objects.link(ob)
+        ensure_triangulated(ob)
 
         bpy.ops.object.select_all(action="DESELECT")
         ob.select_set(True)
