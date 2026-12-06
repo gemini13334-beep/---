@@ -119,8 +119,8 @@ class FilamentArenaController(
         private val CLIP_KEYWORDS = arrayOf(
             arrayOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle"),
             arrayOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk", "walk"),
-            arrayOf("Run_Shoot", "Run_Gun", "Run_swordAttack", "Running", "Run", "run", "Walking"),
-            arrayOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle_Gun", "Idle"),
+            arrayOf("Run_Shoot", "Run_Gun", "Running", "Run", "run", "Walking"),
+            arrayOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Idle_Gun_Pointing", "Idle_Gun", "Idle"),
             arrayOf("Hit", "HitRecieve", "HitReact"),
             arrayOf("Fall", "Death", "Dead"),
             arrayOf("Punch", "Kick", "Shoot", "Attack"),

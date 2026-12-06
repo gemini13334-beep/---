@@ -178,8 +178,13 @@ def build_weapon(spec):
     m_trim = make_mat("WpnTrim", trim_col, metallic=0.90, roughness=0.22)
     m_glow = make_mat("WpnGlow", glow_col, metallic=0.15, roughness=0.18, emissive_rgba=glow_col, emissive_strength=glow_str)
 
-    root = bpy.data.objects.new("WpnRoot", None)
+    # Keep WpnRoot 100% UNANIMATED so Filament world placement (hand bone attach!) is NEVER overwritten by Animator!
+    outer_root = bpy.data.objects.new("WpnRoot", None)
+    bpy.context.collection.objects.link(outer_root)
+
+    root = bpy.data.objects.new("WpnAnim", None)
     bpy.context.collection.objects.link(root)
+    root.parent = outer_root
 
     slide = bpy.data.objects.new("WpnSlide", None)
     bpy.context.collection.objects.link(slide)
@@ -448,8 +453,13 @@ def build_loot_case(name, body_hex, trim_hex, glow_hex):
     m_dark = make_mat("CaseDark", (0.04, 0.05, 0.07, 1.0), metallic=0.60, roughness=0.45)
     m_glow = make_mat("CaseGlow", hex_rgba(glow_hex), metallic=0.1, roughness=0.15, emissive_rgba=hex_rgba(glow_hex), emissive_strength=5.5)
 
-    root = bpy.data.objects.new("CaseRoot", None)
+    # Keep CaseRoot 100% UNANIMATED so Filament pedestal placement & rotation are NEVER overwritten by Animator!
+    outer_root = bpy.data.objects.new("CaseRoot", None)
+    bpy.context.collection.objects.link(outer_root)
+
+    root = bpy.data.objects.new("CaseAnim", None)
     bpy.context.collection.objects.link(root)
+    root.parent = outer_root
 
     # Lower crate body (width 1.15m X, depth 0.72m Y, height 0.42m Z)
     add_box("BaseHull", (1.14, 0.70, 0.36), (0.0, 0.0, 0.18), bevel=0.035, mat=m_body, parent=root)

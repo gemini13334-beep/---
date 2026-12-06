@@ -143,7 +143,7 @@ object ArsenalCatalog {
             beamColor = "#38BDF8", beamThickness = 0.85f,
             baseDamage = 1.00f, fireRateMult = 1.00f, rangeBonus = 0.0f,
             pellets = 1, blastBonus = 0, critChance = 0.06f, soundPitch = 1.12f,
-            handScale = 1.15f, muzzleForward = 0.34f,
+            handScale = 1.32f, muzzleForward = 0.36f,
         ),
         WeaponSpec(
             id = 1, name = "Вектор-9", category = "ПП", model = "wpn_01",
