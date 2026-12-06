@@ -215,20 +215,182 @@ data class Catalog(
 }
 
 object TerrainHeight {
-    fun sample(biome: Int, x: Float, z: Float, bounds: Float): Float {
+    private fun smoothstep(a: Double, b: Double, x: Double): Double {
+        val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    /** Obstacle-free world-space road/trail/magma weight in [0..1] (100% synced with Blender ground bake). */
+    fun pathWeight(biome: Int, xf: Float, zf: Float): Float {
+        val x = xf.toDouble()
+        val z = zf.toDouble()
+        val w = when (biome) {
+            0 -> {
+                val cx = 1.5 * sin(z * 0.048) + 0.8 * sin(z * 0.022)
+                val ex = x / 9.5
+                val cz = -8.4 * (1.0 - exp(-(ex * ex)))
+                max(
+                    1.0 - smoothstep(1.8, 3.0, abs(x - cx)),
+                    1.0 - smoothstep(1.3, 2.3, abs(z - cz)),
+                )
+            }
+            1 -> {
+                val dNs = abs(x)
+                val dEw1 = abs(z - 18.8)
+                val dEw2 = abs(z - 35.0)
+                val dEw3 = abs(z + 42.8)
+                val dRx = abs(abs(x) - 46.0)
+                val dRz = abs(abs(z) - 57.0)
+                max(
+                    max(1.0 - smoothstep(2.45, 2.75, dNs), 1.0 - smoothstep(1.70, 1.95, dEw1)),
+                    max(
+                        max(1.0 - smoothstep(2.40, 2.70, dEw2), 1.0 - smoothstep(1.80, 2.05, dEw3)),
+                        max(1.0 - smoothstep(2.50, 2.80, dRx), 1.0 - smoothstep(2.50, 2.80, dRz)),
+                    ),
+                )
+            }
+            2 -> {
+                val cx = 0.25 + 1.15 * sin(z * 0.065 - 0.52)
+                val czS = -28.8 + 0.35 * cos(x * 0.04)
+                val czN = 32.5 + 0.35 * sin(x * 0.045)
+                max(
+                    1.0 - smoothstep(1.85, 2.75, abs(x - cx)),
+                    max(1.0 - smoothstep(1.50, 2.30, abs(z - czS)), 1.0 - smoothstep(1.45, 2.25, abs(z - czN))),
+                )
+            }
+            3 -> {
+                val cx = 1.7 * sin(z * 0.045)
+                val t4 = (x / 24.0)
+                val cz = 14.0 + 6.3 * exp(-(t4 * t4 * t4 * t4))
+                max(1.0 - smoothstep(2.0, 3.0, abs(x - cx)), 1.0 - smoothstep(1.4, 2.2, abs(z - cz)))
+            }
+            else -> {
+                val r = hypot(x, z)
+                val lavaGate = smoothstep(6.2, 10.8, r)
+                val dz = (z - 25.0) / 10.5
+                val cx = -8.5 * exp(-(dz * dz)) + 0.8 * sin(z * 0.055)
+                val cz = -2.0 - 7.5 * smoothstep(16.0, 29.0, x) + 1.2 * sin(x * 0.06) * (1.0 - smoothstep(0.0, 14.0, x))
+                val rRing = 55.0 + 3.0 * sin(3.0 * atan2(z, x) + 0.7)
+                max(
+                    1.0 - smoothstep(1.4, 2.4, abs(x - cx)),
+                    max(1.0 - smoothstep(1.3, 2.3, abs(z - cz)), 1.0 - smoothstep(1.4, 2.5, abs(r - rRing))),
+                ) * lavaGate
+            }
+        }
+        return w.toFloat()
+    }
+
+    private fun pathGrade(biome: Int, x: Double, z: Double): Double = when (biome) {
+        0 -> {
+            val cx = 1.5 * sin(z * 0.048) + 0.8 * sin(z * 0.022)
+            val ex = x / 9.5
+            val cz = -8.4 * (1.0 - exp(-(ex * ex)))
+            max(1.0 - smoothstep(1.6, 4.2, abs(x - cx)), 1.0 - smoothstep(1.2, 3.8, abs(z - cz)))
+        }
+        1 -> {
+            val dNs = abs(x)
+            val dEw1 = abs(z - 18.8)
+            val dEw2 = abs(z - 35.0)
+            val dEw3 = abs(z + 42.8)
+            val dRx = abs(abs(x) - 46.0)
+            val dRz = abs(abs(z) - 57.0)
+            max(
+                max(1.0 - smoothstep(2.20, 3.00, dNs), 1.0 - smoothstep(1.30, 2.10, dEw1)),
+                max(
+                    max(1.0 - smoothstep(2.15, 2.95, dEw2), 1.0 - smoothstep(1.40, 2.20, dEw3)),
+                    max(1.0 - smoothstep(2.25, 3.05, dRx), 1.0 - smoothstep(2.25, 3.05, dRz)),
+                ),
+            )
+        }
+        2 -> {
+            val cx = 0.25 + 1.15 * sin(z * 0.065 - 0.52)
+            val czS = -28.8 + 0.35 * cos(x * 0.04)
+            val czN = 32.5 + 0.35 * sin(x * 0.045)
+            max(
+                1.0 - smoothstep(1.8, 5.0, abs(x - cx)),
+                max(1.0 - smoothstep(1.5, 4.7, abs(z - czS)), 1.0 - smoothstep(1.5, 4.7, abs(z - czN))),
+            )
+        }
+        3 -> {
+            val cx = 1.7 * sin(z * 0.045)
+            val t4 = (x / 24.0)
+            val cz = 14.0 + 6.3 * exp(-(t4 * t4 * t4 * t4))
+            max(1.0 - smoothstep(1.9, 4.5, abs(x - cx)), 1.0 - smoothstep(1.3, 3.8, abs(z - cz)))
+        }
+        else -> {
+            val r = hypot(x, z)
+            val lavaGate = smoothstep(6.2, 10.8, r)
+            val dz = (z - 25.0) / 10.5
+            val cx = -8.5 * exp(-(dz * dz)) + 0.8 * sin(z * 0.055)
+            val cz = -2.0 - 7.5 * smoothstep(16.0, 29.0, x) + 1.2 * sin(x * 0.06) * (1.0 - smoothstep(0.0, 14.0, x))
+            val rRing = 55.0 + 3.0 * sin(3.0 * atan2(z, x) + 0.7)
+            max(
+                1.0 - smoothstep(1.4, 4.4, abs(x - cx)),
+                max(1.0 - smoothstep(1.3, 4.3, abs(z - cz)), 1.0 - smoothstep(1.4, 4.4, abs(r - rRing))),
+            ) * lavaGate
+        }
+    }
+
+    fun sample(biome: Int, xf: Float, zf: Float, bounds: Float): Float {
+        val x = xf.toDouble()
+        val z = zf.toDouble()
+        val r = hypot(x, z)
+        val centerMask = smoothstep(5.5, 13.5, r)
         var h = when (biome) {
-            0 -> (sin(x * 0.065) * cos(z * 0.065) * 0.55 + sin((x + z) * 0.035) * 0.25).toFloat()
-            1 -> (sin(x * 0.05) * cos(z * 0.05) * 0.45 + sin(x * 0.11 - z * 0.08) * 0.18).toFloat()
-            2 -> (sin(x * 0.075 + cos(z * 0.04)) * 0.65 + cos(z * 0.06) * 0.28).toFloat()
-            3 -> (sin(x * 0.055) * sin(z * 0.055) * 0.50 - 0.30 * cos((x - z) * 0.04)).toFloat()
-            else -> (sin(x * 0.08) * cos(z * 0.075) * 0.85 + sin((x - z) * 0.045) * 0.45).toFloat()
+            0 -> {
+                val oct1 = 1.55 * sin(x * 0.042 + 0.4) * cos(z * 0.038 - 0.3)
+                val oct2 = 0.85 * sin(x * 0.065 + z * 0.052 + 1.1)
+                val oct3 = 0.42 * cos(x * 0.115 - z * 0.095)
+                val bowl = 1.10 * smoothstep(22.0, 68.0, r)
+                (oct1 + oct2 + oct3 + bowl - 0.45 * pathGrade(0, x, z)) * centerMask
+            }
+            1 -> {
+                val blockX = smoothstep(12.0, 24.0, abs(x)) * 0.65 + smoothstep(36.0, 50.0, abs(x)) * 0.55
+                val blockZ = smoothstep(26.0, 40.0, abs(z)) * 0.45
+                val grade = 0.22 * sin(x * 0.028) * cos(z * 0.028)
+                (blockX + blockZ + grade - 0.24 * pathGrade(1, x, z)) * centerMask
+            }
+            2 -> {
+                val u = x * 0.048 + z * 0.028
+                val v = -x * 0.026 + z * 0.050
+                val ph = u + 0.85 * sin(v * 0.9)
+                val dune1 = 1.65 * (sin(ph) + 0.26 * sin(2.0 * ph - 0.4))
+                val dune2 = 0.65 * cos(v * 1.45 + 0.5 * sin(u))
+                val dune3 = 0.25 * sin(x * 0.12 - z * 0.085)
+                (dune1 + dune2 + dune3 - 0.48 * pathGrade(2, x, z)) * centerMask
+            }
+            3 -> {
+                val u = x * 0.046 - z * 0.036
+                val v = x * 0.034 + z * 0.048
+                val t = u + 0.65 * sin(v * 1.1)
+                val ridges = 1.55 * (sin(t) + 0.28 * sin(3.0 * t))
+                val bowls = -0.85 * (0.5 + 0.5 * cos(x * 0.062) * cos(z * 0.058))
+                val sastrugi = 0.26 * sin(x * 0.125 + z * 0.09)
+                val cirque = 1.25 * smoothstep(26.0, 70.0, r)
+                (ridges + bowls + sastrugi + cirque - 0.38 * pathGrade(3, x, z)) * centerMask
+            }
+            else -> {
+                val ang = atan2(z, x)
+                val rim = (2.60 + 0.65 * sin(3.0 * ang + 0.5) + 0.35 * cos(5.0 * ang - 1.1)) * smoothstep(18.0, 70.0, r)
+                val rawMesa = sin(x * 0.055 + 0.3) * cos(z * 0.052 - 0.5) + 0.45 * sin((x - z) * 0.048)
+                val mesa = 1.15 * tanh(rawMesa * 1.85)
+                val crag = 0.32 * sin(x * 0.115 + z * 0.085) * cos(x * 0.07 - z * 0.12)
+                (rim + mesa + crag) * centerMask - 0.72 * pathGrade(4, x, z)
+            }
         }
         val dist = max(abs(x), abs(z))
         if (dist > bounds) {
             val extra = dist - bounds
-            h += extra * extra * 0.0042f
+            val rimK = when (biome) {
+                0 -> 0.018
+                1 -> 0.012
+                2 -> 0.022
+                3 -> 0.026
+                else -> 0.032
+            }
+            h += extra * extra * rimK
         }
-        return h
+        return h.toFloat()
     }
 }
 

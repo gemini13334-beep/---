@@ -29,6 +29,7 @@ import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.onemore.arcade.filament.core.ActorKind
+import com.onemore.arcade.filament.core.ArenaLayout
 import com.onemore.arcade.filament.core.ArenaObstacle
 import com.onemore.arcade.filament.core.ArsenalCatalog
 import com.onemore.arcade.filament.core.BossAttackShape
@@ -335,6 +336,7 @@ class FilamentArenaController(
     private var appliedInCombat = false
     private var cachedDecorRunId = ""
     private var cachedDecor: List<DecorPlaced> = emptyList()
+    private var cachedFoliage: List<FoliagePlaced> = emptyList()
     private var renderedFrames = 0
     private var notifiedBootOk = false
     @Volatile var showcaseDragYaw: Float = 0f
@@ -346,6 +348,17 @@ class FilamentArenaController(
         val z: Float,
         val yaw: Float,
         val scale: Float,
+    )
+
+    private data class FoliagePlaced(
+        val model: String,
+        val x: Float,
+        val y: Float,
+        val z: Float,
+        val yaw: Float,
+        val sx: Float,
+        val sy: Float,
+        val sz: Float,
     )
     private var attachedSurfaceView: SurfaceView? = null
     private var choreographerRunning = false
@@ -447,6 +460,163 @@ class FilamentArenaController(
             list.add(DecorProp(model, x, z, yaw, scale))
         }
         return list
+    }
+
+    private fun buildBiomeFoliage(biome: Int, arena: ArenaLayout?, bounds: Float): List<FoliagePlaced> {
+        val out = ArrayList<FoliagePlaced>(760)
+        val rng = java.util.Random(9103L + biome * 6271L)
+        fun gy(x: Float, z: Float): Float =
+            arena?.surfaceHeight(x, z, bounds) ?: TerrainHeight.sample(biome, x, z, bounds)
+        fun isFree(x: Float, z: Float, clear: Float): Boolean =
+            arena == null || arena.isFree(Vec2(x, z), clear)
+
+        when (biome) {
+            0 -> {
+                // FOREST CROSSING: Lush meadow grass across woodland clearings + lining dirt trails + ferns hugging obstacles!
+                val step = 4.6f
+                var gx = -68f
+                while (gx <= 68f) {
+                    var gz = -68f
+                    while (gz <= 68f) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 3.2f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 3.2f
+                        if (x * x + z * z >= 20f && isFree(x, z, 1.55f)) {
+                            val pw = TerrainHeight.pathWeight(0, x, z)
+                            val clearing = sin(x * 0.09f) * cos(z * 0.09f) + 0.5f * sin((x - z) * 0.06f)
+                            // Avoid growing straight in the center of the worn dirt trail; lush on shoulders & meadows!
+                            if (pw < 0.45f && (clearing > -0.28f || pw > 0.12f)) {
+                                val sxz = 0.86f + rng.nextFloat() * 0.36f
+                                val sy = 0.80f + rng.nextFloat() * 0.38f
+                                val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
+                                out.add(FoliagePlaced("grass_forest", x, gy(x, z) - 0.03f, z, yaw, sxz, sy, sxz))
+                            }
+                        }
+                        gz += step
+                    }
+                    gx += step
+                }
+                // Woodland ferns hugging fallen logs, mossy boulders, ranger huts & trail shoulders
+                val obstacles = arena?.obstacles.orEmpty()
+                for (obs in obstacles) {
+                    val perObs = 5
+                    for (k in 0 until perObs) {
+                        val ang = (k.toFloat() / perObs) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.5f
+                        val lx = cos(ang) * (obs.width * 0.5f + 1.05f + rng.nextFloat() * 1.4f)
+                        val lz = sin(ang) * (obs.depth * 0.5f + 1.05f + rng.nextFloat() * 1.4f)
+                        val wp = obs.toWorld(Vec2(lx, lz))
+                        if (wp.x * wp.x + wp.y * wp.y >= 22f && isFree(wp.x, wp.y, 0.90f) && TerrainHeight.pathWeight(0, wp.x, wp.y) < 0.4f) {
+                            val s = 0.82f + rng.nextFloat() * 0.40f
+                            out.add(FoliagePlaced("grass_fern", wp.x, gy(wp.x, wp.y) - 0.03f, wp.y, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                // CITY DEPOT: Scrappy urban crack weeds ONLY along curbs, building walls & ruined edges — ZERO on clean asphalt roads!
+                val obstacles = arena?.obstacles.orEmpty()
+                for (obs in obstacles) {
+                    val perObs = 4
+                    for (k in 0 until perObs) {
+                        val side = k % 4
+                        val t = (rng.nextFloat() - 0.5f) * 1.5f
+                        val lx = when (side) {
+                            0 -> obs.width * 0.5f + 0.52f
+                            1 -> -(obs.width * 0.5f + 0.52f)
+                            else -> t * obs.width * 0.45f
+                        }
+                        val lz = when (side) {
+                            2 -> obs.depth * 0.5f + 0.52f
+                            3 -> -(obs.depth * 0.5f + 0.52f)
+                            else -> t * obs.depth * 0.45f
+                        }
+                        val wp = obs.toWorld(Vec2(lx, lz))
+                        if (wp.x * wp.x + wp.y * wp.y >= 28f && isFree(wp.x, wp.y, 0.28f) && TerrainHeight.pathWeight(1, wp.x, wp.y) < 0.15f) {
+                            val s = 0.72f + rng.nextFloat() * 0.36f
+                            val yaw = (obs.yaw * PI / 180.0).toFloat() + (if (side < 2) (PI * 0.5).toFloat() else 0f)
+                            out.add(FoliagePlaced("grass_urban", wp.x, gy(wp.x, wp.y) - 0.03f, wp.y, yaw, s, s, s))
+                        }
+                    }
+                }
+                // Sparse concrete seam weeds outside asphalt lanes
+                val step = 11.5f
+                var gx = -64f
+                while (gx <= 64f) {
+                    var gz = -64f
+                    while (gz <= 64f) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 4.5f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 4.5f
+                        if (x * x + z * z >= 32f && rng.nextFloat() < 0.42f && isFree(x, z, 0.85f) && TerrainHeight.pathWeight(1, x, z) < 0.10f) {
+                            val s = 0.70f + rng.nextFloat() * 0.34f
+                            out.add(FoliagePlaced("grass_urban", x, gy(x, z) - 0.03f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
+                        }
+                        gz += step
+                    }
+                    gx += step
+                }
+            }
+
+            2 -> {
+                // SOLAR DESERT: Sparse dry golden-tan bunchgrass in sheltered dune troughs & around structures (ZERO lush green grass!)
+                val step = 7.4f
+                var gx = -66f
+                while (gx <= 66f) {
+                    var gz = -66f
+                    while (gz <= 66f) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 4.2f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 4.2f
+                        if (x * x + z * z >= 26f && isFree(x, z, 1.35f) && TerrainHeight.pathWeight(2, x, z) < 0.35f) {
+                            val h = TerrainHeight.sample(2, x, z, bounds)
+                            if (h < 0.45f && rng.nextFloat() < 0.72f) {
+                                val s = 0.78f + rng.nextFloat() * 0.42f
+                                out.add(FoliagePlaced("grass_desert", x, gy(x, z) - 0.03f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
+                            }
+                        }
+                        gz += step
+                    }
+                    gx += step
+                }
+            }
+
+            3 -> {
+                // GLACIER SHELF: ZERO GRASS — faceted arctic frost-crystal shard rosettes on ice ridges & around ice shelves!
+                val step = 9.2f
+                var gx = -66f
+                while (gx <= 66f) {
+                    var gz = -66f
+                    while (gz <= 66f) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 5.0f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 5.0f
+                        if (x * x + z * z >= 30f && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(3, x, z) < 0.40f && rng.nextFloat() < 0.65f) {
+                            val s = 0.76f + rng.nextFloat() * 0.44f
+                            out.add(FoliagePlaced("crystal_glacier", x, gy(x, z) - 0.05f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
+                        }
+                        gz += step
+                    }
+                    gx += step
+                }
+            }
+
+            else -> {
+                // VOLCANO CORE: ZERO GRASS — charred basalt & glowing ember clusters along volcanic flats & magma rims!
+                val step = 9.2f
+                var gx = -66f
+                while (gx <= 66f) {
+                    var gz = -66f
+                    while (gz <= 66f) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 5.0f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 5.0f
+                        if (x * x + z * z >= 30f && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(4, x, z) < 0.30f && rng.nextFloat() < 0.65f) {
+                            val s = 0.78f + rng.nextFloat() * 0.42f
+                            out.add(FoliagePlaced("ember_volcano", x, gy(x, z) - 0.05f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
+                        }
+                        gz += step
+                    }
+                    gx += step
+                }
+            }
+        }
+        return out
     }
 
     private val beams = ArrayList<BeamFx>(32)
@@ -1050,22 +1220,28 @@ class FilamentArenaController(
                 placeModel("tree", 48, -1.96f, -0.19f, -5.5f, 0.4f, 1.18f, 1.18f, 1.18f, tm, castShadows = true, receiveShadows = true)
                 placeModel("tree", 48, 1.98f, -0.19f, -5.6f, 2.1f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
                 placeModel("arena_0_moss_rock", 28, -1.16f, -0.19f, -2.45f, 0.6f, 1.05f, 0.68f, 0.88f, tm, castShadows = true, receiveShadows = true)
+                placeModel("grass_forest", 1, -1.55f, -0.19f, -3.2f, 0.5f, 0.85f, 0.90f, 0.85f, tm, castShadows = false, receiveShadows = true)
+                placeModel("grass_fern", 1, 1.32f, -0.19f, -2.8f, 1.8f, 0.88f, 0.92f, 0.88f, tm, castShadows = false, receiveShadows = true)
             }
             1 -> {
                 placeModel("arena_1_cargo", 28, -1.92f, -0.19f, -5.4f, 0.32f, 1.48f, 1.12f, 1.02f, tm, castShadows = true, receiveShadows = true)
                 placeModel("arena_1_barrier", 28, 1.18f, -0.19f, -2.45f, -0.42f, 1.32f, 0.64f, 0.55f, tm, castShadows = true, receiveShadows = true)
+                placeModel("grass_urban", 1, 1.45f, -0.19f, -2.75f, 0.2f, 0.82f, 0.85f, 0.82f, tm, castShadows = false, receiveShadows = true)
             }
             2 -> {
                 placeModel("cactus", 36, -1.84f, -0.19f, -5.2f, 0.3f, 1.12f, 1.12f, 1.12f, tm, castShadows = true, receiveShadows = true)
                 placeModel("arena_2_solar", 28, 1.92f, -0.19f, -5.5f, -0.38f, 1.42f, 1.12f, 1.15f, tm, castShadows = true, receiveShadows = true)
+                placeModel("grass_desert", 1, -1.35f, -0.19f, -3.1f, 0.8f, 0.85f, 0.88f, 0.85f, tm, castShadows = false, receiveShadows = true)
             }
             3 -> {
                 placeModel("ice_spire", 36, -1.88f, -0.19f, -5.4f, 0.5f, 1.14f, 1.14f, 1.14f, tm, castShadows = true, receiveShadows = true)
                 placeModel("ice_spire", 36, 1.92f, -0.19f, -5.6f, 2.2f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
+                placeModel("crystal_glacier", 1, -1.32f, -0.19f, -2.9f, 0.4f, 0.90f, 0.95f, 0.90f, tm, castShadows = false, receiveShadows = true)
             }
             else -> {
                 placeModel("lava_vent", 36, -1.85f, -0.19f, -5.3f, 0.6f, 1.10f, 1.10f, 1.10f, tm, castShadows = true, receiveShadows = true)
                 placeModel("arena_4_basalt", 28, 1.92f, -0.19f, -5.5f, -0.45f, 1.38f, 1.22f, 1.12f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ember_volcano", 1, -1.34f, -0.19f, -2.9f, 0.7f, 0.92f, 0.92f, 0.92f, tm, castShadows = false, receiveShadows = true)
             }
         }
 
@@ -1188,19 +1364,39 @@ class FilamentArenaController(
             }
         }
 
-        // 2b. Pre-filtered organic perimeter & woodland 3D scenery (cached once per run!)
+        // 2b. Pre-filtered organic perimeter, woodland scenery & biome-aware 3D foliage (cached once per run!)
         if (cachedDecorRunId != sim.runId) {
             cachedDecorRunId = sim.runId
             cachedDecor = biomeDecor[biome].mapNotNull { dec ->
                 if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) null
                 else DecorPlaced(dec.model, dec.x, groundY(dec.x, dec.z) - 0.08f, dec.z, dec.yaw, dec.scale)
             }
+            cachedFoliage = buildBiomeFoliage(biome, sim.arena, bounds)
         }
         for (dec in cachedDecor) {
             val dx = dec.x - pxNow
             val dz = dec.z - pzNow
             if (dx * dx + dz * dz > cullSq) continue
             placeModel(dec.model, 48, dec.x, dec.y, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
+        }
+
+        // 2c. Biome-aware 3D grass, ferns, urban curb weeds, desert scrub, glacier crystals & volcano embers (60 FPS!)
+        val fcx = pxNow + 3.5f
+        val fcz = pzNow - 4.0f
+        val foliageCullSq = when (qualityTier) {
+            0 -> 18f * 18f
+            1 -> 20f * 20f
+            else -> 22.5f * 22.5f
+        }
+        val fStride = if (qualityTier == 0) 2 else 1
+        var fi = 0
+        while (fi < cachedFoliage.size) {
+            val f = cachedFoliage[fi]
+            fi += fStride
+            val dx = f.x - fcx
+            val dz = f.z - fcz
+            if (dx * dx + dz * dz > foliageCullSq) continue
+            placeModel(f.model, 1, f.x, f.y, f.z, f.yaw, f.sx, f.sy, f.sz, tm, castShadows = false, receiveShadows = true)
         }
 
         // 3. Hero + Hero-Accented Tactical Ring + Route Echo Hologram + Active Vehicle Mount
@@ -1701,6 +1897,12 @@ class FilamentArenaController(
         val minCombatCap = when {
             modelKey.startsWith("arena_") -> 28
             modelKey == "tree" -> 48
+            modelKey == "grass_forest" -> 84
+            modelKey == "grass_fern" -> 32
+            modelKey == "grass_urban" -> 36
+            modelKey == "grass_desert" -> 44
+            modelKey == "crystal_glacier" -> 32
+            modelKey == "ember_volcano" -> 32
             modelKey == "rock" || modelKey == "ruin" ||
                 modelKey == "cactus" || modelKey == "ice_spire" || modelKey == "lava_vent" ||
                 modelKey == "forest" || modelKey == "city" || modelKey == "desert" ||
