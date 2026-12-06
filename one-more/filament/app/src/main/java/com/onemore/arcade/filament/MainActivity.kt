@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
     private var selectedBiome by mutableIntStateOf(1) // Default City Depot (depot-combat.png)
     private var selectedMode by mutableIntStateOf(0)
     private var selectedGate by mutableIntStateOf(0)
-    private var qualityTier by mutableIntStateOf(2) // Default Max (Filament PBR + Bloom + SSAO + 2048 Shadows)
+    private var qualityTier by mutableIntStateOf(2) // Default Max (Filament PBR + RT SSR/SSCT + IBL + Bloom + DPCF)
+    private var rayTracingOn by mutableStateOf(true)
+    private var dynamicResOn by mutableStateOf(true)
     private var fpsCap by mutableIntStateOf(60)
     private var musicOn by mutableStateOf(true)
     private var sfxOn by mutableStateOf(true)
@@ -90,6 +92,8 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE)
         selectedBiome = prefs.getInt("biome", 1).coerceIn(0, 4)
         qualityTier = prefs.getInt("quality", 2).coerceIn(0, 2)
+        rayTracingOn = prefs.getBoolean("rayTracing", true)
+        dynamicResOn = prefs.getBoolean("dynamicRes", true)
         fpsCap = prefs.getInt("fpsCap", 60)
         musicOn = prefs.getBoolean("music", true)
         sfxOn = prefs.getBoolean("sfx", true)
@@ -106,6 +110,8 @@ class MainActivity : ComponentActivity() {
             activeBiome = selectedBiome
             showcaseHeroId = profile.selected
             qualityTier = this@MainActivity.qualityTier
+            rayTracingEnabled = this@MainActivity.rayTracingOn
+            dynamicResEnabled = this@MainActivity.dynamicResOn
             targetFps = this@MainActivity.fpsCap
             useBlenderArenas = this@MainActivity.blenderArenas
         }
@@ -144,6 +150,8 @@ class MainActivity : ComponentActivity() {
                     selectedMode = selectedMode,
                     selectedGate = selectedGate,
                     qualityTier = qualityTier,
+                    rayTracingOn = rayTracingOn,
+                    dynamicResOn = dynamicResOn,
                     fpsCap = fpsCap,
                     musicOn = musicOn,
                     sfxOn = sfxOn,
@@ -207,6 +215,16 @@ class MainActivity : ComponentActivity() {
                     onSetQuality = { q ->
                         qualityTier = q.coerceIn(0, 2)
                         filament.qualityTier = qualityTier
+                        savePrefs()
+                    },
+                    onToggleRayTracing = { on ->
+                        rayTracingOn = on
+                        filament.rayTracingEnabled = on
+                        savePrefs()
+                    },
+                    onToggleDynamicRes = { on ->
+                        dynamicResOn = on
+                        filament.dynamicResEnabled = on
                         savePrefs()
                     },
                     onSetFpsCap = { cap ->
@@ -546,6 +564,8 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE).edit()
             .putInt("biome", selectedBiome)
             .putInt("quality", qualityTier)
+            .putBoolean("rayTracing", rayTracingOn)
+            .putBoolean("dynamicRes", dynamicResOn)
             .putInt("fpsCap", fpsCap)
             .putBoolean("music", musicOn)
             .putBoolean("sfx", sfxOn)

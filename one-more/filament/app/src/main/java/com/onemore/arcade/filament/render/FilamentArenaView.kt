@@ -15,6 +15,7 @@ import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
+import com.google.android.filament.Texture
 import com.google.android.filament.ToneMapper
 import com.google.android.filament.TransformManager
 import com.google.android.filament.View
@@ -34,6 +35,7 @@ import com.onemore.arcade.filament.core.RunSimulation
 import com.onemore.arcade.filament.core.TerrainHeight
 import com.onemore.arcade.filament.core.Vec2
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -209,14 +211,30 @@ class FilamentArenaController(
 
     private var sunLightEntity: Int = 0
     private var rimLightEntity: Int = 0
+    private var actionLightEntity: Int = 0
+    private var bossLightEntity: Int = 0
+    private var actionLightActive: Boolean = false
+    private var bossLightActive: Boolean = false
+    private var flashTimer: Float = 0f
+    private var flashMaxLife: Float = 0.14f
+    private var flashX: Float = 0f
+    private var flashY: Float = 1f
+    private var flashZ: Float = 0f
+    private var flashR: Float = 1f
+    private var flashG: Float = 0.82f
+    private var flashB: Float = 0.42f
+    private var flashPower: Float = 26000f
+
     private var skybox: Skybox? = null
     private var indirectLight: IndirectLight? = null
+    private var iblTexture: Texture? = null
     private var colorGrading: ColorGrading? = null
 
     private val pools = HashMap<String, PooledModel>()
     private val failedModels = HashSet<String>()
-    private val matTmp = FloatArray(16)
+    private val matTrans = FloatArray(16)
     private val matRot = FloatArray(16)
+    private val matOut = FloatArray(16)
 
     // Dynamic scene state driven by MainActivity
     @Volatile var simulation: RunSimulation? = null
@@ -224,11 +242,26 @@ class FilamentArenaController(
     @Volatile var showcaseHeroId: Int = 0
     @Volatile var isInCombat: Boolean = false
     @Volatile var qualityTier: Int = 2 // 0=Low, 1=High, 2=Max
+    @Volatile var rayTracingEnabled: Boolean = true // SSR + SSCT Cone-Traced Contact Shadows + Dynamic Point Lights
+    @Volatile var dynamicResEnabled: Boolean = true // Native Filament Dynamic Resolution Scaling
     @Volatile var targetFps: Int = 60
     @Volatile var useBlenderArenas: Boolean = true
 
     private var appliedBiome = -1
     private var appliedQuality = -1
+    private var appliedRayTracing = false
+    private var appliedDynRes = false
+    private var cachedDecorRunId = ""
+    private var cachedDecor: List<DecorPlaced> = emptyList()
+
+    private data class DecorPlaced(
+        val model: String,
+        val x: Float,
+        val y: Float,
+        val z: Float,
+        val yaw: Float,
+        val scale: Float,
+    )
     private var attachedSurfaceView: SurfaceView? = null
     private var choreographerRunning = false
     private var lastFrameNanos = 0L
@@ -326,10 +359,13 @@ class FilamentArenaController(
         attachedSurfaceView = surfaceView
 
         val eng = Engine.create()
+        eng.isAutomaticInstancingEnabled = true
         engine = eng
         renderer = eng.createRenderer()
         scene = eng.createScene()
-        view = eng.createView()
+        view = eng.createView().apply {
+            isFrustumCullingEnabled = true
+        }
         cameraEntity = EntityManager.get().create()
         camera = eng.createCamera(cameraEntity).apply {
             setExposure(16f, 1f / 125f, 100f)
@@ -344,6 +380,10 @@ class FilamentArenaController(
 
         sunLightEntity = EntityManager.get().create()
         rimLightEntity = EntityManager.get().create()
+        actionLightEntity = EntityManager.get().create()
+        bossLightEntity = EntityManager.get().create()
+        actionLightActive = false
+        bossLightActive = false
 
         val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         helper.renderCallback = object : UiHelper.RendererCallback {
@@ -400,6 +440,16 @@ class FilamentArenaController(
             beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.13f, thickness))
         }
         shotAnimTimer = 0.24f
+        triggerPointFlash(
+            x = (x1 + x2) * 0.5f,
+            y = max(y1, y2) + 0.3f,
+            z = (z1 + z2) * 0.5f,
+            r = if (thickness > 1.2f) 0.35f else 1.0f,
+            g = if (thickness > 1.2f) 0.90f else 0.80f,
+            b = if (thickness > 1.2f) 1.0f else 0.36f,
+            power = if (thickness > 1.2f) 36000f else 22000f,
+            life = 0.11f,
+        )
     }
 
     fun addRing(x: Float, y: Float, z: Float, radius: Float) {
@@ -407,6 +457,15 @@ class FilamentArenaController(
             if (rings.size >= 16) rings.removeAt(0)
             rings.add(RingFx(x, y, z, radius.coerceAtLeast(1.4f), 0f, 0.36f))
         }
+        triggerPointFlash(x, y + 1.2f, z, 1.0f, 0.62f, 0.22f, 48000f * (radius / 2.5f).coerceIn(0.8f, 2.2f), 0.22f)
+    }
+
+    private fun triggerPointFlash(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, power: Float, life: Float) {
+        flashX = x; flashY = y; flashZ = z
+        flashR = r; flashG = g; flashB = b
+        flashPower = power
+        flashMaxLife = life
+        flashTimer = life
     }
 
     fun addShake(amount: Float) {
@@ -434,6 +493,7 @@ class FilamentArenaController(
         if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - dt)
         if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - dt)
         if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - dt)
+        if (flashTimer > 0f) flashTimer = max(0f, flashTimer - dt)
         if (shakeAmp > 0f) shakeAmp = max(0f, shakeAmp - dt * 2.4f)
 
         onFrameStep(dt, fpsSmooth)
@@ -445,7 +505,11 @@ class FilamentArenaController(
         if (uiHelper?.isReadyToRender != true) return
 
         val desiredBiome = simulation?.biome ?: activeBiome
-        if (desiredBiome != appliedBiome || qualityTier != appliedQuality) {
+        if (desiredBiome != appliedBiome ||
+            qualityTier != appliedQuality ||
+            rayTracingEnabled != appliedRayTracing ||
+            dynamicResEnabled != appliedDynRes
+        ) {
             applyBiomeAndQuality(desiredBiome, qualityTier)
         }
 
@@ -457,15 +521,98 @@ class FilamentArenaController(
         }
     }
 
+    private fun buildBiomeIblCubemap(eng: Engine, theme: BiomeTheme): Texture? = runCatching {
+        val size = 64
+        val levels = 6
+        val tex = Texture.Builder()
+            .width(size)
+            .height(size)
+            .levels(levels)
+            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+            .format(Texture.InternalFormat.RGBA16F)
+            .build(eng)
+
+        val faceFloats = size * size * 4
+        val faceBytes = faceFloats * 4
+        val buf = ByteBuffer.allocateDirect(faceBytes * 6).order(ByteOrder.nativeOrder())
+        val fb = buf.asFloatBuffer()
+        val offsets = IntArray(6) { it * faceBytes }
+
+        // Sun lies opposite to incoming sun direction
+        val sx = -theme.sunDir[0]
+        val sy = -theme.sunDir[1]
+        val sz = -theme.sunDir[2]
+        val skyR = (theme.sky[0] * 2.4f + 0.14f)
+        val skyG = (theme.sky[1] * 2.4f + 0.16f)
+        val skyB = (theme.sky[2] * 2.4f + 0.18f)
+        val horR = theme.fog[0] * 2.1f + theme.sunColor[0] * 0.25f
+        val horG = theme.fog[1] * 2.1f + theme.sunColor[1] * 0.22f
+        val horB = theme.fog[2] * 2.1f + theme.sunColor[2] * 0.18f
+        val gndR = theme.fog[0] * 0.42f
+        val gndG = theme.fog[1] * 0.42f
+        val gndB = theme.fog[2] * 0.40f
+
+        for (face in 0 until 6) {
+            for (y in 0 until size) {
+                val vv = (y + 0.5f) / size * 2f - 1f
+                for (x in 0 until size) {
+                    val uu = (x + 0.5f) / size * 2f - 1f
+                    var dx = 0f; var dy = 0f; var dz = 0f
+                    when (face) {
+                        0 -> { dx = 1f; dy = -vv; dz = -uu }   // +X
+                        1 -> { dx = -1f; dy = -vv; dz = uu }   // -X
+                        2 -> { dx = uu; dy = 1f; dz = vv }     // +Y
+                        3 -> { dx = uu; dy = -1f; dz = -vv }   // -Y
+                        4 -> { dx = uu; dy = -vv; dz = 1f }    // +Z
+                        else -> { dx = -uu; dy = -vv; dz = -1f } // -Z
+                    }
+                    val invL = 1f / sqrt(dx * dx + dy * dy + dz * dz)
+                    dx *= invL; dy *= invL; dz *= invL
+
+                    var r: Float; var g: Float; var b: Float
+                    if (dy >= 0f) {
+                        val t = Math.pow(dy.toDouble(), 0.55).toFloat()
+                        r = horR * (1f - t) + skyR * t
+                        g = horG * (1f - t) + skyG * t
+                        b = horB * (1f - t) + skyB * t
+                    } else {
+                        val t = (-dy).coerceIn(0f, 1f)
+                        r = horR * (1f - t) + gndR * t
+                        g = horG * (1f - t) + gndG * t
+                        b = horB * (1f - t) + gndB * t
+                    }
+                    // Crisp HDR sun highlight + soft atmospheric halo for metallic & SSR reflections
+                    val sunDot = (dx * sx + dy * sy + dz * sz).coerceAtLeast(0f)
+                    val halo = Math.pow(sunDot.toDouble(), 12.0).toFloat() * 0.95f
+                    val disc = Math.pow(sunDot.toDouble(), 180.0).toFloat() * 6.5f
+                    r += theme.sunColor[0] * (halo + disc)
+                    g += theme.sunColor[1] * (halo + disc)
+                    b += theme.sunColor[2] * (halo + disc)
+                    fb.put(r); fb.put(g); fb.put(b); fb.put(1f)
+                }
+            }
+        }
+        buf.rewind()
+        val pbd = Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.FLOAT)
+        val opts = Texture.PrefilterOptions().apply {
+            sampleCount = 8
+            mirror = false
+        }
+        tex.generatePrefilterMipmap(eng, pbd, offsets, opts)
+        tex
+    }.getOrNull()
+
     private fun applyBiomeAndQuality(biomeIdx: Int, quality: Int) {
         val eng = engine ?: return
         val scn = scene ?: return
         val v = view ?: return
         appliedBiome = biomeIdx.coerceIn(0, biomeThemes.lastIndex)
         appliedQuality = quality.coerceIn(0, 2)
+        appliedRayTracing = rayTracingEnabled
+        appliedDynRes = dynamicResEnabled
         val theme = biomeThemes[appliedBiome]
 
-        // 1. Skybox & IndirectLight (3-band SH IBL)
+        // 1. Skybox & Prefiltered Specular HDR IBL Cubemap + 3-Band SH Irradiance
         skybox?.let { eng.destroySkybox(it) }
         skybox = Skybox.Builder()
             .color(theme.sky[0], theme.sky[1], theme.sky[2], 1f)
@@ -473,13 +620,16 @@ class FilamentArenaController(
         scn.skybox = skybox
 
         indirectLight?.let { eng.destroyIndirectLight(it) }
-        indirectLight = IndirectLight.Builder()
+        iblTexture?.let { eng.destroyTexture(it) }
+        iblTexture = if (appliedQuality >= 1) buildBiomeIblCubemap(eng, theme) else null
+        val iblBuilder = IndirectLight.Builder()
             .irradiance(3, theme.iblSh)
             .intensity(theme.iblIntensity)
-            .build(eng)
+        iblTexture?.let { iblBuilder.reflections(it) }
+        indirectLight = iblBuilder.build(eng)
         scn.indirectLight = indirectLight
 
-        // 2. Key Sun Light with PCF Soft Shadows + Rim Light
+        // 2. Key Sun Light with Contact-Hardening DPCF/PCF Soft Shadows + Rim Light
         scn.removeEntity(sunLightEntity)
         scn.removeEntity(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
@@ -487,9 +637,10 @@ class FilamentArenaController(
             shadowCascades = if (appliedQuality >= 2) 3 else if (appliedQuality == 1) 2 else 1
             constantBias = 0.0012f
             normalBias = 1.0f
-            shadowFar = 48f
+            shadowFar = 46f
             stable = true
-            screenSpaceContactShadows = appliedQuality >= 2
+            shadowBulbRadius = 0.045f
+            screenSpaceContactShadows = appliedRayTracing && appliedQuality >= 1
         }
         LightManager.Builder(LightManager.Type.SUN)
             .color(theme.sunColor[0], theme.sunColor[1], theme.sunColor[2])
@@ -519,40 +670,100 @@ class FilamentArenaController(
             .build(eng)
         v.colorGrading = colorGrading
 
-        // 4. HDR Bloom, Shadows, SSAO, Fog, AA
+        // 4. Shadows (DPCF contact-hardening on Max + SoftShadowOptions), HDR Bloom, SSR, GTAO+SSCT Ray Tracing, Dynamic Resolution
         v.setShadowingEnabled(true)
-        v.setShadowType(View.ShadowType.PCF)
+        v.setShadowType(if (appliedQuality >= 2 && appliedRayTracing) View.ShadowType.DPCF else View.ShadowType.PCF)
+        v.softShadowOptions = View.SoftShadowOptions().apply {
+            penumbraScale = 1.6f
+            penumbraRatioScale = 2.0f
+        }
         v.isPostProcessingEnabled = true
         v.antiAliasing = View.AntiAliasing.FXAA
         v.dithering = View.Dithering.TEMPORAL
 
+        v.renderQuality = View.RenderQuality().apply {
+            hdrColorBuffer = if (appliedQuality >= 2) View.QualityLevel.HIGH else View.QualityLevel.MEDIUM
+        }
+
+        // Screen-Space Ray-Marched Reflections (SSR) — real-time reflections on wet ground, metal, glass & glacier ice!
+        v.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
+            enabled = appliedRayTracing && appliedQuality >= 1
+            thickness = 0.14f
+            bias = 0.02f
+            maxDistance = if (appliedQuality >= 2) 14.0f else 9.0f
+            stride = if (appliedQuality >= 2) 1.5f else 2.5f
+        }
+
+        // Screen-Space Cone Tracing (SSCT ray-traced contact shadows) + GTAO + Bent Normals
+        v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+            enabled = appliedQuality >= 1
+            aoType = if (appliedQuality >= 2) View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
+            else View.AmbientOcclusionOptions.AmbientOcclusionType.SAO
+            radius = 0.52f
+            power = 1.25f
+            intensity = if (appliedQuality >= 2) 0.96f else 0.72f
+            resolution = 0.5f
+            this.quality = if (appliedQuality >= 2) View.QualityLevel.HIGH else View.QualityLevel.LOW
+            lowPassFilter = View.QualityLevel.MEDIUM
+            upsampling = View.QualityLevel.HIGH
+            bentNormals = appliedRayTracing && appliedQuality >= 2
+            ssctEnabled = appliedRayTracing && appliedQuality >= 1
+            ssctLightConeRad = 0.72f
+            ssctShadowDistance = 1.85f
+            ssctContactDistanceMax = 1.15f
+            ssctIntensity = if (appliedQuality >= 2) 0.95f else 0.72f
+            ssctLightDirection = theme.sunDir
+            ssctDepthBias = 0.01f
+            ssctDepthSlopeBias = 0.01f
+            ssctSampleCount = if (appliedQuality >= 2) 5 else 3
+            ssctRayCount = if (appliedQuality >= 2) 2 else 1
+        }
+
         v.bloomOptions = View.BloomOptions().apply {
             enabled = appliedQuality >= 1
-            strength = if (appliedQuality >= 2) 0.30f else 0.20f
+            strength = if (appliedQuality >= 2) 0.28f else 0.20f
             resolution = if (appliedQuality >= 2) 480 else 320
             levels = if (appliedQuality >= 2) 6 else 4
             threshold = true
             highlight = 900f
         }
 
-        v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-            enabled = appliedQuality >= 2
-            radius = 0.48f
-            power = 1.15f
-            intensity = 0.85f
-            resolution = 0.5f
+        v.vignetteOptions = View.VignetteOptions().apply {
+            enabled = appliedQuality >= 1
+            midPoint = 0.56f
+            roundness = 0.65f
+            feather = 0.62f
+            color = floatArrayOf(0.03f, 0.04f, 0.06f, 0.42f)
+        }
+
+        // Native GPU Dynamic Resolution Scaling for rock-solid FPS under heavy combat + Ray Tracing
+        v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+            enabled = appliedDynRes
+            minScale = if (appliedQuality >= 2) 0.74f else 0.66f
+            maxScale = 1.0f
+            sharpness = 0.25f
+            homogeneousScaling = true
+            this.quality = View.QualityLevel.HIGH
+        }
+
+        renderer?.frameRateOptions = Renderer.FrameRateOptions().apply {
+            interval = if (targetFps <= 30) 2f else 1f
+            headRoomRatio = 0.08f
+            scaleRate = 0.12f
+            history = 12
         }
 
         v.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-            enabled = appliedQuality >= 2
-            sampleCount = if (appliedQuality >= 2) 4 else 1
+            // MSAA 2x paired with FXAA + DynamicRes keeps edges crisp without tanking mobile fillrate alongside SSR
+            enabled = appliedQuality >= 2 && !appliedRayTracing
+            sampleCount = if (appliedQuality >= 2 && !appliedRayTracing) 4 else 1
         }
 
         v.fogOptions = View.FogOptions().apply {
             enabled = appliedQuality >= 1
             distance = theme.fogDist
-            cutOffDistance = 120f
-            maximumOpacity = if (appliedQuality >= 2) 0.52f else 0.40f
+            cutOffDistance = 125f
+            maximumOpacity = if (appliedQuality >= 2) 0.48f else 0.38f
             density = theme.fogDensity
             height = 0.5f
             heightFalloff = 0.35f
@@ -560,16 +771,66 @@ class FilamentArenaController(
         }
     }
 
+    private fun updateDynamicPointLights(sim: RunSimulation?) {
+        val eng = engine ?: return
+        val scn = scene ?: return
+
+        // 1. Muzzle Flash / Explosion Dynamic Point Light
+        if (rayTracingEnabled && qualityTier >= 1 && flashTimer > 0f) {
+            val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+            if (actionLightActive) scn.removeEntity(actionLightEntity)
+            LightManager.Builder(LightManager.Type.POINT)
+                .color(flashR, flashG, flashB)
+                .intensity(flashPower * fade)
+                .position(flashX, flashY, flashZ)
+                .falloff(10.5f)
+                .build(eng, actionLightEntity)
+            scn.addEntity(actionLightEntity)
+            actionLightActive = true
+        } else if (actionLightActive) {
+            scn.removeEntity(actionLightEntity)
+            actionLightActive = false
+        }
+
+        // 2. Active Boss Pulsing Aura Point Light
+        val boss = if (isInCombat) sim?.activeBoss else null
+        if (rayTracingEnabled && qualityTier >= 1 && boss != null && sim != null) {
+            val bx = boss.position.x
+            val bz = boss.position.y
+            val by = TerrainHeight.sample(sim.biome, bx, bz, sim.catalog.bounds) + 2.0f
+            val pulse = if (boss.telegraphActive) 1.55f + 0.45f * sin(animTime * 16f) else 0.85f + 0.15f * sin(animTime * 4f)
+            if (bossLightActive) scn.removeEntity(bossLightEntity)
+            LightManager.Builder(LightManager.Type.POINT)
+                .color(1.0f, if (boss.telegraphActive) 0.18f else 0.36f, 0.16f)
+                .intensity(34000f * pulse)
+                .position(bx, by, bz)
+                .falloff(13.0f)
+                .build(eng, bossLightEntity)
+            scn.addEntity(bossLightEntity)
+            bossLightActive = true
+        } else if (bossLightActive) {
+            scn.removeEntity(bossLightEntity)
+            bossLightActive = false
+        }
+    }
+
     private fun updateScene(dt: Float) {
         val tm = engine?.transformManager ?: return
-        // Begin frame: reset pool counters
+        // Begin frame: reset pool counters & open batched C++ TransformManager transaction
         for (pool in pools.values) pool.usedThisFrame = 0
 
         val sim = simulation
-        if (isInCombat && sim != null) {
-            renderCombat(sim, tm, dt)
-        } else {
-            renderShowcase(tm)
+        updateDynamicPointLights(sim)
+
+        tm.openLocalTransformTransaction()
+        try {
+            if (isInCombat && sim != null) {
+                renderCombat(sim, tm, dt)
+            } else {
+                renderShowcase(tm)
+            }
+        } finally {
+            tm.commitLocalTransformTransaction()
         }
 
         // Hide any pool instances not used this frame
@@ -613,31 +874,42 @@ class FilamentArenaController(
         // 1. Ground plane (displaced PBR textured terrain)
         placeModel("ground_$biome", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
 
-        // 2. Arena obstacles from layout.json (real Blender arena kits!)
+        val pxNow = sim.position.x
+        val pzNow = sim.position.y
+        val cullSq = 36f * 36f
+        val itemCullSq = 28f * 28f
+
+        // 2. Arena obstacles from layout.json (distance-culled around camera for high FPS!)
         val obstacles: List<ArenaObstacle> = sim.arena?.obstacles.orEmpty()
         for (obs in obstacles) {
+            val odx = obs.x - pxNow
+            val odz = obs.z - pzNow
+            if (odx * odx + odz * odz > cullSq) continue
             val gy = TerrainHeight.sample(biome, obs.x, obs.z, bounds)
             val kitKey = if (useBlenderArenas) "arena_${biome}_${obs.kit}" else biomeFallbackProp(biome)
             val sx = obs.width.coerceAtLeast(0.8f)
             val sz = obs.depth.coerceAtLeast(0.8f)
             val sy = obs.height.coerceAtLeast(1.0f)
             val yawRad = (obs.yaw * PI / 180.0).toFloat()
-            val inst = placeModel(kitKey, 36, obs.x, gy - 0.03f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
+            val inst = placeModel(kitKey, 24, obs.x, gy - 0.03f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
             if (inst == null) {
-                placeModel(biomeFallbackProp(biome), 36, obs.x, gy, obs.z, yawRad, sx * 0.55f, sy * 0.55f, sz * 0.55f, tm, castShadows = true, receiveShadows = true)
+                placeModel(biomeFallbackProp(biome), 24, obs.x, gy, obs.z, yawRad, sx * 0.55f, sy * 0.55f, sz * 0.55f, tm, castShadows = true, receiveShadows = true)
             }
         }
 
-        // 2b. Organic perimeter & woodland 3D scenery (culled around camera for high FPS, never overlapping obstacles)
-        val pxNow = sim.position.x
-        val pzNow = sim.position.y
-        for (dec in biomeDecor[biome]) {
+        // 2b. Pre-filtered organic perimeter & woodland 3D scenery (cached once per run!)
+        if (cachedDecorRunId != sim.runId) {
+            cachedDecorRunId = sim.runId
+            cachedDecor = biomeDecor[biome].mapNotNull { dec ->
+                if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) null
+                else DecorPlaced(dec.model, dec.x, groundY(dec.x, dec.z) - 0.08f, dec.z, dec.yaw, dec.scale)
+            }
+        }
+        for (dec in cachedDecor) {
             val dx = dec.x - pxNow
             val dz = dec.z - pzNow
-            if (dx * dx + dz * dz > 52f * 52f) continue
-            if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) continue
-            val dy = groundY(dec.x, dec.z)
-            placeModel(dec.model, 48, dec.x, dy - 0.08f, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
+            if (dx * dx + dz * dz > cullSq) continue
+            placeModel(dec.model, 32, dec.x, dec.y, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
         }
 
         // 3. Hero + tactical cyan ring + Route Echo hologram + active vehicle mount
@@ -758,21 +1030,24 @@ class FilamentArenaController(
             }
         }
 
-        // 6. Items (Crates, XP Crystals, Fusion Cells, Parked Vehicles)
+        // 6. Items (distance-culled Crates, XP Crystals, Fusion Cells, Parked Vehicles)
         for (item in sim.items) {
             val ix = item.position.x
             val iz = item.position.y
+            val idx = ix - pxNow
+            val idz = iz - pzNow
+            if (idx * idx + idz * idz > itemCullSq) continue
             val iy = groundY(ix, iz)
             val bob = sin(animTime * 4.0f + item.id) * 0.10f
             when (item.kind) {
                 ActorKind.Crate -> {
-                    placeModel("crate", 76, ix, iy, iz, (item.id * 0.7f), 0.92f, 0.92f, 0.92f, tm, castShadows = true, receiveShadows = true)
+                    placeModel("crate", 28, ix, iy, iz, (item.id * 0.7f), 0.92f, 0.92f, 0.92f, tm, castShadows = true, receiveShadows = true)
                 }
                 ActorKind.Experience -> {
-                    placeModel("xp_crystal", 96, ix, iy + 0.12f + bob, iz, animTime * 2.2f + item.id, 0.95f, 0.95f, 0.95f, tm, castShadows = false, receiveShadows = false)
+                    placeModel("xp_crystal", 44, ix, iy + 0.12f + bob, iz, animTime * 2.2f + item.id, 0.95f, 0.95f, 0.95f, tm, castShadows = false, receiveShadows = false)
                 }
                 ActorKind.FusionCell -> {
-                    placeModel("fusion_cell", 18, ix, iy + 0.18f + bob, iz, animTime * 2.6f + item.id, 1.15f, 1.15f, 1.15f, tm, castShadows = false, receiveShadows = false)
+                    placeModel("fusion_cell", 14, ix, iy + 0.18f + bob, iz, animTime * 2.6f + item.id, 1.15f, 1.15f, 1.15f, tm, castShadows = false, receiveShadows = false)
                 }
                 ActorKind.Vehicle -> {
                     val vModel = when (item.variant) {
@@ -900,12 +1175,13 @@ class FilamentArenaController(
         val root = inst.root
         val ti = tm.getInstance(root)
         if (ti != 0) {
-            Matrix.setIdentityM(matTmp, 0)
-            Matrix.translateM(matTmp, 0, x, y, z)
+            // Zero-allocation matrix assembly
+            Matrix.setIdentityM(matTrans, 0)
+            Matrix.translateM(matTrans, 0, x, y, z)
             Matrix.setRotateM(matRot, 0, (yawRad * 180.0 / PI).toFloat(), 0f, 1f, 0f)
-            Matrix.multiplyMM(matTmp, 0, matTmp.copyOf(), 0, matRot, 0)
-            Matrix.scaleM(matTmp, 0, sx, sy, sz)
-            tm.setTransform(ti, matTmp)
+            Matrix.multiplyMM(matOut, 0, matTrans, 0, matRot, 0)
+            Matrix.scaleM(matOut, 0, sx, sy, sz)
+            tm.setTransform(ti, matOut)
         }
         return inst
     }
@@ -975,11 +1251,18 @@ class FilamentArenaController(
 
         scn?.removeEntity(sunLightEntity)
         scn?.removeEntity(rimLightEntity)
+        if (actionLightActive) scn?.removeEntity(actionLightEntity)
+        if (bossLightActive) scn?.removeEntity(bossLightEntity)
         EntityManager.get().destroy(sunLightEntity)
         EntityManager.get().destroy(rimLightEntity)
+        EntityManager.get().destroy(actionLightEntity)
+        EntityManager.get().destroy(bossLightEntity)
+        actionLightActive = false
+        bossLightActive = false
 
         skybox?.let { eng.destroySkybox(it) }; skybox = null
         indirectLight?.let { eng.destroyIndirectLight(it) }; indirectLight = null
+        iblTexture?.let { eng.destroyTexture(it) }; iblTexture = null
         colorGrading?.let { eng.destroyColorGrading(it) }; colorGrading = null
 
         resourceLoader?.destroy(); resourceLoader = null

@@ -78,18 +78,35 @@ def load_image_rgba(path: Path, size: int):
     return px[yi[:, None], xi[None, :]]
 
 
-def make_packed_image(name: str, rgb_srgb: np.ndarray):
-    h, w, _ = rgb_srgb.shape
+def make_packed_image(name: str, rgb_data: np.ndarray, colorspace: str = "sRGB"):
+    h, w, _ = rgb_data.shape
     rgba = np.ones((h, w, 4), dtype=np.float32)
-    rgba[..., :3] = np.clip(rgb_srgb, 0.0, 1.0)
+    rgba[..., :3] = np.clip(rgb_data, 0.0, 1.0)
     img = bpy.data.images.new(name, width=w, height=h, alpha=False)
     img.pixels.foreach_set(rgba.ravel())
+    if colorspace != "sRGB":
+        img.colorspace_settings.name = colorspace
     img.pack()
     return img
 
 
-def make_detail_texture(name: str, base_linear, kind: str):
-    """Synthesize a rich 128x128 organic PBR surface texture for arena props."""
+def height_to_normal_map(height: np.ndarray, strength: float = 2.2) -> np.ndarray:
+    """Convert a 2D height field into a crisp tangent-space RGB normal map in [0..1]."""
+    dx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * strength
+    dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * strength
+    nx = -dx
+    ny = -dy
+    nz = np.ones_like(height, dtype=np.float32)
+    inv_len = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    out = np.empty((*height.shape, 3), dtype=np.float32)
+    out[..., 0] = nx * inv_len * 0.5 + 0.5
+    out[..., 1] = ny * inv_len * 0.5 + 0.5
+    out[..., 2] = nz * inv_len * 0.5 + 0.5
+    return out
+
+
+def make_detail_maps(name: str, base_linear, kind: str):
+    """Synthesize 128x128 organic PBR albedo + tangent-space normal map for arena props."""
     sz = 128
     y, x = np.mgrid[0:sz, 0:sz].astype(np.float32) / sz
     seed = sum((i + 1) * ord(ch) for i, ch in enumerate(name))
@@ -100,32 +117,39 @@ def make_detail_texture(name: str, base_linear, kind: str):
     if kind == "wood":
         grain = np.sin(x * 38.0 + n_broad * 2.8) * 0.10 + n_fine * 0.05
         var = 1.0 + grain
+        h_field = grain * 1.4
     elif kind == "bark":
         ridges = np.sin(x * 52.0 + n_broad * 4.5) * 0.16 + n_fine * 0.09
         var = 0.96 + ridges
+        h_field = ridges * 2.1
     elif kind == "moss":
         tufts = n_broad * 0.16 + n_fine * 0.11
         var = 1.0 + tufts
+        h_field = tufts * 1.6
     elif kind == "stone":
         cracks = n_broad * 0.13 + np.abs(n_fine) * 0.09
         var = 0.94 + cracks
+        h_field = cracks * 2.2
     elif kind == "metal":
         brush = np.sin(y * 80.0 + n_broad * 1.4) * 0.04 + n_fine * 0.04
         var = 1.0 + brush
+        h_field = brush * 0.9
     else:
         var = 1.0 + n_broad * 0.09 + n_fine * 0.05
+        h_field = (n_broad + n_fine) * 0.6
 
     base = np.asarray(base_linear[:3], dtype=np.float32)
     rgb_lin = np.clip(base[None, None, :] * var[..., None], 0.0, 1.0)
     if kind == "moss":
-        # Add subtle warm olive & dark emerald shifts so forest moss feels organic
         shift = np.clip(n_broad * 0.5 + 0.5, 0.0, 1.0)
         rgb_lin[..., 0] *= 0.86 + 0.28 * shift
         rgb_lin[..., 1] *= 0.92 + 0.18 * (1.0 - shift)
     elif kind == "wood":
         rgb_lin[..., 0] *= 1.04
         rgb_lin[..., 2] *= 0.90
-    return make_packed_image(f"Tex_{name}", linear_to_srgb(rgb_lin))
+    albedo_img = make_packed_image(f"Tex_{name}", linear_to_srgb(rgb_lin))
+    normal_img = make_packed_image(f"Norm_{name}", height_to_normal_map(h_field, strength=1.8), colorspace="Non-Color")
+    return albedo_img, normal_img
 
 
 def ensure_box_uvs(ob):
@@ -197,12 +221,18 @@ def upgrade_arena_materials(biome_idx: int):
             p.inputs["Roughness"].default_value = 0.25
             continue
 
-        # Attach rich micro-detail texture so surfaces never look like flat untextured plastic
+        # Attach rich micro-detail albedo + normal map so Filament SSR/IBL/SSCT catch surface relief
         if not p.inputs["Base Color"].is_linked:
-            img = make_detail_texture(f"b{biome_idx}_{m.name}", base, kind)
+            albedo_img, normal_img = make_detail_maps(f"b{biome_idx}_{m.name}", base, kind)
             tex = nt.nodes.new("ShaderNodeTexImage")
-            tex.image = img
+            tex.image = albedo_img
             nt.links.new(tex.outputs["Color"], p.inputs["Base Color"])
+            ntex = nt.nodes.new("ShaderNodeTexImage")
+            ntex.image = normal_img
+            nmap = nt.nodes.new("ShaderNodeNormalMap")
+            nmap.inputs["Strength"].default_value = 0.65 if kind in ("bark", "stone") else 0.42
+            nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+            nt.links.new(nmap.outputs["Normal"], p.inputs["Normal"])
 
 
 def export_selected_glb(path: Path):
@@ -419,10 +449,50 @@ def build_organic_ground_texture(biome: int, half: float, obstacles, base_tex_pa
     outer = np.clip((np.maximum(np.abs(wx), np.abs(wz)) - 71.0) / 12.0, 0.0, 1.0)
     col *= (1.0 - 0.42 * outer[..., None])
 
-    return make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(col))
+    # Build paired PBR Roughness map (wet reflective puddles / glacial ice / lava gloss so SSR reflections pop!)
+    # and Tangent-Space Normal map (512x512) for crisp directional sunlight relief!
+    albedo_img = make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(col))
+
+    # Downsample 1024 -> 512 for lean Normal + Roughness maps
+    n1_s = n1[::2, ::2]
+    n2_s = n2[::2, ::2]
+    n3_s = n3[::2, ::2]
+    ao_s = ao[::2, ::2]
+    tile_lum = (0.299 * tile_lin[::2, ::2, 0] + 0.587 * tile_lin[::2, ::2, 1] + 0.114 * tile_lin[::2, ::2, 2])
+
+    if biome == 0:
+        # Forest: damp mossy hollows & dew puddles reflect warm golden sky via SSR!
+        wet = np.clip((-n1_s - 0.28) * 2.4, 0.0, 1.0) * np.clip((ao_s - 0.55) * 2.0, 0.0, 1.0)
+        rough_map = np.clip(0.92 - 0.68 * wet + 0.08 * n3_s, 0.14, 0.96)
+        height_map = (tile_lum * 0.55 + n2_s * 0.25 + n3_s * 0.20) * (1.0 - 0.85 * wet)
+    elif biome == 1:
+        # City Depot: rain-slick asphalt puddles reflect buildings, hero & HDR lasers via SSR!
+        puddle = np.clip((-n1_s - 0.18) * 2.8, 0.0, 1.0)
+        rough_map = np.clip(0.80 - 0.68 * puddle + 0.06 * n3_s, 0.08, 0.92)
+        height_map = (tile_lum * 0.45 + n3_s * 0.18) * (1.0 - 0.92 * puddle)
+    elif biome == 2:
+        # Desert: matte wind-rippled dunes with glinting silica grains
+        rough_map = np.clip(0.86 + 0.08 * n2_s - 0.12 * np.clip(n3_s, 0.0, 1.0), 0.52, 0.96)
+        height_map = tile_lum * 0.40 + 0.35 * np.sin(wx[::2, ::2] * 1.4 + wz[::2, ::2] * 0.5 + n1_s * 3.0)
+    elif biome == 3:
+        # Glacier: mirror-like exposed glacial ice patches vs soft snowdrifts (stunning SSR reflections!)
+        ice_mask = np.clip((n1_s - 0.06) * 2.2, 0.0, 1.0)
+        rough_map = np.clip(0.76 - 0.64 * ice_mask + 0.06 * n3_s, 0.08, 0.88)
+        height_map = (tile_lum * 0.35 + n2_s * 0.30) * (1.0 - 0.70 * ice_mask)
+    else:
+        # Volcano: glassy cooled obsidian flows + glowing fissures reflect HDR fire!
+        obsidian = np.clip((-n1_s - 0.10) * 2.2, 0.0, 1.0)
+        rough_map = np.clip(0.84 - 0.62 * obsidian + 0.08 * n3_s, 0.14, 0.94)
+        height_map = tile_lum * 0.50 + n2_s * 0.35
+
+    # glTF packs Metallic(B) + Roughness(G) + AO(R) automatically when feeding Roughness & Metallic
+    rough_rgb = np.stack([ao_s, rough_map, np.zeros_like(rough_map)], axis=-1)
+    rough_img = make_packed_image(f"GroundORM_{biome}", rough_rgb, colorspace="Non-Color")
+    normal_img = make_packed_image(f"GroundNorm_{biome}", height_to_normal_map(height_map, strength=2.6), colorspace="Non-Color")
+    return albedo_img, rough_img, normal_img
 
 
-def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emission_strength=0.0, alpha=1.0, packed_image=None):
+def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emission_strength=0.0, alpha=1.0, packed_image=None, rough_image=None, normal_image=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -440,6 +510,19 @@ def make_pbr_mat(name, color, metallic=0.0, roughness=0.75, emission=None, emiss
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = packed_image
         nt.links.new(tex.outputs["Color"], p.inputs["Base Color"])
+    if rough_image is not None:
+        rtex = nt.nodes.new("ShaderNodeTexImage")
+        rtex.image = rough_image
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(rtex.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], p.inputs["Roughness"])
+    if normal_image is not None:
+        ntex = nt.nodes.new("ShaderNodeTexImage")
+        ntex.image = normal_image
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.inputs["Strength"].default_value = 0.72
+        nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], p.inputs["Normal"])
     return m
 
 
@@ -489,8 +572,11 @@ def build_grounds():
                 uv_layer.data[li].uv = uvs[vi]
         mesh.update()
 
-        ground_img = build_organic_ground_texture(biome, half, obstacles, tex_path)
-        mat = make_pbr_mat(f"GroundMat_{biome}", (1.0, 1.0, 1.0), metallic=0.02, roughness=rough, packed_image=ground_img)
+        ground_img, rough_img, normal_img = build_organic_ground_texture(biome, half, obstacles, tex_path)
+        mat = make_pbr_mat(
+            f"GroundMat_{biome}", (1.0, 1.0, 1.0), metallic=0.04, roughness=rough,
+            packed_image=ground_img, rough_image=rough_img, normal_image=normal_img,
+        )
         mesh.materials.append(mat)
         ob = bpy.data.objects.new(f"Ground_{biome}", mesh)
         bpy.context.collection.objects.link(ob)
@@ -504,11 +590,11 @@ def build_grounds():
 
 
 def build_hub_pedestal():
-    """Sleek dark brushed titanium tactical hangar pedestal for 3D Hub hero showcase."""
+    """Sleek dark brushed titanium tactical hangar pedestal with glossy SSR-reflective floor."""
     clear_scene()
-    base_m = make_pbr_mat("PedestalBase", (0.07, 0.09, 0.13), metallic=0.72, roughness=0.38)
-    trim_m = make_pbr_mat("PedestalTrim", (0.85, 0.65, 0.25), metallic=0.88, roughness=0.26, emission=(0.95, 0.72, 0.26), emission_strength=1.4)
-    floor_m = make_pbr_mat("HangarFloor", (0.04, 0.055, 0.08), metallic=0.35, roughness=0.52)
+    base_m = make_pbr_mat("PedestalBase", (0.07, 0.09, 0.13), metallic=0.82, roughness=0.26)
+    trim_m = make_pbr_mat("PedestalTrim", (0.90, 0.68, 0.25), metallic=0.92, roughness=0.18, emission=(0.98, 0.74, 0.28), emission_strength=1.8)
+    floor_m = make_pbr_mat("HangarFloor", (0.045, 0.06, 0.09), metallic=0.45, roughness=0.18)
 
     bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.42, depth=0.14, location=(0, 0, -0.07))
     ped = bpy.context.object

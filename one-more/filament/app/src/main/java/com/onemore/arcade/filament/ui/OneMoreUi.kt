@@ -192,6 +192,8 @@ fun OneMoreRootUi(
     selectedMode: Int,
     selectedGate: Int,
     qualityTier: Int,
+    rayTracingOn: Boolean,
+    dynamicResOn: Boolean,
     fpsCap: Int,
     musicOn: Boolean,
     sfxOn: Boolean,
@@ -211,6 +213,8 @@ fun OneMoreRootUi(
     onUpgradeStat: (Int) -> Unit,
     onClaimQuest: (Int) -> Unit,
     onSetQuality: (Int) -> Unit,
+    onToggleRayTracing: (Boolean) -> Unit,
+    onToggleDynamicRes: (Boolean) -> Unit,
     onSetFpsCap: (Int) -> Unit,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
@@ -285,6 +289,7 @@ fun OneMoreRootUi(
                 selectedMode = selectedMode,
                 selectedGate = selectedGate,
                 qualityTier = qualityTier,
+                rayTracingOn = rayTracingOn,
                 onSelectBiome = onSelectBiome,
                 onSelectMode = onSelectMode,
                 onNavigate = onNavigate,
@@ -337,11 +342,15 @@ fun OneMoreRootUi(
             UiScreen.SETTINGS -> SettingsOverlay(
                 font = font,
                 qualityTier = qualityTier,
+                rayTracingOn = rayTracingOn,
+                dynamicResOn = dynamicResOn,
                 fpsCap = fpsCap,
                 musicOn = musicOn,
                 sfxOn = sfxOn,
                 blenderArenas = blenderArenas,
                 onSetQuality = onSetQuality,
+                onToggleRayTracing = onToggleRayTracing,
+                onToggleDynamicRes = onToggleDynamicRes,
                 onSetFpsCap = onSetFpsCap,
                 onToggleMusic = onToggleMusic,
                 onToggleSfx = onToggleSfx,
@@ -352,9 +361,11 @@ fun OneMoreRootUi(
             UiScreen.PAUSE -> PauseOverlay(
                 font = font,
                 qualityTier = qualityTier,
+                rayTracingOn = rayTracingOn,
                 musicOn = musicOn,
                 sfxOn = sfxOn,
                 onSetQuality = onSetQuality,
+                onToggleRayTracing = onToggleRayTracing,
                 onToggleMusic = onToggleMusic,
                 onToggleSfx = onToggleSfx,
                 onResume = onResume,
@@ -401,6 +412,7 @@ private fun HubScreen(
     selectedMode: Int,
     selectedGate: Int,
     qualityTier: Int,
+    rayTracingOn: Boolean,
     onSelectBiome: (Int) -> Unit,
     onSelectMode: (Int) -> Unit,
     onNavigate: (UiScreen) -> Unit,
@@ -525,8 +537,8 @@ private fun HubScreen(
                         modifier = Modifier.clickable { onNavigate(UiScreen.SETTINGS) },
                     ) {
                         Text(
-                            text = "Filament · $qualityName",
-                            color = GoldBright,
+                            text = if (rayTracingOn && qualityTier >= 1) "RT · $qualityName" else "PBR · $qualityName",
+                            color = if (rayTracingOn && qualityTier >= 1) Cyan else GoldBright,
                             fontFamily = font,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 10.sp,
@@ -1430,25 +1442,29 @@ private fun GatesOverlay(
 private fun SettingsOverlay(
     font: FontFamily,
     qualityTier: Int,
+    rayTracingOn: Boolean,
+    dynamicResOn: Boolean,
     fpsCap: Int,
     musicOn: Boolean,
     sfxOn: Boolean,
     blenderArenas: Boolean,
     onSetQuality: (Int) -> Unit,
+    onToggleRayTracing: (Boolean) -> Unit,
+    onToggleDynamicRes: (Boolean) -> Unit,
     onSetFpsCap: (Int) -> Unit,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
     onToggleBlenderArenas: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    OverlayShell("НАСТРОЙКИ FILAMENT PBR", font, onBack) {
+    OverlayShell("НАСТРОЙКИ FILAMENT PBR + RT", font, onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("КАЧЕСТВО ГРАФИКИ (PBR, BLOOM, SSAO, ТЕНИ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("КАЧЕСТВО ГРАФИКИ (PBR, IBL, BLOOM, GTAO, ТЕНИ)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("Низкая", "Высокая", "Максимум").forEachIndexed { idx, label ->
                     val active = qualityTier == idx
@@ -1466,6 +1482,9 @@ private fun SettingsOverlay(
                     }
                 }
             }
+
+            SettingToggleRow("Трассировка лучей (SSR + SSCT + свет)", rayTracingOn, font, onToggleRayTracing)
+            SettingToggleRow("Умная оптимизация FPS (Dynamic Res)", dynamicResOn, font, onToggleDynamicRes)
 
             Text("ОГРАНИЧЕНИЕ КАДРОВ (FPS)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1497,9 +1516,11 @@ private fun SettingsOverlay(
 private fun PauseOverlay(
     font: FontFamily,
     qualityTier: Int,
+    rayTracingOn: Boolean,
     musicOn: Boolean,
     sfxOn: Boolean,
     onSetQuality: (Int) -> Unit,
+    onToggleRayTracing: (Boolean) -> Unit,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
     onResume: () -> Unit,
@@ -1525,7 +1546,7 @@ private fun PauseOverlay(
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("ПАУЗА", color = GoldBright, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, letterSpacing = 2.sp)
@@ -1545,6 +1566,7 @@ private fun PauseOverlay(
                         }
                     }
                 }
+                SettingToggleRow("Трассировка лучей (SSR + SSCT)", rayTracingOn, font, onToggleRayTracing)
                 SettingToggleRow("Музыка", musicOn, font, onToggleMusic)
                 SettingToggleRow("Эффекты", sfxOn, font, onToggleSfx)
                 Button(
