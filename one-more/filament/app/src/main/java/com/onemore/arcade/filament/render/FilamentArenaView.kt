@@ -30,6 +30,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.onemore.arcade.filament.core.ActorKind
 import com.onemore.arcade.filament.core.ArenaObstacle
+import com.onemore.arcade.filament.core.ArsenalCatalog
 import com.onemore.arcade.filament.core.BossAttackShape
 import com.onemore.arcade.filament.core.Catalog
 import com.onemore.arcade.filament.core.RunSimulation
@@ -96,7 +97,23 @@ class FilamentArenaController(
         private const val CLIP_HIT = 4
         private const val CLIP_DEATH = 5
         private const val CLIP_ATTACK = 6
-        private const val CLIP_SLOT_COUNT = 7
+        private const val CLIP_INSPECT = 7
+        private const val CLIP_OPEN = 8
+        private const val CLIP_SLOT_COUNT = 9
+
+        const val SHOWCASE_HUB = 0
+        const val SHOWCASE_ARMORY = 1
+        const val SHOWCASE_CASE = 2
+
+        private val HAND_BONE_PRIORITY = arrayOf(
+            "Weapon",
+            "mixamorig:RightHand",
+            "Hand.R",
+            "Fist.R",
+            "Palm.R",
+            "PalmI.R",
+            "LowerArm.R",
+        )
 
         private val CLIP_KEYWORDS = arrayOf(
             arrayOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle"),
@@ -106,6 +123,8 @@ class FilamentArenaController(
             arrayOf("Hit", "HitRecieve", "HitReact"),
             arrayOf("Fall", "Death", "Dead"),
             arrayOf("Punch", "Kick", "Shoot", "Attack"),
+            arrayOf("Inspect", "Idle", "idle"),
+            arrayOf("Open", "Attack", "Idle"),
         )
     }
 
@@ -240,6 +259,7 @@ class FilamentArenaController(
         val clipIndices: IntArray,
         val clipDurations: FloatArray,
         val hasAnimations: Boolean,
+        val handBoneEntities: IntArray,
         var usedThisFrame: Int = 0,
         val castShadows: Boolean,
         val receiveShadows: Boolean,
@@ -275,9 +295,11 @@ class FilamentArenaController(
     private val failedModels = HashSet<String>()
     private val styleRgbCache = HashMap<Int, FloatArray>()
     private val heroRgbCache = HashMap<Int, FloatArray>()
+    private val hexRgbCache = HashMap<String, FloatArray>()
     private val matTrans = FloatArray(16)
     private val matRot = FloatArray(16)
     private val matOut = FloatArray(16)
+    private val tmpHandMat = FloatArray(16)
     private val tmpFloat3 = FloatArray(3)
     private val bounceDir = norm3(0f, 0.90f, 0.34f)
 
@@ -285,6 +307,9 @@ class FilamentArenaController(
     @Volatile var simulation: RunSimulation? = null
     @Volatile var activeBiome: Int = 1
     @Volatile var showcaseHeroId: Int = 0
+    @Volatile var showcaseWeaponId: Int = 0
+    @Volatile var showcaseCaseId: Int = 0
+    @Volatile var showcaseMode: Int = SHOWCASE_HUB
     @Volatile var isInCombat: Boolean = false
     @Volatile var qualityTier: Int = 2 // 0=Low, 1=High, 2=Max
     @Volatile var rayTracingEnabled: Boolean = false // Experimental SSCT cone-traced micro-shadows (opt-in in Settings)
@@ -292,6 +317,16 @@ class FilamentArenaController(
     @Volatile var cameraShakeEnabled: Boolean = true // Accessibility toggle (game-feel skill)
     @Volatile var targetFps: Int = 60
     @Volatile var useBlenderArenas: Boolean = true
+
+    // Live 3D Case-Opening animation state
+    @Volatile private var caseOpenActive = false
+    @Volatile private var caseOpenTime = 0f
+    @Volatile private var caseRewardWeaponId = 0
+    @Volatile private var caseRewardHex = "#38BDF8"
+    @Volatile var lastMuzzleX = 0f
+    @Volatile var lastMuzzleY = 1.2f
+    @Volatile var lastMuzzleZ = 0f
+    @Volatile var hasLiveMuzzle = false
 
     private var appliedBiome = -1
     private var appliedQuality = -1
@@ -527,11 +562,39 @@ class FilamentArenaController(
         parseHexRgbArr(hex)
     }
 
-    fun addBeam(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, thickness: Float = 1.0f, styleId: Int = -1) {
-        val rgb = styleRgb(styleId)
+    private fun cachedHexRgb(hex: String): FloatArray = hexRgbCache.getOrPut(hex) {
+        parseHexRgbArr(hex)
+    }
+
+    fun triggerCaseOpen(caseId: Int, rewardWeaponId: Int, rarityHex: String) {
+        showcaseCaseId = caseId.coerceIn(0, ArsenalCatalog.cases.lastIndex)
+        caseRewardWeaponId = rewardWeaponId
+        caseRewardHex = rarityHex
+        caseOpenTime = 0f
+        caseOpenActive = true
+        val rgb = cachedHexRgb(rarityHex)
+        triggerRimFlash(rgb[0], rgb[1], rgb[2], life = 0.85f)
+    }
+
+    fun resetCaseOpen() {
+        caseOpenActive = false
+        caseOpenTime = 0f
+    }
+
+    fun addBeam(
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        thickness: Float = 1.0f,
+        styleId: Int = -1,
+        colorHex: String? = null,
+    ) {
+        val rgb = if (!colorHex.isNullOrBlank()) cachedHexRgb(colorHex) else styleRgb(styleId)
+        val sx = if (hasLiveMuzzle) lastMuzzleX else x1
+        val sy = if (hasLiveMuzzle) lastMuzzleY else y1
+        val sz = if (hasLiveMuzzle) lastMuzzleZ else z1
         synchronized(beams) {
-            if (beams.size >= 24) beams.removeAt(0)
-            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.14f, thickness, rgb[0], rgb[1], rgb[2]))
+            if (beams.size >= 28) beams.removeAt(0)
+            beams.add(BeamFx(sx, sy, sz, x2, y2, z2, 0f, 0.14f, thickness, rgb[0], rgb[1], rgb[2]))
         }
         shotAnimTimer = 0.24f
         triggerRimFlash(rgb[0], rgb[1], rgb[2], life = 0.12f)
@@ -591,6 +654,7 @@ class FilamentArenaController(
         heroPopTimer = 0f
         shakeAmp = 0f
         flashTimer = 0f
+        hasLiveMuzzle = false
         synchronized(beams) { beams.clear() }
         synchronized(rings) { rings.clear() }
     }
@@ -630,6 +694,9 @@ class FilamentArenaController(
             }
         }
         showcaseTime += realDt
+        if (caseOpenActive && !isInCombat && showcaseMode == SHOWCASE_CASE) {
+            caseOpenTime += realDt
+        }
 
         onFrameStep(simDt, fpsSmooth)
 
@@ -827,13 +894,19 @@ class FilamentArenaController(
         if (li == 0) return
         val theme = biomeThemes[appliedBiome.coerceIn(0, biomeThemes.lastIndex)]
         if (!isInCombat) {
-            // Smooth studio rim sweep around hero pedestal in live 3D Hangar
+            // Smooth studio rim sweep around pedestal (tinted by rarity in Armory / Case Opening!)
             val ang = showcaseTime * 0.55f
             val dx = -sin(ang) * 0.85f
             val dz = -cos(ang) * 0.85f
             lm.setDirection(li, dx, -0.38f, dz)
-            lm.setColor(li, 0.42f, 0.86f, 1.0f)
-            lm.setIntensity(li, theme.rimIntensity * 1.15f)
+            val rgb = when (showcaseMode) {
+                SHOWCASE_ARMORY -> cachedHexRgb(ArsenalCatalog.byId(showcaseWeaponId).rarity.hex)
+                SHOWCASE_CASE -> if (caseOpenActive) cachedHexRgb(caseRewardHex) else cachedHexRgb(ArsenalCatalog.caseById(showcaseCaseId).accentHex)
+                else -> floatArrayOf(0.42f, 0.86f, 1.0f)
+            }
+            val boost = if (showcaseMode == SHOWCASE_CASE && caseOpenActive) 1.55f else 1.20f
+            lm.setColor(li, rgb[0], rgb[1], rgb[2])
+            lm.setIntensity(li, theme.rimIntensity * boost)
         } else {
             // Always restore combat rim direction so exiting Hub never leaves studio sweep stuck
             lm.setDirection(li, -theme.sunDir[0], -0.45f, -theme.sunDir[2])
@@ -899,11 +972,72 @@ class FilamentArenaController(
     }
 
     private fun renderShowcase(tm: TransformManager) {
-        val hero = catalog.heroes.firstOrNull { it.id == showcaseHeroId } ?: catalog.heroes.first()
         val biome = activeBiome.coerceIn(0, 4)
+        placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
+
+        if (showcaseMode == SHOWCASE_ARMORY) {
+            val wpn = ArsenalCatalog.byId(showcaseWeaponId)
+            val rarRgb = cachedHexRgb(wpn.rarity.hex)
+            val ringSlot = placeModelSlot("hero_ring", 2, 0f, 0.03f, 0f, showcaseTime * 0.85f, 1.15f, 1f, 1.15f, tm, castShadows = false, receiveShadows = false)
+            if (ringSlot != null) {
+                tintPoolSlotEmissive(ringSlot.first, ringSlot.second, rarRgb[0], rarRgb[1], rarRgb[2], 2.5f)
+            }
+            val wYaw = showcaseDragYaw + showcaseTime * 0.72f + 1.15f
+            val wScale = 1.65f
+            val wSlot = placeModelSlot(wpn.model, 2, 0f, 0.88f + sin(showcaseTime * 2.0f) * 0.05f, 0f, wYaw, wScale, wScale, wScale, tm, castShadows = true, receiveShadows = true)
+            if (wSlot != null) {
+                applyCachedAnimation(wSlot.first, wSlot.second, CLIP_INSPECT, showcaseTime)
+            }
+            camera?.lookAt(
+                0.0, 1.24, 3.05,
+                0.0, 0.82, 0.0,
+                0.0, 1.0, 0.0
+            )
+            return
+        }
+
+        if (showcaseMode == SHOWCASE_CASE) {
+            val cSpec = ArsenalCatalog.caseById(showcaseCaseId)
+            val ringHex = if (caseOpenActive) caseRewardHex else cSpec.accentHex
+            val rarRgb = cachedHexRgb(ringHex)
+            val ringPulse = if (caseOpenActive) 1.38f + sin(showcaseTime * 8f) * 0.10f else 1.22f
+            val ringSlot = placeModelSlot("hero_ring", 2, 0f, 0.03f, 0f, showcaseTime * (if (caseOpenActive) 2.2f else 0.7f), ringPulse, 1f, ringPulse, tm, castShadows = false, receiveShadows = false)
+            if (ringSlot != null) {
+                tintPoolSlotEmissive(ringSlot.first, ringSlot.second, rarRgb[0], rarRgb[1], rarRgb[2], if (caseOpenActive) 3.4f else 2.2f)
+            }
+            val caseYaw = if (caseOpenActive) 0.18f else showcaseDragYaw + sin(showcaseTime * 0.48f) * 0.32f
+            val cSlot = placeModelSlot(cSpec.model, 1, 0f, 0.14f, 0f, caseYaw, 1.18f, 1.18f, 1.18f, tm, castShadows = true, receiveShadows = true)
+            if (cSlot != null) {
+                if (caseOpenActive) {
+                    applyCachedAnimation(cSlot.first, cSlot.second, CLIP_OPEN, caseOpenTime, stopAtEnd = true)
+                } else {
+                    applyCachedAnimation(cSlot.first, cSlot.second, CLIP_IDLE, showcaseTime)
+                }
+            }
+            // Lift the won 3D weapon out of the open loot case into the spotlight!
+            if (caseOpenActive && caseOpenTime >= 0.62f) {
+                val revealFrac = ((caseOpenTime - 0.62f) / 0.55f).coerceIn(0f, 1f)
+                val smooth = 1f - (1f - revealFrac) * (1f - revealFrac) * (1f - revealFrac)
+                val wpn = ArsenalCatalog.byId(caseRewardWeaponId)
+                val wScale = 0.55f + 1.05f * smooth
+                val wy = 0.42f + 0.92f * smooth + sin(showcaseTime * 2.6f) * 0.04f
+                val wSlot = placeModelSlot(wpn.model, 2, 0f, wy, 0.12f, showcaseTime * 1.15f + 1.1f, wScale, wScale, wScale, tm, castShadows = true, receiveShadows = true)
+                if (wSlot != null) {
+                    applyCachedAnimation(wSlot.first, wSlot.second, CLIP_INSPECT, showcaseTime)
+                }
+            }
+            camera?.lookAt(
+                0.0, 1.55, 4.15,
+                0.0, 0.78, 0.0,
+                0.0, 1.0, 0.0
+            )
+            return
+        }
+
+        val hero = catalog.heroes.firstOrNull { it.id == showcaseHeroId } ?: catalog.heroes.first()
+        val equippedWpn = ArsenalCatalog.byId(showcaseWeaponId)
 
         // Live 3D lit brushed-titanium tactical hangar bay + subtle hero-accented ring + biome diorama
-        placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
         val ringSlot = placeModelSlot("hero_ring", 2, 0f, 0.02f, 0f, showcaseTime * 0.55f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
         if (ringSlot != null) {
             val hRgb = heroRgb(hero.id, hero.color)
@@ -935,13 +1069,26 @@ class FilamentArenaController(
             }
         }
 
-        // Full-body animated 3D Hero centered in viewport with swipe-to-rotate!
-        val yaw = showcaseDragYaw + heroYawOffset(hero.model) + sin(showcaseTime * 0.50f) * 0.22f
+        // Full-body animated 3D Hero centered in viewport holding equipped 3D weapon in right hand!
+        val facingYaw = showcaseDragYaw + sin(showcaseTime * 0.50f) * 0.22f
+        val yaw = facingYaw + heroYawOffset(hero.model)
         val sc = heroBaseScale(hero.model) * 1.06f
         val heroSlot = placeModelSlot(hero.model, 2, 0f, 0.0f, 0f, yaw, sc, sc, sc, tm, castShadows = true, receiveShadows = true)
         if (heroSlot != null) {
             setInstanceShadows(heroSlot.first, heroSlot.second, castShadows = true, receiveShadows = true)
             applyCachedAnimation(heroSlot.first, heroSlot.second, CLIP_IDLE, showcaseTime)
+            placeWeaponInHeroHand(
+                heroPool = heroSlot.first,
+                heroInstIdx = heroSlot.second,
+                fallbackX = 0f, fallbackY = 0f, fallbackZ = 0f,
+                facingYaw = facingYaw,
+                weapon = equippedWpn,
+                growthScale = 1.06f,
+                isFiring = false,
+                animT = showcaseTime,
+                tm = tm,
+                recordMuzzle = false,
+            )
         }
 
         // Camera pulled back to z=6.45 so EVERY hero fits completely head-to-boots between top header and bottom dock!
@@ -951,6 +1098,61 @@ class FilamentArenaController(
             0.0, 0.54, 0.0,
             0.0, 1.0, 0.0
         )
+    }
+
+    private fun placeWeaponInHeroHand(
+        heroPool: PooledModel,
+        heroInstIdx: Int,
+        fallbackX: Float,
+        fallbackY: Float,
+        fallbackZ: Float,
+        facingYaw: Float,
+        weapon: com.onemore.arcade.filament.core.WeaponSpec,
+        growthScale: Float,
+        isFiring: Boolean,
+        animT: Float,
+        tm: TransformManager,
+        recordMuzzle: Boolean,
+    ) {
+        var hx = fallbackX - cos(facingYaw) * 0.28f * growthScale
+        var hy = fallbackY + 1.06f * growthScale
+        var hz = fallbackZ + sin(facingYaw) * 0.28f * growthScale
+        val boneEntity = heroPool.handBoneEntities.getOrElse(heroInstIdx) { 0 }
+        if (boneEntity != 0) {
+            val bti = tm.getInstance(boneEntity)
+            if (bti != 0) {
+                tm.getWorldTransform(bti, tmpHandMat)
+                val bx = tmpHandMat[12]
+                val by = tmpHandMat[13]
+                val bz = tmpHandMat[14]
+                if (bx.isFinite() && by.isFinite() && bz.isFinite() &&
+                    hypot(bx - fallbackX, bz - fallbackZ) < 2.2f
+                ) {
+                    hx = bx
+                    hy = by
+                    hz = bz
+                }
+            }
+        }
+        val wScale = weapon.handScale * growthScale
+        val wSlot = placeModelSlot(
+            weapon.model, 2,
+            hx, hy, hz,
+            facingYaw,
+            wScale, wScale, wScale,
+            tm, castShadows = true, receiveShadows = true,
+        )
+        if (wSlot != null) {
+            val clip = if (isFiring) CLIP_SHOOT else CLIP_IDLE
+            applyCachedAnimation(wSlot.first, wSlot.second, clip, animT, stopAtEnd = false)
+        }
+        if (recordMuzzle) {
+            val fwd = weapon.muzzleForward * wScale
+            lastMuzzleX = hx + sin(facingYaw) * fwd
+            lastMuzzleY = hy + 0.07f * wScale
+            lastMuzzleZ = hz + cos(facingYaw) * fwd
+            hasLiveMuzzle = true
+        }
     }
 
     private fun renderCombat(sim: RunSimulation, tm: TransformManager, realDt: Float, simDt: Float, combatFrozen: Boolean) {
@@ -1083,6 +1285,20 @@ class FilamentArenaController(
                     else -> CLIP_IDLE to animTime
                 }
                 applyCachedAnimation(heroSlot.first, heroSlot.second, clipSlot, sampleT, stopAtEnd = false)
+                // Attach the equipped 3D weapon LIVE to the hero's animated right-hand bone!
+                val wpnAnimT = if (shotAnimTimer > 0f) (0.24f - shotAnimTimer).coerceAtLeast(0f) else animTime
+                placeWeaponInHeroHand(
+                    heroPool = heroSlot.first,
+                    heroInstIdx = heroSlot.second,
+                    fallbackX = px, fallbackY = heroY, fallbackZ = pz,
+                    facingYaw = playerYaw,
+                    weapon = sim.weapon,
+                    growthScale = growthScale * (if (hasVehicle) 0.85f else 1.0f),
+                    isFiring = shotAnimTimer > 0f,
+                    animT = wpnAnimT,
+                    tm = tm,
+                    recordMuzzle = true,
+                )
             }
         }
 
@@ -1497,6 +1713,8 @@ class FilamentArenaController(
             modelKey == "xp_crystal" -> 48
             modelKey == "fusion_cell" -> 16
             modelKey == "buggy" || modelKey == "hovercraft" || modelKey == "tank" || modelKey == "mech" -> 6
+            modelKey.startsWith("wpn_") -> 2
+            modelKey.startsWith("case_") -> 1
             modelKey == "hub_pedestal" || modelKey.startsWith("ground_") -> 1
             modelKey.startsWith("boss_") -> 3
             modelKey.startsWith("enemy") -> 44
@@ -1590,6 +1808,24 @@ class FilamentArenaController(
                 }
             }
 
+            // Resolve right-hand bone entity per instance for live modular 3D weapon attachment!
+            val handBones = IntArray(nonNull.size) { 0 }
+            for (idx in nonNull.indices) {
+                val ents = nonNull[idx].entities
+                var found = 0
+                for (bName in HAND_BONE_PRIORITY) {
+                    for (e in ents) {
+                        val n = asset.getName(e)
+                        if (n != null && n.equals(bName, ignoreCase = true)) {
+                            found = e
+                            break
+                        }
+                    }
+                    if (found != 0) break
+                }
+                handBones[idx] = found
+            }
+
             PooledModel(
                 asset = asset,
                 instances = nonNull,
@@ -1600,6 +1836,7 @@ class FilamentArenaController(
                 clipIndices = clipIndices,
                 clipDurations = clipDurations,
                 hasAnimations = hasAnims,
+                handBoneEntities = handBones,
                 usedThisFrame = 0,
                 castShadows = castShadows,
                 receiveShadows = receiveShadows,

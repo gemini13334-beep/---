@@ -2,6 +2,8 @@ package com.onemore.arcade.filament
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -21,6 +23,7 @@ import com.onemore.arcade.filament.core.AbilitySpec
 import com.onemore.arcade.filament.core.ActorKind
 import com.onemore.arcade.filament.core.ArenaLayout
 import com.onemore.arcade.filament.core.BossRules
+import com.onemore.arcade.filament.core.CaseDropResult
 import com.onemore.arcade.filament.core.Catalog
 import com.onemore.arcade.filament.core.Profile
 import com.onemore.arcade.filament.core.RunCallbacks
@@ -74,6 +77,11 @@ class MainActivity : ComponentActivity() {
     private var hud by mutableStateOf(HudSnapshot())
     private var offers by mutableStateOf<List<AbilitySpec>>(emptyList())
     private var lastResult by mutableStateOf<RunResultData?>(null)
+    private var inspectedWeaponId by mutableIntStateOf(0)
+    private var selectedCaseId by mutableIntStateOf(0)
+    private var lastCaseDrop by mutableStateOf<CaseDropResult?>(null)
+    private var caseOpeningBusy by mutableStateOf(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var sim: RunSimulation? = null
     private var cachedMinimapObstacles: List<MinimapObstacle> = emptyList()
@@ -87,8 +95,36 @@ class MainActivity : ComponentActivity() {
 
     private fun setUiScreen(next: UiScreen) {
         screen = next
+        if (::filament.isInitialized) {
+            when (next) {
+                UiScreen.ARSENAL -> {
+                    inspectedWeaponId = profile.equippedWeapon
+                    filament.showcaseWeaponId = inspectedWeaponId
+                    filament.showcaseDragYaw = 0f
+                    filament.showcaseMode = FilamentArenaController.SHOWCASE_ARMORY
+                }
+                UiScreen.CASES -> {
+                    filament.showcaseCaseId = selectedCaseId
+                    filament.showcaseDragYaw = 0f
+                    filament.resetCaseOpen()
+                    lastCaseDrop = null
+                    caseOpeningBusy = false
+                    filament.showcaseMode = FilamentArenaController.SHOWCASE_CASE
+                }
+                UiScreen.HUB -> {
+                    filament.showcaseHeroId = profile.selected
+                    filament.showcaseWeaponId = profile.equippedWeapon
+                    filament.resetCaseOpen()
+                    lastCaseDrop = null
+                    caseOpeningBusy = false
+                    filament.showcaseMode = FilamentArenaController.SHOWCASE_HUB
+                }
+                else -> {}
+            }
+        }
         if (::sound.isInitialized) {
-            sound.setMusicDucked(next != UiScreen.COMBAT && next != UiScreen.HUB)
+            val keepFull = next == UiScreen.COMBAT || next == UiScreen.HUB || next == UiScreen.ARSENAL || next == UiScreen.CASES
+            sound.setMusicDucked(!keepFull)
         }
     }
 
@@ -123,6 +159,7 @@ class MainActivity : ComponentActivity() {
         }
         profileFile = File(filesDir, "records.cfg")
         profile = Profile.load(profileFile, catalog)
+        inspectedWeaponId = profile.equippedWeapon
 
         val prefs = getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE)
         val prefsVer = prefs.getInt("prefsVer", 1)
@@ -158,6 +195,8 @@ class MainActivity : ComponentActivity() {
         ).apply {
             activeBiome = selectedBiome
             showcaseHeroId = profile.selected
+            showcaseWeaponId = profile.equippedWeapon
+            showcaseMode = FilamentArenaController.SHOWCASE_HUB
             qualityTier = this@MainActivity.qualityTier
             rayTracingEnabled = this@MainActivity.rayTracingOn
             dynamicResEnabled = this@MainActivity.dynamicResOn
@@ -176,7 +215,8 @@ class MainActivity : ComponentActivity() {
                     UiScreen.COMBAT -> pauseRun()
                     UiScreen.PAUSE -> resumeRun()
                     UiScreen.SYNTH -> if (sim != null) resumeRun() else setUiScreen(UiScreen.HUB)
-                    UiScreen.HEROES, UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> setUiScreen(UiScreen.HUB)
+                    UiScreen.HEROES, UiScreen.ARSENAL, UiScreen.CASES, UiScreen.BATTLEPASS,
+                    UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> setUiScreen(UiScreen.HUB)
                     UiScreen.RESULTS -> exitToHub()
                     UiScreen.OFFERS -> {} // Wait for offer choice
                     UiScreen.HUB -> finish()
@@ -216,8 +256,66 @@ class MainActivity : ComponentActivity() {
                     simulation = sim,
                     offers = offers,
                     result = lastResult,
+                    inspectedWeaponId = inspectedWeaponId,
+                    selectedCaseId = selectedCaseId,
+                    lastCaseDrop = lastCaseDrop,
+                    caseOpeningBusy = caseOpeningBusy,
                     lastCrashText = lastCrashText,
                     onDismissCrash = { lastCrashText = null },
+                    onInspectWeapon = { id ->
+                        inspectedWeaponId = id
+                        filament.showcaseWeaponId = id
+                        filament.showcaseDragYaw = 0f
+                        sound.playUiClick()
+                    },
+                    onEquipWeapon = { id ->
+                        if (profile.equipWeapon(id)) {
+                            inspectedWeaponId = id
+                            filament.showcaseWeaponId = id
+                            sound.playUiClick()
+                            persistProfile()
+                        }
+                    },
+                    onUpgradeWeapon = { id ->
+                        if (profile.upgradeWeapon(id)) {
+                            sound.playUpgrade()
+                            persistProfile()
+                        }
+                    },
+                    onSelectCase = { id ->
+                        selectedCaseId = id
+                        filament.showcaseCaseId = id
+                        filament.showcaseDragYaw = 0f
+                        filament.resetCaseOpen()
+                        lastCaseDrop = null
+                        sound.playUiClick()
+                    },
+                    onOpenCase = { caseId ->
+                        if (caseOpeningBusy) return@OneMoreRootUi
+                        val drop = profile.openCase(caseId) ?: return@OneMoreRootUi
+                        persistProfile()
+                        caseOpeningBusy = true
+                        lastCaseDrop = drop
+                        filament.triggerCaseOpen(caseId, drop.weapon.id, drop.weapon.rarity.hex)
+                        sound.playCaseOpen()
+                        mainHandler.postDelayed({
+                            caseOpeningBusy = false
+                            sound.playCaseReveal(drop.weapon.rarity.id)
+                            profileTick++
+                        }, 900L)
+                    },
+                    onClaimBpTier = { tier ->
+                        if (profile.claimBpTier(tier) != null) {
+                            sound.playLevelUp()
+                            persistProfile()
+                        }
+                    },
+                    onClaimBpMission = { mid ->
+                        if (profile.claimBpMission(mid)) {
+                            sound.playPickup(true)
+                            persistProfile()
+                        }
+                    },
                     onSelectBiome = { idx ->
                         selectedBiome = idx.coerceIn(0, 4)
                         filament.activeBiome = selectedBiome
@@ -367,6 +465,7 @@ class MainActivity : ComponentActivity() {
                     onCraftSynth = { recipeId ->
                         val s = sim ?: return@OneMoreRootUi
                         if (s.loadout.craft(recipeId)) {
+                            s.noteCraftedSynth()
                             s.grantGrace(0.45f)
                             sound.playSynth()
                             showToast("СИНТЕЗ: ${catalog.recipe(recipeId)?.name ?: ""}")
@@ -415,16 +514,24 @@ class MainActivity : ComponentActivity() {
             arena = activeArena,
             spawnLayout = layout,
             callbacks = object : RunCallbacks {
-                override fun onShot(from: Vec2, to: Vec2, styleId: Int) {
+                override fun onShot(
+                    from: Vec2,
+                    to: Vec2,
+                    styleId: Int,
+                    beamColorHex: String?,
+                    thickness: Float,
+                    soundPitch: Float,
+                    isCrit: Boolean,
+                ) {
                     val dir = (to - from).normalized()
                     val muzzleX = from.x + dir.x * 0.55f
                     val muzzleZ = from.y + dir.y * 0.55f
                     val mounted = (sim?.vehicleRemaining ?: 0f) > 0f
                     val y1 = surfaceY(muzzleX, muzzleZ) + (if (mounted) 1.56f else 1.22f)
                     val y2 = surfaceY(to.x, to.y) + 0.92f
-                    filament.addBeam(muzzleX, y1, muzzleZ, to.x, y2, to.y, if (styleId >= 110) 1.45f else 0.95f, styleId)
+                    filament.addBeam(muzzleX, y1, muzzleZ, to.x, y2, to.y, thickness, styleId, beamColorHex)
                     filament.aimToward(to.x - from.x, to.y - from.y)
-                    sound.playShot()
+                    sound.playShot(soundPitch, isCrit)
                 }
 
                 override fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean) {
@@ -740,6 +847,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
         filament.detach()
         sound.release()
     }

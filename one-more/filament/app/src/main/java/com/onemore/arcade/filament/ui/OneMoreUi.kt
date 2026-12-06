@@ -78,6 +78,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onemore.arcade.filament.core.AbilitySpec
+import com.onemore.arcade.filament.core.ArsenalCatalog
+import com.onemore.arcade.filament.core.BattlePassCatalog
+import com.onemore.arcade.filament.core.CaseDropResult
 import com.onemore.arcade.filament.core.Catalog
 import com.onemore.arcade.filament.core.EconomyRules
 import com.onemore.arcade.filament.core.HeroSpec
@@ -109,7 +112,7 @@ private val TextSub = Color(0xFF9FB0C7)
 private val BorderSubtle = Color(0xFF2A3950)
 
 enum class UiScreen {
-    HUB, COMBAT, HEROES, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, RESULTS
+    HUB, COMBAT, HEROES, ARSENAL, CASES, BATTLEPASS, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, RESULTS
 }
 
 data class MinimapBlip(
@@ -216,8 +219,19 @@ fun OneMoreRootUi(
     simulation: RunSimulation?,
     offers: List<AbilitySpec>,
     result: RunResultData?,
+    inspectedWeaponId: Int = 0,
+    selectedCaseId: Int = 0,
+    lastCaseDrop: CaseDropResult? = null,
+    caseOpeningBusy: Boolean = false,
     lastCrashText: String? = null,
     onDismissCrash: () -> Unit = {},
+    onInspectWeapon: (Int) -> Unit = {},
+    onEquipWeapon: (Int) -> Unit = {},
+    onUpgradeWeapon: (Int) -> Unit = {},
+    onSelectCase: (Int) -> Unit = {},
+    onOpenCase: (Int) -> Unit = {},
+    onClaimBpTier: (Int) -> Unit = {},
+    onClaimBpMission: (Int) -> Unit = {},
     onSelectBiome: (Int) -> Unit,
     onSelectMode: (Int) -> Unit,
     onSelectGate: (Int) -> Unit,
@@ -312,6 +326,42 @@ fun OneMoreRootUi(
                 font = font,
                 onSelectHero = onSelectHero,
                 onBuyHero = onBuyHero,
+                onBack = { onNavigate(UiScreen.HUB) },
+            )
+
+            UiScreen.ARSENAL -> ArsenalOverlay(
+                stateVersion = ver,
+                profile = profile,
+                inspectedWeaponId = inspectedWeaponId,
+                font = font,
+                onInspectWeapon = onInspectWeapon,
+                onRotateShowcase = onRotateShowcase,
+                onEquipWeapon = onEquipWeapon,
+                onUpgradeWeapon = onUpgradeWeapon,
+                onOpenCases = { onNavigate(UiScreen.CASES) },
+                onBack = { onNavigate(UiScreen.HUB) },
+            )
+
+            UiScreen.CASES -> CasesOverlay(
+                stateVersion = ver,
+                profile = profile,
+                selectedCaseId = selectedCaseId,
+                lastDrop = lastCaseDrop,
+                openingBusy = caseOpeningBusy,
+                font = font,
+                onSelectCase = onSelectCase,
+                onRotateShowcase = onRotateShowcase,
+                onOpenCase = onOpenCase,
+                onEquipWeapon = onEquipWeapon,
+                onBack = { onNavigate(UiScreen.HUB) },
+            )
+
+            UiScreen.BATTLEPASS -> BattlePassOverlay(
+                stateVersion = ver,
+                profile = profile,
+                font = font,
+                onClaimTier = onClaimBpTier,
+                onClaimMission = onClaimBpMission,
                 onBack = { onNavigate(UiScreen.HUB) },
             )
 
@@ -448,6 +498,12 @@ private fun HubScreen(
             profile.questProgress[i] >= EconomyRules.questTarget(i, profile.questTiers[i])
     }
     val awakenAlert = profile.points > 0 || claimableQuests > 0
+    val equippedWpn = ArsenalCatalog.byId(profile.equippedWeapon)
+    val equippedLv = profile.weaponLevel(equippedWpn.id)
+    val wpnCol = rarityColor(equippedWpn.rarity)
+    val bpTier = profile.bpTier()
+    val bpAlert = profile.claimableBpCount()
+    val freeCaseTotal = profile.totalFreeCases()
 
     Column(
         modifier = Modifier
@@ -488,9 +544,61 @@ private fun HubScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatChip("РЕКОРД", "${profile.best}", Gold, font)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatChip("ДЕТАЛИ", "${profile.weaponParts}", Emerald, font)
                     StatChip("КРЕДИТЫ", "${profile.credits}", Cyan, font)
+                }
+            }
+            // Quick Free Battle Pass & Cases Banner Strip right below top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    color = if (bpAlert > 0) Color(0xCC12342C) else Color(0xB8131C2B),
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, if (bpAlert > 0) Emerald else GoldDim),
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .clickable { onNavigate(UiScreen.BATTLEPASS) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (bpAlert > 0) "ПАСС УР.$bpTier · НАГРАДЫ ($bpAlert)" else "БАТТЛ ПАСС · УР.$bpTier/${BattlePassCatalog.MAX_TIER}",
+                            color = if (bpAlert > 0) Emerald else GoldBright,
+                            fontFamily = font,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Surface(
+                    color = if (freeCaseTotal > 0) Color(0xCC2E1D3A) else Color(0xB8131C2B),
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, if (freeCaseTotal > 0) Color(0xFFA855F7) else BorderSubtle),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .clickable { onNavigate(UiScreen.CASES) },
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = if (freeCaseTotal > 0) "КЕЙСЫ (×$freeCaseTotal)" else "КЕЙСЫ",
+                            color = if (freeCaseTotal > 0) Color(0xFFE879F9) else Cyan,
+                            fontFamily = font,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Box(
@@ -538,6 +646,15 @@ private fun HubScreen(
                                 color = TextSub,
                                 fontFamily = font,
                                 fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "В руках: ${equippedWpn.name} (Ур.$equippedLv)",
+                                color = wpnCol,
+                                fontFamily = font,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -631,16 +748,16 @@ private fun HubScreen(
                 )
             }
 
-            // 5-tab Bottom Navigation (including Синтез!)
+            // 5-tab Primary Bottom Navigation (Арсенал, Герои, Пробужд., Врата, Опции) + Синтез quick strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                NavTabButton("Герои", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.HEROES) }
-                NavTabButton("Синтез", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SYNTH) }
-                NavTabButton("Пробужд.", awakenAlert, font, Modifier.weight(1f)) { onNavigate(UiScreen.AWAKENING) }
-                NavTabButton("Врата", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.GATES) }
-                NavTabButton("Опции", false, font, Modifier.weight(1f)) { onNavigate(UiScreen.SETTINGS) }
+                NavTabButton("Арсенал", profile.canUpgradeWeapon(profile.equippedWeapon), font, Modifier.weight(1.1f)) { onNavigate(UiScreen.ARSENAL) }
+                NavTabButton("Герои", false, font, Modifier.weight(0.95f)) { onNavigate(UiScreen.HEROES) }
+                NavTabButton("Пробужд.", awakenAlert, font, Modifier.weight(1.1f)) { onNavigate(UiScreen.AWAKENING) }
+                NavTabButton("Врата", false, font, Modifier.weight(0.9f)) { onNavigate(UiScreen.GATES) }
+                NavTabButton("Синтез", false, font, Modifier.weight(0.95f)) { onNavigate(UiScreen.SYNTH) }
             }
         }
     }
@@ -2187,6 +2304,8 @@ private fun ResultsOverlay(
                 ResultLine("Достигнут уровень", "${r.level}", font)
                 ResultLine("Бой / Выживание / Цель", "+${r.reward.combat} / +${r.reward.survival} / +${r.reward.objective + r.reward.firstGate}", font)
                 ResultLine("Всего кредитов", "+${r.reward.credits}", font, GoldBright)
+                ResultLine("Детали оружия", "+${r.reward.weaponParts}", font, Emerald)
+                ResultLine("Опыт Баттл Пасса", "+${r.reward.bpXp} BP XP", font, Color(0xFFE879F9))
                 ResultLine("Опыт охотника", "+${r.reward.hunterXp} XP", font, Cyan)
                 Spacer(Modifier.height(6.dp))
                 Button(

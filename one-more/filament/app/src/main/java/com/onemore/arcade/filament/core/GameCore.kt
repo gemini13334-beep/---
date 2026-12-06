@@ -524,7 +524,9 @@ data class RunReward(
     val objective: Int = 0,
     val firstGate: Int = 0,
     val hunterXp: Int = 0,
-    val countsForQuests: Boolean = false
+    val countsForQuests: Boolean = false,
+    val weaponParts: Int = 0,
+    val bpXp: Int = 0,
 ) {
     val credits: Int get() = combat + survival + objective + firstGate
 }
@@ -579,7 +581,9 @@ object EconomyRules {
         }
         val first = if (gate && firstGate) gateFirstClearBonus(gateRank) else 0
         val xp = 35 + min(220, kills * 4 + score / 100) + min(90, elapsed.toInt()) + objective + first
-        return RunReward(combat, survival, objective, first, xp, true)
+        val parts = 10 + min(90, kills / 2 + shards / 3) + (if (gate || sprint) 18 else 0)
+        val bp = 45 + min(260, kills * 3 + elapsed.toInt() + score / 150) + (if (gate || sprint) 85 else 0)
+        return RunReward(combat, survival, objective, first, xp, true, parts, bp)
     }
 }
 
@@ -598,6 +602,142 @@ class Profile(val catalog: Catalog) {
     val questProgress: LongArray = LongArray(3)
     val questTiers: LongArray = LongArray(3)
     val gateWins: LongArray = LongArray(catalog.gateLevels.size)
+
+    // Arsenal, Weapons & Cases (v5)
+    var equippedWeapon: Int = ArsenalCatalog.STARTER_WEAPON_ID
+    var weaponParts: Long = 35L
+    val ownedWeapons: MutableSet<Int> = mutableSetOf(ArsenalCatalog.STARTER_WEAPON_ID)
+    val weaponLevels: IntArray = IntArray(ArsenalCatalog.weapons.size) { 1 }
+    val freeCases: IntArray = IntArray(ArsenalCatalog.cases.size).apply { this[0] = 1 }
+    var casesOpened: Int = 0
+    var pityCounter: Int = 0
+
+    // 100% Free Season 1 Battle Pass (v5)
+    var bpXp: Int = 0
+    val bpClaimedTiers: MutableSet<Int> = mutableSetOf()
+    val bpMissionProgress: LongArray = LongArray(BattlePassCatalog.missions.size)
+    val bpMissionStages: IntArray = IntArray(BattlePassCatalog.missions.size)
+
+    fun weaponLevel(id: Int): Int =
+        if (id in weaponLevels.indices) weaponLevels[id].coerceIn(1, ArsenalCatalog.byId(id).rarity.maxLevel) else 1
+
+    fun equipWeapon(id: Int): Boolean {
+        if (id !in ArsenalCatalog.weapons.indices || !ownedWeapons.contains(id)) return false
+        equippedWeapon = id
+        return true
+    }
+
+    fun canUpgradeWeapon(id: Int): Boolean {
+        if (!ownedWeapons.contains(id)) return false
+        val w = ArsenalCatalog.byId(id)
+        val lv = weaponLevel(id)
+        if (lv >= w.rarity.maxLevel) return false
+        return credits >= w.upgradeCredits(lv) && weaponParts >= w.upgradeParts(lv)
+    }
+
+    fun upgradeWeapon(id: Int): Boolean {
+        if (!canUpgradeWeapon(id)) return false
+        val w = ArsenalCatalog.byId(id)
+        val lv = weaponLevel(id)
+        credits -= w.upgradeCredits(lv)
+        weaponParts -= w.upgradeParts(lv)
+        weaponLevels[id] = lv + 1
+        addBpMission(BattlePassCatalog.MISSION_UPGRADES, 1)
+        return true
+    }
+
+    fun grantWeaponOrDuplicate(id: Int): Triple<Boolean, Int, Int> {
+        val w = ArsenalCatalog.byId(id)
+        return if (ownedWeapons.add(w.id)) {
+            if (w.id in weaponLevels.indices) weaponLevels[w.id] = max(1, weaponLevels[w.id])
+            Triple(false, 0, 0)
+        } else {
+            val dupP = w.rarity.dupParts
+            val dupC = w.rarity.dupCredits
+            weaponParts += dupP
+            credits += dupC
+            Triple(true, dupP, dupC)
+        }
+    }
+
+    fun openCase(caseId: Int, rng: java.util.Random = java.util.Random()): CaseDropResult? {
+        val spec = ArsenalCatalog.cases.getOrNull(caseId) ?: return null
+        val usedFree = freeCases[caseId] > 0
+        if (usedFree) {
+            freeCases[caseId]--
+        } else {
+            if (credits < spec.priceCredits) return null
+            credits -= spec.priceCredits
+        }
+        val (weapon, pityTriggered) = ArsenalCatalog.rollCase(spec, pityCounter, rng)
+        casesOpened++
+        pityCounter = if (weapon.rarity.id >= WeaponRarity.LEGENDARY.id) 0 else pityCounter + 1
+        val (isDup, bonusParts, bonusCredits) = grantWeaponOrDuplicate(weapon.id)
+        addBpMission(BattlePassCatalog.MISSION_CASES, 1)
+        return CaseDropResult(caseId, weapon, isDup, bonusParts, bonusCredits, usedFree, pityTriggered)
+    }
+
+    fun addBpMission(missionId: Int, delta: Long) {
+        if (missionId in bpMissionProgress.indices && delta > 0) {
+            bpMissionProgress[missionId] += delta
+        }
+    }
+
+    fun canClaimBpMission(missionId: Int): Boolean {
+        val spec = BattlePassCatalog.missions.getOrNull(missionId) ?: return false
+        return bpMissionProgress[missionId] >= spec.targetForStage(bpMissionStages[missionId])
+    }
+
+    fun claimBpMission(missionId: Int): Boolean {
+        val spec = BattlePassCatalog.missions.getOrNull(missionId) ?: return false
+        val target = spec.targetForStage(bpMissionStages[missionId])
+        if (bpMissionProgress[missionId] < target) return false
+        bpMissionProgress[missionId] -= target
+        bpMissionStages[missionId]++
+        bpXp += spec.bpXp
+        weaponParts += spec.bonusParts
+        credits += spec.bonusCredits
+        return true
+    }
+
+    fun bpTier(): Int = BattlePassCatalog.progressFromXp(bpXp).first
+
+    fun canClaimBpTier(tier: Int): Boolean =
+        tier in 1..BattlePassCatalog.MAX_TIER && bpTier() >= tier && !bpClaimedTiers.contains(tier)
+
+    fun claimBpTier(tier: Int): String? {
+        if (!canClaimBpTier(tier)) return null
+        val spec = BattlePassCatalog.tiers.firstOrNull { it.tier == tier } ?: return null
+        bpClaimedTiers.add(tier)
+        fun applyOne(kind: BpRewardKind, amount: Int): String = when (kind) {
+            BpRewardKind.CREDITS -> { credits += amount; "+$amount кредитов" }
+            BpRewardKind.PARTS -> { weaponParts += amount; "+$amount деталей" }
+            BpRewardKind.CASE -> {
+                val cid = amount.coerceIn(0, freeCases.lastIndex)
+                freeCases[cid]++
+                ArsenalCatalog.caseById(cid).name
+            }
+            BpRewardKind.WEAPON -> {
+                val w = ArsenalCatalog.byId(amount)
+                val (dup, dp, dc) = grantWeaponOrDuplicate(w.id)
+                if (dup) "${w.name} (дубль: +$dp дет., +$dc кр.)" else "Получено: ${w.name}!"
+            }
+            BpRewardKind.HUNTER_XP -> { addHunterExperience(amount); "+$amount XP охотника" }
+            BpRewardKind.POINTS -> { points = min(EconomyRules.MaxStatPoints, points + amount); "+$amount оч. пробуждения" }
+        }
+        val mainMsg = applyOne(spec.kind, spec.amount)
+        val extraMsg = spec.extraKind?.let { applyOne(it, spec.extraAmount) }
+        return if (extraMsg != null) "$mainMsg · $extraMsg" else mainMsg
+    }
+
+    fun claimableBpCount(): Int {
+        val unlocked = bpTier()
+        val tiersReady = (1..unlocked).count { !bpClaimedTiers.contains(it) }
+        val missionsReady = BattlePassCatalog.missions.indices.count { canClaimBpMission(it) }
+        return tiersReady + missionsReady
+    }
+
+    fun totalFreeCases(): Int = freeCases.sum()
 
     fun addHunterExperience(amount: Int) {
         var exp = hunterXp.toLong() + max(0, amount)
@@ -661,7 +801,20 @@ class Profile(val catalog: Catalog) {
         sb.append("tiers=Array[int]([").append(questTiers.joinToString(", ")).append("])\n\n")
         sb.append("[gates]\n")
         sb.append("wins=Array[int]([").append(gateWins.joinToString(", ")).append("])\n\n")
-        sb.append("[meta]\nversion=4\n")
+        sb.append("[arsenal]\n")
+        sb.append("equipped=").append(equippedWeapon).append('\n')
+        sb.append("parts=").append(weaponParts).append('\n')
+        sb.append("owned=Array[int]([").append(ownedWeapons.sorted().joinToString(", ")).append("])\n")
+        sb.append("levels=Array[int]([").append(weaponLevels.joinToString(", ")).append("])\n")
+        sb.append("cases=Array[int]([").append(freeCases.joinToString(", ")).append("])\n")
+        sb.append("opened=").append(casesOpened).append('\n')
+        sb.append("pity=").append(pityCounter).append("\n\n")
+        sb.append("[battlepass]\n")
+        sb.append("xp=").append(bpXp).append('\n')
+        sb.append("claimed=Array[int]([").append(bpClaimedTiers.sorted().joinToString(", ")).append("])\n")
+        sb.append("mprog=Array[int]([").append(bpMissionProgress.joinToString(", ")).append("])\n")
+        sb.append("mstage=Array[int]([").append(bpMissionStages.joinToString(", ")).append("])\n\n")
+        sb.append("[meta]\nversion=5\n")
         return sb.toString()
     }
 
@@ -721,7 +874,7 @@ class Profile(val catalog: Catalog) {
                 }
                 if (sections.isEmpty() || !sections.containsKey("records")) return null
                 val ver = sections["meta"]?.get("version")?.toIntOrNull() ?: 1
-                if (ver > 4) return null
+                if (ver > 5) return null
                 val p = Profile(catalog)
                 fun num(sec: String, key: String, def: Long = 0L) =
                     sections[sec]?.get(key)?.toLongOrNull()?.coerceAtLeast(0L) ?: def
@@ -753,6 +906,36 @@ class Profile(val catalog: Catalog) {
                 }
                 val sel = num("collection", "selected", catalog.defaultHero.toLong()).toInt()
                 p.selected = if (sel in validIds && p.owned.contains(sel)) sel else catalog.defaultHero
+                if (sections.containsKey("arsenal")) {
+                    p.weaponParts = num("arsenal", "parts", 35L)
+                    p.casesOpened = num("arsenal", "opened", 0L).toInt()
+                    p.pityCounter = num("arsenal", "pity", 0L).toInt().coerceIn(0, 100)
+                    arr("arsenal", "owned").forEach { id ->
+                        val wid = id.toInt()
+                        if (wid in ArsenalCatalog.weapons.indices) p.ownedWeapons.add(wid)
+                    }
+                    arr("arsenal", "levels").take(p.weaponLevels.size).forEachIndexed { i, v ->
+                        p.weaponLevels[i] = v.toInt().coerceIn(1, ArsenalCatalog.byId(i).rarity.maxLevel)
+                    }
+                    arr("arsenal", "cases").take(p.freeCases.size).forEachIndexed { i, v ->
+                        p.freeCases[i] = v.toInt().coerceIn(0, 999)
+                    }
+                    val eq = num("arsenal", "equipped", 0L).toInt()
+                    p.equippedWeapon = if (p.ownedWeapons.contains(eq)) eq else ArsenalCatalog.STARTER_WEAPON_ID
+                }
+                if (sections.containsKey("battlepass")) {
+                    p.bpXp = num("battlepass", "xp", 0L).toInt().coerceAtLeast(0)
+                    arr("battlepass", "claimed").forEach { t ->
+                        val ti = t.toInt()
+                        if (ti in 1..BattlePassCatalog.MAX_TIER) p.bpClaimedTiers.add(ti)
+                    }
+                    arr("battlepass", "mprog").take(p.bpMissionProgress.size).forEachIndexed { i, v ->
+                        p.bpMissionProgress[i] = v.coerceAtLeast(0L)
+                    }
+                    arr("battlepass", "mstage").take(p.bpMissionStages.size).forEachIndexed { i, v ->
+                        p.bpMissionStages[i] = v.toInt().coerceIn(0, 999)
+                    }
+                }
                 p
             } catch (_: Exception) { null }
         }
@@ -1031,7 +1214,15 @@ class RunEcho {
 }
 
 interface RunCallbacks {
-    fun onShot(from: Vec2, to: Vec2, styleId: Int)
+    fun onShot(
+        from: Vec2,
+        to: Vec2,
+        styleId: Int,
+        beamColorHex: String? = null,
+        thickness: Float = 1.0f,
+        soundPitch: Float = 1.0f,
+        isCrit: Boolean = false,
+    )
     fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean)
     fun onPlayerDamaged(amount: Float, isHeavy: Boolean = false)
     fun onLevelUp(level: Int)
@@ -1064,6 +1255,8 @@ class RunSimulation(
 
     val runId: String = UUID.randomUUID().toString().replace("-", "")
     val hero: HeroSpec = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
+    val weapon: WeaponSpec = ArsenalCatalog.byId(profile.equippedWeapon)
+    val weaponLevel: Int = profile.weaponLevel(weapon.id)
     val loadout = RunLoadout(catalog, hero, profile.stats)
     val growth = RunGrowth()
     val echo = RunEcho()
@@ -1094,6 +1287,9 @@ class RunSimulation(
     private var nextEvent = 15f
     private var nextBossAt = 45f
     private var bossesDefeated = 0
+    private var synthOrCellUses = 0
+    private var combo10Counted = 0
+    private var tacticalUses = 0
     private var bossSpawnedOnce = false
     private var settled = false
     private var graceTimer = 0f
@@ -1190,7 +1386,15 @@ class RunSimulation(
         }
     }
 
-    fun triggerEcho(): Boolean = !finished && !paused && !choosing && echo.trigger(position)
+    fun noteCraftedSynth() {
+        synthOrCellUses++
+    }
+
+    fun triggerEcho(): Boolean {
+        val ok = !finished && !paused && !choosing && echo.trigger(position)
+        if (ok) tacticalUses++
+        return ok
+    }
 
     fun choose(slot: Int): Boolean {
         if (!choosing || slot !in offers.indices) return false
@@ -1213,12 +1417,20 @@ class RunSimulation(
         if (mode == RunMode.Sprint) profile.sprintBest = max(profile.sprintBest, score.toLong())
         if (mode == RunMode.Gate && cleared) profile.gateWins[safeGate]++
         profile.credits += reward.credits
+        profile.weaponParts += reward.weaponParts
+        profile.bpXp += reward.bpXp
         profile.runs++
         profile.kills += kills
         if (reward.countsForQuests) {
             profile.questProgress[0] += kills
             profile.questProgress[1] += 1
             profile.questProgress[2] += score
+            profile.addBpMission(BattlePassCatalog.MISSION_KILLS, kills.toLong())
+            profile.addBpMission(BattlePassCatalog.MISSION_BOSSES, bossesDefeated.toLong())
+            profile.addBpMission(BattlePassCatalog.MISSION_RUNS, 1L)
+            profile.addBpMission(BattlePassCatalog.MISSION_SYNTH, synthOrCellUses.toLong())
+            profile.addBpMission(BattlePassCatalog.MISSION_COMBO10, combo10Counted.toLong())
+            profile.addBpMission(BattlePassCatalog.MISSION_TACTICAL, tacticalUses.toLong())
         }
         return reward
     }
@@ -1308,8 +1520,11 @@ class RunSimulation(
 
     private fun updateCombat(dt: Float, stage: Int) {
         val turretRangeBonus = if (vehicleRemaining > 0f && vehicleKind == 2) 1.6f else 0f
-        var bestRange = 4.6f + level * 0.3f + loadout.stats.reach + turretRangeBonus
+        val weaponRange = weapon.rangeAt(weaponLevel)
+        val maxRange = (4.6f + level * 0.3f + loadout.stats.reach + turretRangeBonus + weaponRange).coerceAtLeast(3.2f)
+        var bestRange = maxRange
         var nearest: Actor? = null
+        val inRangeTargets = ArrayList<Pair<Actor, Float>>(8)
         val bp = BossRules.forBiome(biome)
         // Lightweight pairwise enemy separation so swarms spread naturally instead of stacking on 1 pixel
         val enCount = enemies.size
@@ -1368,25 +1583,51 @@ class RunSimulation(
             }
             if (vis && curDist < 0.9f && !wasWarn && !a.telegraphActive)
                 damage(dt * (if (a.isBoss) 24f else 12f), stage, isHeavy = false)
-            if (vis && curDist < bestRange) { nearest = a; bestRange = curDist }
+            if (vis && curDist < maxRange) {
+                inRangeTargets.add(a to curDist)
+                if (curDist < bestRange) { nearest = a; bestRange = curDist }
+            }
         }
         nextShot -= dt
         if (nearest == null || nextShot > 0f || loadout.health <= 0f) return
         val veh = if (vehicleRemaining > 0f) vehicleFire[vehicleKind] else 0f
-        val fireFloor = if (vehicleRemaining > 0f && vehicleKind == 2) 0.14f else if (vehicleRemaining > 0f) 0.19f else 0.24f
-        nextShot = max(fireFloor, 0.68f - loadout.stats.power * 0.055f - veh)
-        val shotTarget = nearest.position
-        callbacks?.onShot(position, shotTarget, shotStyle())
-        hitEnemy(nearest)
+        val rateMult = weapon.fireRateAt(weaponLevel).coerceIn(0.6f, 2.4f)
+        val fireFloor = if (vehicleRemaining > 0f && vehicleKind == 2) 0.11f else 0.12f
+        val baseInterval = max(0.20f, 0.68f - loadout.stats.power * 0.055f - veh)
+        nextShot = max(fireFloor, baseInterval / rateMult)
+
+        val pellets = weapon.pellets.coerceIn(1, 4)
+        val targetsToHit = if (pellets <= 1 || inRangeTargets.size <= 1) {
+            listOf(nearest)
+        } else {
+            inRangeTargets.sortedBy { it.second }.take(pellets).map { it.first }
+        }
+        val critChance = weapon.critAt(weaponLevel)
+        val wpnDmgMult = weapon.damageAt(weaponLevel)
+        val style = shotStyle()
         val mechBlast = if (vehicleRemaining > 0f && vehicleKind == 3) 1 else 0
-        val totalBlast = loadout.stats.blast + mechBlast
-        if (totalBlast <= 0) return
-        for (i in enemies.lastIndex downTo 0) {
-            if (i >= enemies.size) continue
-            val e = enemies[i]
-            if (e != nearest && Vec2.distance(e.position, shotTarget) < 1.5f + totalBlast * 0.4f &&
-                (arena == null || !arena.blocks(shotTarget, e.position))
-            ) hitEnemy(e)
+        val totalBlast = loadout.stats.blast + mechBlast + weapon.blastAt(weaponLevel)
+
+        for (idx in targetsToHit.indices) {
+            val tgt = targetsToHit[idx]
+            if (tgt.health <= 0f) continue
+            val shotTarget = tgt.position
+            val isCrit = rng.nextFloat() < critChance
+            val dmg = loadout.attackDamage * wpnDmgMult * (if (isCrit) 1.75f else 1.0f)
+            val colorHex = if (isCrit) "#FFF3B0" else weapon.beamColor
+            val thick = weapon.beamThickness * (if (isCrit) 1.32f else 1.0f) * (if (style >= 110) 1.22f else 1.0f)
+            callbacks?.onShot(position, shotTarget, style, colorHex, thick, weapon.soundPitch, isCrit)
+            hitEnemy(tgt, dmg)
+            if (totalBlast > 0) {
+                val blastDmg = dmg * 0.62f
+                for (i in enemies.lastIndex downTo 0) {
+                    if (i >= enemies.size) continue
+                    val e = enemies[i]
+                    if (e != tgt && Vec2.distance(e.position, shotTarget) < 1.5f + totalBlast * 0.4f &&
+                        (arena == null || !arena.blocks(shotTarget, e.position))
+                    ) hitEnemy(e, blastDmg)
+                }
+            }
         }
     }
 
@@ -1399,9 +1640,9 @@ class RunSimulation(
         return if (s % 2 == 0) fused[(s / 2) % fused.size] else normal[(s / 2) % normal.size]
     }
 
-    private fun hitEnemy(a: Actor) {
+    private fun hitEnemy(a: Actor, customDamage: Float = loadout.attackDamage) {
         if (a.health <= 0f) return
-        a.health -= loadout.attackDamage
+        a.health -= customDamage
         a.hitFlash = 0.16f
         if (a.health > 0f) return
         enemies.remove(a)
@@ -1493,6 +1734,7 @@ class RunSimulation(
                     if (vehicleRemaining <= 2.5f || nextDur >= vehicleRemaining) {
                         vehicleKind = nextKind
                         vehicleRemaining = nextDur
+                        tacticalUses++
                         items.removeAt(i)
                         callbacks?.onItemPickedUp(ActorKind.Vehicle, a.position)
                     }
@@ -1505,6 +1747,7 @@ class RunSimulation(
                         callbacks?.onItemPickedUp(a.kind, a.position)
                         if (isCell) {
                             val upg = loadout.pickUpCell(a.variant)
+                            synthOrCellUses++
                             callbacks?.onCellCollected(a.variant, upg)
                         } else {
                             growth.registerShard()
@@ -1580,7 +1823,9 @@ class RunSimulation(
     }
 
     private fun award(value: Int) {
+        val prev = combo
         combo = min(combo + 1, 20)
+        if (prev < 10 && combo >= 10) combo10Counted++
         comboRemaining = 3f
         val pts = value * (1 + combo / 5) * (1f + loadout.scoreBonus * 0.1f)
         score = min(Int.MAX_VALUE.toDouble(), score.toDouble() + floor(pts.toDouble())).toInt()

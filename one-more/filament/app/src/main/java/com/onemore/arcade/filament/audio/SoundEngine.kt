@@ -46,6 +46,9 @@ class SoundEngine(private val context: Context) {
     @Volatile private var echoId = 0
     @Volatile private var crateId = 0
     @Volatile private var clickId = 0
+    @Volatile private var upgradeId = 0
+    @Volatile private var caseOpenId = 0
+    @Volatile private var critId = 0
 
     @Volatile var musicEnabled: Boolean = true
     @Volatile var sfxEnabled: Boolean = true
@@ -106,6 +109,9 @@ class SoundEngine(private val context: Context) {
                 echoId = loadOrCreateWav(pool, "sfx_v2_echo.wav") { synthPulse(0.22f, 880f, 320f, 0.82f, noise = 0.12f) }
                 crateId = loadOrCreateWav(pool, "sfx_v2_crate.wav") { synthPulse(0.11f, 310f, 95f, 0.85f, noise = 0.42f) }
                 clickId = loadOrCreateWav(pool, "sfx_v2_click.wav") { synthPulse(0.025f, 980f, 540f, 0.65f, noise = 0.05f) }
+                upgradeId = loadOrCreateWav(pool, "sfx_v2_upgrade.wav") { synthChord(0.28f, floatArrayOf(392f, 523.25f, 783.99f, 1174.66f), 0.86f) }
+                caseOpenId = loadOrCreateWav(pool, "sfx_v2_case_open.wav") { synthSiren(0.45f, 220f, 920f, 0.86f) }
+                critId = loadOrCreateWav(pool, "sfx_v2_crit.wav") { synthPulse(0.08f, 1480f, 820f, 0.78f, noise = 0.08f) }
             }
         }
     }
@@ -232,12 +238,40 @@ class SoundEngine(private val context: Context) {
         return 1f - span + u * (span * 2f)
     }
 
-    fun playShot() {
+    fun playShot(pitch: Float = 1.0f, isCrit: Boolean = false) {
         if (!sfxEnabled || shotId == 0 || released) return
         val now = System.currentTimeMillis()
-        if (now - lastShotMs < 72L) return
+        if (now - lastShotMs < 62L) return
         lastShotMs = now
-        soundPool?.play(shotId, 0.34f, 0.34f, 1, 0, jitterPitch(0.07f))
+        val rate = (pitch * jitterPitch(0.06f)).coerceIn(0.55f, 1.85f)
+        soundPool?.play(shotId, 0.36f, 0.36f, 1, 0, rate)
+        if (isCrit && critId != 0) {
+            soundPool?.play(critId, 0.44f, 0.44f, 2, 0, jitterPitch(0.05f))
+        }
+    }
+
+    fun playUpgrade() {
+        if (!sfxEnabled || upgradeId == 0 || released) return
+        soundPool?.play(upgradeId, 0.78f, 0.78f, 2, 0, 1.0f)
+    }
+
+    fun playCaseOpen() {
+        if (!sfxEnabled || caseOpenId == 0 || released) return
+        soundPool?.play(caseOpenId, 0.74f, 0.74f, 2, 0, 1.0f)
+    }
+
+    fun playCaseReveal(rarityId: Int) {
+        if (!sfxEnabled || released) return
+        val id = if (rarityId >= 3) victoryId else if (rarityId >= 2) synthId else levelId
+        if (id == 0) return
+        val rate = when (rarityId) {
+            0 -> 0.92f
+            1 -> 1.02f
+            2 -> 1.08f
+            3 -> 1.05f
+            else -> 1.18f
+        }
+        soundPool?.play(id, 0.88f, 0.88f, 3, 0, rate)
     }
 
     fun playPickup(isCell: Boolean) {
