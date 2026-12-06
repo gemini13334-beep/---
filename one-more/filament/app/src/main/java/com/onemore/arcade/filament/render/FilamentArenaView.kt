@@ -98,75 +98,75 @@ class FilamentArenaController(
     )
 
     private val biomeThemes = arrayOf(
-        // 0: Forest Crossing — natural warm late-afternoon woodland sun + soft forest mist (organic, zero neon green)
+        // 0: Forest Crossing — sunlit golden-hour woodland clearing with warm sun & bright leafy ambient bounce
         BiomeTheme(
-            sky = floatArrayOf(0.15f, 0.20f, 0.17f, 1f),
-            fog = floatArrayOf(0.24f, 0.28f, 0.23f),
-            sunColor = floatArrayOf(1.0f, 0.91f, 0.76f),
-            sunIntensity = 110000f,
-            sunDir = norm3(0.56f, -0.78f, -0.36f),
-            rimColor = floatArrayOf(0.62f, 0.78f, 0.92f),
-            rimIntensity = 24000f,
-            iblSh = shBands(0.44f, 0.47f, 0.41f, 0.16f, 0.19f, 0.22f),
-            iblIntensity = 34000f,
-            exposure = 0.06f, contrast = 1.07f, saturation = 0.98f,
-            fogDist = 29f, fogDensity = 0.0085f,
-        ),
-        // 1: City Depot — warm amber late-day sun + cool slate asphalt shadow (depot-combat.png)
-        BiomeTheme(
-            sky = floatArrayOf(0.10f, 0.13f, 0.18f, 1f),
-            fog = floatArrayOf(0.18f, 0.22f, 0.28f),
-            sunColor = floatArrayOf(1.0f, 0.86f, 0.66f),
-            sunIntensity = 122000f,
-            sunDir = norm3(0.58f, -0.78f, -0.36f),
-            rimColor = floatArrayOf(0.45f, 0.72f, 1.0f),
-            rimIntensity = 32000f,
-            iblSh = shBands(0.42f, 0.48f, 0.56f, 0.22f, 0.19f, 0.15f),
-            iblIntensity = 38000f,
-            exposure = 0.16f, contrast = 1.11f, saturation = 1.08f,
-            fogDist = 28f, fogDensity = 0.011f,
-        ),
-        // 2: Solar Desert — crisp desert gold sun + warm ochre bounce
-        BiomeTheme(
-            sky = floatArrayOf(0.22f, 0.16f, 0.11f, 1f),
-            fog = floatArrayOf(0.38f, 0.28f, 0.19f),
-            sunColor = floatArrayOf(1.0f, 0.88f, 0.64f),
-            sunIntensity = 132000f,
-            sunDir = norm3(0.50f, -0.84f, -0.32f),
-            rimColor = floatArrayOf(0.95f, 0.74f, 0.52f),
-            rimIntensity = 26000f,
-            iblSh = shBands(0.62f, 0.50f, 0.36f, 0.24f, 0.18f, 0.12f),
-            iblIntensity = 39000f,
-            exposure = 0.08f, contrast = 1.10f, saturation = 1.14f,
-            fogDist = 25f, fogDensity = 0.013f,
-        ),
-        // 3: Glacial Shelf — bright arctic blue-white sun + cyan glacial rim
-        BiomeTheme(
-            sky = floatArrayOf(0.11f, 0.19f, 0.26f, 1f),
-            fog = floatArrayOf(0.22f, 0.34f, 0.44f),
-            sunColor = floatArrayOf(0.92f, 0.96f, 1.0f),
-            sunIntensity = 124000f,
-            sunDir = norm3(0.46f, -0.80f, -0.44f),
-            rimColor = floatArrayOf(0.38f, 0.82f, 1.0f),
+            sky = floatArrayOf(0.24f, 0.34f, 0.30f, 1f),
+            fog = floatArrayOf(0.32f, 0.40f, 0.34f),
+            sunColor = floatArrayOf(1.0f, 0.93f, 0.80f),
+            sunIntensity = 148000f,
+            sunDir = norm3(0.54f, -0.78f, -0.34f),
+            rimColor = floatArrayOf(0.70f, 0.86f, 1.0f),
             rimIntensity = 36000f,
-            iblSh = shBands(0.46f, 0.62f, 0.74f, 0.16f, 0.26f, 0.34f),
-            iblIntensity = 42000f,
-            exposure = 0.06f, contrast = 1.09f, saturation = 1.10f,
-            fogDist = 24f, fogDensity = 0.014f,
+            iblSh = shBands(0.68f, 0.74f, 0.64f, 0.24f, 0.28f, 0.30f),
+            iblIntensity = 58000f,
+            exposure = 0.52f, contrast = 1.06f, saturation = 1.04f,
+            fogDist = 34f, fogDensity = 0.0065f,
         ),
-        // 4: Volcano Core — ember magma rim + smoky basalt shadows + high bloom
+        // 1: City Depot — crisp late-afternoon tactical sunlight + cool steel sky fill
         BiomeTheme(
-            sky = floatArrayOf(0.14f, 0.06f, 0.05f, 1f),
-            fog = floatArrayOf(0.24f, 0.10f, 0.08f),
-            sunColor = floatArrayOf(1.0f, 0.72f, 0.44f),
-            sunIntensity = 112000f,
+            sky = floatArrayOf(0.16f, 0.21f, 0.29f, 1f),
+            fog = floatArrayOf(0.24f, 0.30f, 0.38f),
+            sunColor = floatArrayOf(1.0f, 0.90f, 0.74f),
+            sunIntensity = 145000f,
+            sunDir = norm3(0.56f, -0.78f, -0.36f),
+            rimColor = floatArrayOf(0.48f, 0.78f, 1.0f),
+            rimIntensity = 40000f,
+            iblSh = shBands(0.60f, 0.68f, 0.78f, 0.26f, 0.24f, 0.22f),
+            iblIntensity = 56000f,
+            exposure = 0.48f, contrast = 1.08f, saturation = 1.08f,
+            fogDist = 33f, fogDensity = 0.0075f,
+        ),
+        // 2: Solar Desert — bright golden sun + warm sand bounce
+        BiomeTheme(
+            sky = floatArrayOf(0.34f, 0.26f, 0.18f, 1f),
+            fog = floatArrayOf(0.48f, 0.37f, 0.26f),
+            sunColor = floatArrayOf(1.0f, 0.90f, 0.68f),
+            sunIntensity = 156000f,
+            sunDir = norm3(0.50f, -0.84f, -0.32f),
+            rimColor = floatArrayOf(1.0f, 0.80f, 0.56f),
+            rimIntensity = 36000f,
+            iblSh = shBands(0.76f, 0.64f, 0.48f, 0.28f, 0.22f, 0.16f),
+            iblIntensity = 56000f,
+            exposure = 0.40f, contrast = 1.08f, saturation = 1.12f,
+            fogDist = 32f, fogDensity = 0.0085f,
+        ),
+        // 3: Glacial Shelf — bright arctic blue-white sun + crisp glacial cyan sky
+        BiomeTheme(
+            sky = floatArrayOf(0.20f, 0.32f, 0.42f, 1f),
+            fog = floatArrayOf(0.32f, 0.46f, 0.58f),
+            sunColor = floatArrayOf(0.94f, 0.97f, 1.0f),
+            sunIntensity = 148000f,
+            sunDir = norm3(0.46f, -0.80f, -0.44f),
+            rimColor = floatArrayOf(0.46f, 0.86f, 1.0f),
+            rimIntensity = 42000f,
+            iblSh = shBands(0.64f, 0.78f, 0.90f, 0.22f, 0.32f, 0.40f),
+            iblIntensity = 60000f,
+            exposure = 0.38f, contrast = 1.07f, saturation = 1.08f,
+            fogDist = 30f, fogDensity = 0.0090f,
+        ),
+        // 4: Volcano Core — warm ember sun + atmospheric obsidian glow
+        BiomeTheme(
+            sky = floatArrayOf(0.22f, 0.11f, 0.09f, 1f),
+            fog = floatArrayOf(0.32f, 0.16f, 0.12f),
+            sunColor = floatArrayOf(1.0f, 0.78f, 0.52f),
+            sunIntensity = 142000f,
             sunDir = norm3(0.48f, -0.76f, -0.42f),
-            rimColor = floatArrayOf(1.0f, 0.34f, 0.12f),
-            rimIntensity = 48000f,
-            iblSh = shBands(0.56f, 0.28f, 0.20f, 0.32f, 0.12f, 0.08f),
-            iblIntensity = 36000f,
-            exposure = 0.15f, contrast = 1.14f, saturation = 1.16f,
-            fogDist = 22f, fogDensity = 0.016f,
+            rimColor = floatArrayOf(1.0f, 0.42f, 0.18f),
+            rimIntensity = 54000f,
+            iblSh = shBands(0.68f, 0.40f, 0.32f, 0.36f, 0.18f, 0.12f),
+            iblIntensity = 54000f,
+            exposure = 0.46f, contrast = 1.10f, saturation = 1.14f,
+            fogDist = 28f, fogDensity = 0.010f,
         ),
     )
 
@@ -585,7 +585,7 @@ class FilamentArenaController(
 
         v.bloomOptions = View.BloomOptions().apply {
             enabled = appliedQuality >= 1
-            strength = if (appliedQuality >= 2) 0.30f else 0.20f
+            strength = if (appliedQuality >= 2) 0.22f else 0.16f
             resolution = if (appliedQuality >= 2) 480 else 320
             levels = if (appliedQuality >= 2) 6 else 4
             threshold = true
@@ -704,51 +704,62 @@ class FilamentArenaController(
         }
     }
 
+    private fun heroBaseScale(model: String): Float = when (model) {
+        "hero" -> 1.30f      // CC0 Cyberpunk Character (1.36m -> 1.77m)
+        "cyborg" -> 0.46f    // MIT RobotExpressive (3.90m -> 1.79m)
+        "titan" -> 0.32f     // CC0 Mech Stan (6.12m -> 1.96m heavy titan)
+        "inferno" -> 0.38f   // CC0 Mech Mike (4.99m -> 1.90m inferno mech)
+        "ghost" -> 0.98f     // MIT Xbot exo-suit (1.80m -> 1.76m)
+        "cryo" -> 0.32f      // CC0 Cyber-Knight (5.60m -> 1.79m)
+        else -> 1.0f         // vega, fox, amber, north (1.76m)
+    }
+
     private fun renderShowcase(tm: TransformManager) {
         val hero = catalog.heroes.firstOrNull { it.id == showcaseHeroId } ?: catalog.heroes.first()
         val biome = activeBiome.coerceIn(0, 4)
 
-        // Live 3D tactical hangar pedestal + animated holographic ring + biome 3D backdrop props!
+        // Live 3D lit brushed-titanium tactical hangar bay + subtle rotating cyan ring + biome diorama
         placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
-        placeModel("hero_ring", 1, 0f, 0.03f, 0f, showcaseTime * 0.55f, 1.38f, 1f, 1.38f, tm, castShadows = false, receiveShadows = false)
+        placeModel("hero_ring", 2, 0f, 0.02f, 0f, showcaseTime * 0.55f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
 
-        // Subtle biome-themed 3D diorama silhouettes framing the hangar background
+        // Biome-themed 3D diorama props resting cleanly at deck level (Y = -0.19) behind the hero
         when (biome) {
             0 -> {
-                placeModel("tree", 4, -3.1f, -0.18f, -3.6f, 0.4f, 1.45f, 1.45f, 1.45f, tm, castShadows = true, receiveShadows = true)
-                placeModel("tree", 4, 3.2f, -0.18f, -3.9f, 2.1f, 1.65f, 1.65f, 1.65f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_0_moss_rock", 2, -2.3f, -0.16f, -2.4f, 0.6f, 1.8f, 1.1f, 1.4f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 36, -3.2f, -0.19f, -4.4f, 0.4f, 1.35f, 1.35f, 1.35f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 36, 3.3f, -0.19f, -4.7f, 2.1f, 1.50f, 1.50f, 1.50f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_0_moss_rock", 28, -2.0f, -0.19f, -2.7f, 0.6f, 1.6f, 1.0f, 1.3f, tm, castShadows = true, receiveShadows = true)
             }
             1 -> {
-                placeModel("arena_1_cargo", 2, -3.0f, -0.16f, -3.6f, 0.35f, 2.4f, 1.7f, 1.6f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_1_barrier", 2, 2.6f, -0.16f, -2.8f, -0.45f, 2.2f, 0.9f, 0.8f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_cargo", 28, -2.9f, -0.19f, -4.1f, 0.35f, 2.1f, 1.5f, 1.4f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_barrier", 28, 2.4f, -0.19f, -3.1f, -0.45f, 2.0f, 0.85f, 0.75f, tm, castShadows = true, receiveShadows = true)
             }
             2 -> {
-                placeModel("cactus", 4, -2.8f, -0.18f, -3.2f, 0.3f, 1.3f, 1.3f, 1.3f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_2_solar", 2, 3.0f, -0.16f, -3.6f, -0.4f, 2.2f, 1.6f, 1.8f, tm, castShadows = true, receiveShadows = true)
+                placeModel("cactus", 36, -2.9f, -0.19f, -3.6f, 0.3f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_2_solar", 28, 2.9f, -0.19f, -4.0f, -0.4f, 2.0f, 1.5f, 1.6f, tm, castShadows = true, receiveShadows = true)
             }
             3 -> {
-                placeModel("ice_spire", 4, -2.9f, -0.18f, -3.4f, 0.5f, 1.4f, 1.4f, 1.4f, tm, castShadows = true, receiveShadows = true)
-                placeModel("ice_spire", 4, 3.0f, -0.18f, -3.8f, 2.2f, 1.6f, 1.6f, 1.6f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, -3.0f, -0.19f, -3.8f, 0.5f, 1.3f, 1.3f, 1.3f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, 3.1f, -0.19f, -4.2f, 2.2f, 1.45f, 1.45f, 1.45f, tm, castShadows = true, receiveShadows = true)
             }
             else -> {
-                placeModel("lava_vent", 4, -2.8f, -0.18f, -3.2f, 0.6f, 1.35f, 1.35f, 1.35f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_4_basalt", 2, 2.9f, -0.16f, -3.4f, -0.5f, 2.1f, 1.8f, 1.7f, tm, castShadows = true, receiveShadows = true)
+                placeModel("lava_vent", 36, -2.9f, -0.19f, -3.6f, 0.6f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_4_basalt", 28, 2.9f, -0.19f, -3.9f, -0.5f, 1.9f, 1.6f, 1.5f, tm, castShadows = true, receiveShadows = true)
             }
         }
 
-        // Live animated 3D Hero with gentle idle sway + interactive touch rotation
-        val yaw = showcaseDragYaw + sin(showcaseTime * 0.55f) * 0.24f
-        val heroInst = placeModel(hero.model, 1, 0f, 0.02f, 0f, yaw, 1.30f, 1.30f, 1.30f, tm, castShadows = true, receiveShadows = true)
+        // Full-body animated 3D Hero centered in viewport with swipe-to-rotate!
+        val yaw = showcaseDragYaw + sin(showcaseTime * 0.50f) * 0.22f
+        val sc = heroBaseScale(hero.model) * 1.06f
+        val heroInst = placeModel(hero.model, 2, 0f, 0.0f, 0f, yaw, sc, sc, sc, tm, castShadows = true, receiveShadows = true)
         if (heroInst != null) {
-            applyHeroAnimation(heroInst, "Idle", showcaseTime)
+            applyModelAnimation(heroInst, listOf("Idle_Gun_Pointing", "Idle", "idle"), showcaseTime)
         }
 
-        // Hero framed cleanly in upper-center viewport right above the Hub bottom dock
-        val camSway = sin(showcaseTime * 0.32f) * 0.26f
+        // Camera pulled back to z=6.45 so EVERY hero fits completely head-to-boots between top header and bottom dock!
+        val camSway = sin(showcaseTime * 0.30f) * 0.28f
         camera?.lookAt(
-            camSway.toDouble(), 1.68, 4.55,
-            0.0, 0.52, 0.0,
+            camSway.toDouble(), 1.46, 6.45,
+            0.0, 0.54, 0.0,
             0.0, 1.0, 0.0
         )
     }
@@ -815,22 +826,34 @@ class FilamentArenaController(
         val playerYaw = visualYaw
         val growthScale = RunSimulation.growthScale(sim.level)
 
-        val ringPulse = (1.0f + sin(animTime * 4.5f) * 0.05f) * growthScale
-        placeModel("hero_ring", 1, px, py + 0.06f, pz, animTime * 0.8f, ringPulse, 1f, ringPulse, tm, castShadows = false, receiveShadows = false)
-
         val hasVehicle = sim.vehicleRemaining > 0f
-        val heroY = py + if (hasVehicle) 0.40f else 0.0f
-        val heroScale = (if (hasVehicle) 0.92f else 1.08f) * growthScale
+        // Expand tactical cyan ring AROUND vehicle when mounted instead of clipping underneath it!
+        val ringScale = (if (hasVehicle) 1.68f else 1.0f) * (1.0f + sin(animTime * 4.5f) * 0.04f) * growthScale
+        placeModel("hero_ring", 2, px, py + 0.06f, pz, animTime * 0.8f, ringScale, 1f, ringScale, tm, castShadows = false, receiveShadows = false)
+
+        val mountHeight = when {
+            !hasVehicle -> 0.0f
+            sim.vehicleKind == 1 -> 0.62f // hovercraft deck height
+            sim.vehicleKind == 2 -> 0.72f // tank turret hatch
+            sim.vehicleKind == 3 -> 0.85f // mech cockpit
+            else -> 0.45f                 // buggy seat
+        }
+        val heroY = py + mountHeight
+        val heroBase = heroBaseScale(sim.hero.model)
+        val heroScale = heroBase * (if (hasVehicle) 0.86f else 1.06f) * growthScale
         val heroInst = placeModel(sim.hero.model, 2, px, heroY, pz, playerYaw, heroScale, heroScale, heroScale, tm, castShadows = true, receiveShadows = true)
         if (heroInst != null) {
-            val clip = when {
-                sim.loadout.health <= 0f -> "Fall"
-                hurtAnimTimer > 0f -> "Hit"
-                moveSpeed > 0.9f -> "Run"
-                shotAnimTimer > 0f -> "Fire"
-                else -> "Idle"
+            val clips = when {
+                sim.loadout.health <= 0f -> listOf("Fall", "Death", "Dead")
+                hurtAnimTimer > 0f -> listOf("Hit", "HitRecieve")
+                hasVehicle && shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Shoot", "Idle_Gun_Pointing", "Idle")
+                hasVehicle -> listOf("Idle_Gun_Pointing", "Idle", "idle")
+                moveSpeed > 0.9f && shotAnimTimer > 0f -> listOf("Run_Shoot", "Run_swordAttack", "Running", "Run", "run")
+                moveSpeed > 0.9f -> listOf("Running", "Run", "run", "Walk", "Walking", "walk")
+                shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle")
+                else -> listOf("Idle_Gun_Pointing", "Idle", "idle")
             }
-            applyHeroAnimation(heroInst, clip, animTime)
+            applyModelAnimation(heroInst, clips, animTime, stopAtEnd = sim.loadout.health <= 0f)
         }
 
         // Active vehicle mount (0=buggy, 1=hovercraft, 2=tank, 3=mech)
@@ -841,8 +864,9 @@ class FilamentArenaController(
                 2 -> "tank"
                 else -> "mech"
             }
-            val vScale = if (sim.vehicleKind == 3) 1.32f else 1.08f
-            placeModel(vModel, 4, px, py, pz, playerYaw, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
+            val vScale = if (sim.vehicleKind == 3) 1.25f else 1.02f
+            val vYaw = atan2(sim.heading.x, sim.heading.y)
+            placeModel(vModel, 4, px, py + 0.04f, pz, vYaw, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
         }
 
         // Route Echo Decoy Hologram (with live Run animation!)
@@ -852,18 +876,18 @@ class FilamentArenaController(
             placeModel("hero_ring", 2, ep.x, ey + 0.08f, ep.y, -animTime * 2.2f, 1.15f, 1f, 1.15f, tm, castShadows = false, receiveShadows = false)
             val echoInst = placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, playerYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
             if (echoInst != null) {
-                applyHeroAnimation(echoInst, "Run", animTime)
+                applyModelAnimation(echoInst, listOf("Running", "Run", "run", "Walk"), animTime)
             }
         }
 
         // 4. Incoming Wave Portal Telegraph
         sim.incomingWave?.let { wp ->
             val wy = groundY(wp.x, wp.y)
-            val pulse = 1.6f + sin(animTime * 14f) * 0.25f
-            placeModel("vfx_ring", 20, wp.x, wy + 0.12f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
+            val pulse = 1.35f + sin(animTime * 14f) * 0.20f
+            placeModel("vfx_ring", 24, wp.x, wy + 0.10f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
         }
 
-        // 5. Enemies & Bosses + Filled Crimson Boss Danger Telegraphs
+        // 5. Rigged & Animated Enemies & Giant Battle-Mech Bosses + Crimson Danger Telegraphs
         for (e in sim.enemies) {
             val ex = e.position.x
             val ez = e.position.y
@@ -878,16 +902,23 @@ class FilamentArenaController(
                 else -> "enemy"
             }
             val scale = when (e.kind) {
-                ActorKind.Overlord, ActorKind.Crystal, ActorKind.Inferno -> 1.88f
-                ActorKind.Armored -> 1.28f
-                ActorKind.Fast -> 0.96f
-                else -> 1.04f
+                ActorKind.Overlord -> 0.48f // CC0 Mech George (6.26m -> ~3.0m towering boss!)
+                ActorKind.Crystal -> 0.58f  // CC0 Mech Leela (4.99m -> ~2.9m polar boss!)
+                ActorKind.Inferno -> 0.60f  // CC0 Mech Mike (4.99m -> ~3.0m volcanic boss!)
+                ActorKind.Armored -> 1.36f  // CC0 Heavy Gun Bot (1.28m -> ~1.74m)
+                ActorKind.Fast -> 1.38f     // CC0 Flying Gun Drone (0.84m -> ~1.16m)
+                else -> 1.34f               // CC0 Bipedal Gun Bot (0.96m -> ~1.29m)
             }
-            val bob = if (e.kind == ActorKind.Fast) kotlin.math.abs(sin(animTime * 6.0f + e.id)) * 0.28f else 0f
-            val cap = if (e.isBoss) 3 else 46
-            val placed = placeModel(modelName, cap, ex, ey + bob, ez, yaw, scale, scale, scale, tm, castShadows = true, receiveShadows = true)
-            if (placed == null) {
-                placeModel("enemy", 46, ex, ey + bob, ez, yaw, scale, scale, scale, tm, castShadows = true, receiveShadows = true)
+            val hoverOff = if (e.kind == ActorKind.Fast) 0.24f + sin(animTime * 6.0f + e.id) * 0.16f else 0f
+            val cap = if (e.isBoss) 3 else 44
+            val placed = placeModel(modelName, cap, ex, ey + hoverOff, ez, yaw, scale, scale, scale, tm, castShadows = true, receiveShadows = true)
+            if (placed != null) {
+                val clips = when {
+                    e.isBoss && e.telegraphActive -> listOf("Punch", "Kick", "Shoot", "Attack")
+                    e.isBoss -> listOf("Run", "Walk", "Idle")
+                    else -> listOf("Run", "Walk", "Shoot", "Idle")
+                }
+                applyModelAnimation(placed, clips, animTime * 1.15f + (e.id % 13) * 0.37f)
             }
 
             if (e.isBoss && e.telegraphActive) {
@@ -932,10 +963,10 @@ class FilamentArenaController(
                     placeModel("crate", 28, ix, iy, iz, (item.id * 0.7f), 0.92f, 0.92f, 0.92f, tm, castShadows = true, receiveShadows = true)
                 }
                 ActorKind.Experience -> {
-                    placeModel("xp_crystal", 44, ix, iy + 0.12f + bob, iz, animTime * 2.2f + item.id, 0.95f, 0.95f, 0.95f, tm, castShadows = false, receiveShadows = false)
+                    placeModel("xp_crystal", 48, ix, iy + 0.10f + bob * 0.6f, iz, animTime * 2.2f + item.id, 0.72f, 0.72f, 0.72f, tm, castShadows = false, receiveShadows = false)
                 }
                 ActorKind.FusionCell -> {
-                    placeModel("fusion_cell", 14, ix, iy + 0.18f + bob, iz, animTime * 2.6f + item.id, 1.15f, 1.15f, 1.15f, tm, castShadows = false, receiveShadows = false)
+                    placeModel("fusion_cell", 16, ix, iy + 0.16f + bob, iz, animTime * 2.6f + item.id, 1.05f, 1.05f, 1.05f, tm, castShadows = false, receiveShadows = false)
                 }
                 ActorKind.Vehicle -> {
                     val vModel = when (item.variant) {
@@ -944,8 +975,8 @@ class FilamentArenaController(
                         2 -> "tank"
                         else -> "mech"
                     }
-                    placeModel(vModel, 6, ix, iy + 0.06f, iz, animTime * 0.9f, 1.05f, 1.05f, 1.05f, tm, castShadows = true, receiveShadows = true)
-                    placeModel("vfx_ring", 20, ix, iy + 0.08f, iz, -animTime, 1.35f, 1f, 1.35f, tm, castShadows = false, receiveShadows = false)
+                    placeModel(vModel, 6, ix, iy + 0.06f, iz, animTime * 0.9f, 1.02f, 1.02f, 1.02f, tm, castShadows = true, receiveShadows = true)
+                    placeModel("vfx_ring", 24, ix, iy + 0.07f, iz, -animTime, 1.08f, 1f, 1.08f, tm, castShadows = false, receiveShadows = false)
                 }
                 else -> {}
             }
@@ -983,8 +1014,8 @@ class FilamentArenaController(
                     continue
                 }
                 val progress = (fx.age / fx.life).coerceIn(0f, 1f)
-                val r = 0.45f + fx.maxRadius * progress
-                placeModel("vfx_ring", 20, fx.x, fx.y + 0.12f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
+                val r = (0.35f + min(fx.maxRadius * 0.58f, 2.4f) * progress)
+                placeModel("vfx_ring", 24, fx.x, fx.y + 0.10f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
             }
         }
 
@@ -1020,20 +1051,36 @@ class FilamentArenaController(
         else -> "volcano"
     }
 
-    private fun applyHeroAnimation(inst: FilamentInstance, clipKeyword: String, timeSec: Float) {
+    private fun applyModelAnimation(
+        inst: FilamentInstance,
+        keywords: List<String>,
+        timeSec: Float,
+        stopAtEnd: Boolean = false,
+    ) {
         val animator = inst.animator
         val count = animator.animationCount
         if (count <= 0) return
-        var chosen = 0
-        for (i in 0 until count) {
-            val n = animator.getAnimationName(i)
-            if (n.contains(clipKeyword, ignoreCase = true)) {
-                chosen = i
-                break
+        var chosen = -1
+        for (kw in keywords) {
+            for (i in 0 until count) {
+                val n = animator.getAnimationName(i)
+                if (n.equals(kw, ignoreCase = true) || n.endsWith("|$kw", ignoreCase = true)) {
+                    chosen = i
+                    break
+                }
             }
+            if (chosen >= 0) break
+            for (i in 0 until count) {
+                if (animator.getAnimationName(i).contains(kw, ignoreCase = true)) {
+                    chosen = i
+                    break
+                }
+            }
+            if (chosen >= 0) break
         }
+        if (chosen < 0) chosen = 0
         val dur = animator.getAnimationDuration(chosen).coerceAtLeast(0.1f)
-        val t = if (clipKeyword == "Fall") min(timeSec, dur) else (timeSec % dur)
+        val t = if (stopAtEnd) min(timeSec, dur) else (timeSec % dur)
         animator.applyAnimation(chosen, t)
         animator.updateBoneMatrices()
     }

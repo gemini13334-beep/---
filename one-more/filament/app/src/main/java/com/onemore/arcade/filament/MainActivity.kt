@@ -348,9 +348,13 @@ class MainActivity : ComponentActivity() {
             spawnLayout = layout,
             callbacks = object : RunCallbacks {
                 override fun onShot(from: Vec2, to: Vec2, styleId: Int) {
-                    val y1 = surfaceY(from.x, from.y) + 1.15f
-                    val y2 = surfaceY(to.x, to.y) + 0.95f
-                    filament.addBeam(from.x, y1, from.y, to.x, y2, to.y, if (styleId >= 110) 1.55f else 1.0f)
+                    val dir = (to - from).normalized()
+                    val muzzleX = from.x + dir.x * 0.55f
+                    val muzzleZ = from.y + dir.y * 0.55f
+                    val mounted = (sim?.vehicleRemaining ?: 0f) > 0f
+                    val y1 = surfaceY(muzzleX, muzzleZ) + (if (mounted) 1.56f else 1.22f)
+                    val y2 = surfaceY(to.x, to.y) + 0.92f
+                    filament.addBeam(muzzleX, y1, muzzleZ, to.x, y2, to.y, if (styleId >= 110) 1.45f else 0.95f)
                     filament.aimToward(to.x - from.x, to.y - from.y)
                     sound.playShot()
                 }

@@ -235,6 +235,18 @@ def upgrade_arena_materials(biome_idx: int):
             nt.links.new(nmap.outputs["Normal"], p.inputs["Normal"])
 
 
+def normalize_vertical_pivot(ob):
+    """Shift mesh vertices so bottom rests cleanly at Z = 0.0 (glTF Y = 0.0) without sinking into ground."""
+    mesh = ob.data
+    if not mesh.vertices:
+        return
+    min_z = min(v.co.z for v in mesh.vertices)
+    if abs(min_z) > 1e-4:
+        for v in mesh.vertices:
+            v.co.z -= min_z
+        mesh.update()
+
+
 def ensure_triangulated(ob):
     """Triangulate mesh cleanly so Blender glTF exporter always writes valid MikkTSpace TANGENT attributes."""
     import bmesh
@@ -295,6 +307,7 @@ def build_all_arenas():
                     kit = ob.name.split("_", 1)[-1].lower()
                     models[kit] = ob
         for kit_name, ob in models.items():
+            normalize_vertical_pivot(ob)
             ensure_box_uvs(ob)
             ensure_triangulated(ob)
             bpy.ops.object.select_all(action="DESELECT")
@@ -574,7 +587,8 @@ def build_grounds():
                 b = a + 1
                 c = a + (grid + 1) + 1
                 d = a + (grid + 1)
-                faces.append((a, b, c, d))
+                # Counter-clockwise winding in Blender XY (since y = -wz) so normals point UP (+Z -> glTF +Y)!
+                faces.append((a, d, c, b))
 
         mesh = bpy.data.meshes.new(f"Ground_{biome}")
         mesh.from_pydata(verts, [], faces)
@@ -605,97 +619,132 @@ def build_grounds():
 
 
 def build_hub_pedestal():
-    """Sleek dark brushed titanium tactical hangar pedestal with glossy SSR-reflective floor."""
+    """Lit brushed-titanium tactical hangar platform + rear command-bay pillars for live 3D Hub."""
     clear_scene()
-    base_m = make_pbr_mat("PedestalBase", (0.07, 0.09, 0.13), metallic=0.82, roughness=0.26)
-    trim_m = make_pbr_mat("PedestalTrim", (0.90, 0.68, 0.25), metallic=0.92, roughness=0.18, emission=(0.98, 0.74, 0.28), emission_strength=1.8)
-    floor_m = make_pbr_mat("HangarFloor", (0.045, 0.06, 0.09), metallic=0.45, roughness=0.18)
+    base_m = make_pbr_mat("PedestalBase", (0.16, 0.20, 0.27), metallic=0.68, roughness=0.32)
+    step_m = make_pbr_mat("PedestalStep", (0.11, 0.14, 0.20), metallic=0.58, roughness=0.38)
+    trim_m = make_pbr_mat("PedestalTrim", (0.94, 0.72, 0.28), metallic=0.88, roughness=0.22, emission=(0.96, 0.74, 0.30), emission_strength=0.95)
+    cyan_m = make_pbr_mat("HangarCyanStrip", (0.24, 0.85, 1.0), metallic=0.2, roughness=0.20, emission=(0.24, 0.86, 1.0), emission_strength=1.15)
+    floor_m = make_pbr_mat("HangarFloor", (0.14, 0.17, 0.22), metallic=0.42, roughness=0.40)
+    pillar_m = make_pbr_mat("HangarPillar", (0.18, 0.22, 0.29), metallic=0.60, roughness=0.36)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.42, depth=0.14, location=(0, 0, -0.07))
+    # Upper hero dais
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.22, depth=0.12, location=(0, 0, -0.06))
     ped = bpy.context.object
     ped.data.materials.append(base_m)
 
-    bpy.ops.mesh.primitive_torus_add(major_radius=1.44, minor_radius=0.028, major_segments=48, minor_segments=10, location=(0, 0, 0.005))
+    # Outer stepped platform
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.95, depth=0.10, location=(0, 0, -0.14))
+    step = bpy.context.object
+    step.data.materials.append(step_m)
+
+    # Subtle gold rim around hero dais
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.24, minor_radius=0.022, major_segments=48, minor_segments=10, location=(0, 0, 0.004))
     rim = bpy.context.object
     rim.data.materials.append(trim_m)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=8.5, depth=0.04, location=(0, 0, -0.16))
+    # Outer subtle cyan bay ring
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.97, minor_radius=0.018, major_segments=48, minor_segments=8, location=(0, 0, -0.085))
+    crim = bpy.context.object
+    crim.data.materials.append(cyan_m)
+
+    # Lit hangar deck floor
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=10.5, depth=0.06, location=(0, 0, -0.22))
     fl = bpy.context.object
     fl.data.materials.append(floor_m)
 
+    # Twin angled tactical hangar bay columns framing the rear horizon (Blender +Y == glTF -Z behind hero!)
+    for sx in (-2.75, 2.75):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 4.4, 1.55))
+        col = bpy.context.object
+        col.scale = (0.55, 0.70, 3.55)
+        col.rotation_euler.z = math.radians(16 if sx < 0 else -16)
+        col.data.materials.append(pillar_m)
+
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx * 0.90, 4.02, 1.65))
+        strip = bpy.context.object
+        strip.scale = (0.07, 0.06, 2.45)
+        strip.data.materials.append(cyan_m)
+
+    # Rear overhead gantry beam
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 4.5, 3.25))
+    beam = bpy.context.object
+    beam.scale = (6.6, 0.55, 0.32)
+    beam.data.materials.append(pillar_m)
+
     bpy.ops.object.select_all(action="SELECT")
-    export_selected_glb(OUT_MODELS / "hub_pedestal.glb")
+    export_selected_glb(OUT_MODELS / "hub_pedestal.glb", export_tangents=False)
     print("Exported hub_pedestal.glb")
 
 
 def build_vfx_and_pickups():
-    # 1. XP Crystal
+    # 1. XP Crystal (crisp faceted golden shard without overblown neon bloom)
     clear_scene()
-    m = make_pbr_mat("XpCrystal", (1.0, 0.82, 0.24), metallic=0.35, roughness=0.18, emission=(1.0, 0.76, 0.16), emission_strength=2.6)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.28, location=(0, 0, 0.42))
+    m = make_pbr_mat("XpCrystal", (1.0, 0.82, 0.24), metallic=0.45, roughness=0.22, emission=(1.0, 0.74, 0.18), emission_strength=1.15)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.17, location=(0, 0, 0.34))
     ob = bpy.context.object
-    ob.scale = (0.72, 0.72, 1.45)
+    ob.scale = (0.68, 0.68, 1.38)
     ob.data.materials.append(m)
     ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "xp_crystal.glb")
+    export_selected_glb(OUT_MODELS / "xp_crystal.glb", export_tangents=False)
 
     # 2. Fusion Cell
     clear_scene()
-    core_m = make_pbr_mat("FusionCore", (0.28, 0.92, 1.0), metallic=0.1, roughness=0.12, emission=(0.24, 0.90, 1.0), emission_strength=3.6)
-    ring_m = make_pbr_mat("FusionRing", (0.96, 0.76, 0.28), metallic=0.88, roughness=0.22, emission=(0.95, 0.70, 0.20), emission_strength=0.9)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.22, location=(0, 0, 0.52))
+    core_m = make_pbr_mat("FusionCore", (0.28, 0.92, 1.0), metallic=0.15, roughness=0.14, emission=(0.24, 0.90, 1.0), emission_strength=1.9)
+    ring_m = make_pbr_mat("FusionRing", (0.96, 0.76, 0.28), metallic=0.88, roughness=0.22, emission=(0.95, 0.70, 0.20), emission_strength=0.65)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.19, location=(0, 0, 0.48))
     core = bpy.context.object
     core.data.materials.append(core_m)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.36, minor_radius=0.055, major_segments=24, minor_segments=10, location=(0, 0, 0.52))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.32, minor_radius=0.042, major_segments=24, minor_segments=10, location=(0, 0, 0.48))
     ring = bpy.context.object
     ring.rotation_euler = (math.radians(55), math.radians(25), 0)
     ring.data.materials.append(ring_m)
     bpy.ops.object.select_all(action="SELECT")
-    export_selected_glb(OUT_MODELS / "fusion_cell.glb")
+    export_selected_glb(OUT_MODELS / "fusion_cell.glb", export_tangents=False)
 
-    # 3. Hero tactical cyan ground ring
+    # 3. Hero tactical cyan ground ring (sleek & non-blinding)
     clear_scene()
-    m = make_pbr_mat("HeroRing", (0.26, 0.88, 1.0), roughness=0.2, emission=(0.26, 0.88, 1.0), emission_strength=2.2, alpha=0.78)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.82, minor_radius=0.04, major_segments=40, minor_segments=8, location=(0, 0, 0.05))
+    m = make_pbr_mat("HeroRing", (0.26, 0.88, 1.0), roughness=0.2, emission=(0.26, 0.88, 1.0), emission_strength=1.25, alpha=0.72)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.78, minor_radius=0.028, major_segments=40, minor_segments=8, location=(0, 0, 0.04))
     ob = bpy.context.object
     ob.scale = (1.0, 1.0, 0.22)
     ob.data.materials.append(m)
     ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "hero_ring.glb")
+    export_selected_glb(OUT_MODELS / "hero_ring.glb", export_tangents=False)
 
-    # 4. VFX Shockwave Ring
+    # 4. VFX Shockwave Ring (slim, sharp tactical pulse instead of huge neon halo)
     clear_scene()
-    m = make_pbr_mat("VfxRing", (1.0, 0.82, 0.36), roughness=0.15, emission=(1.0, 0.78, 0.28), emission_strength=3.2, alpha=0.84)
-    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.06, major_segments=36, minor_segments=8, location=(0, 0, 0.08))
+    m = make_pbr_mat("VfxRing", (1.0, 0.80, 0.34), roughness=0.18, emission=(1.0, 0.76, 0.26), emission_strength=1.35, alpha=0.72)
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.026, major_segments=36, minor_segments=8, location=(0, 0, 0.06))
     ob = bpy.context.object
-    ob.scale = (1.0, 1.0, 0.25)
+    ob.scale = (1.0, 1.0, 0.22)
     ob.data.materials.append(m)
     ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "vfx_ring.glb")
+    export_selected_glb(OUT_MODELS / "vfx_ring.glb", export_tangents=False)
 
     # 5. Boss Crimson Danger Zone
     clear_scene()
-    disc_m = make_pbr_mat("BossDisc", (0.95, 0.16, 0.16), roughness=0.4, emission=(0.95, 0.14, 0.14), emission_strength=1.5, alpha=0.34)
-    rim_m = make_pbr_mat("BossRim", (1.0, 0.30, 0.22), roughness=0.2, emission=(1.0, 0.26, 0.18), emission_strength=3.4, alpha=0.92)
+    disc_m = make_pbr_mat("BossDisc", (0.95, 0.16, 0.16), roughness=0.4, emission=(0.95, 0.14, 0.14), emission_strength=1.1, alpha=0.28)
+    rim_m = make_pbr_mat("BossRim", (1.0, 0.30, 0.22), roughness=0.2, emission=(1.0, 0.26, 0.18), emission_strength=1.8, alpha=0.85)
     bpy.ops.mesh.primitive_cylinder_add(vertices=36, radius=1.0, depth=0.02, location=(0, 0, 0.04))
     disc = bpy.context.object
     disc.data.materials.append(disc_m)
-    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.045, major_segments=36, minor_segments=8, location=(0, 0, 0.06))
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.035, major_segments=36, minor_segments=8, location=(0, 0, 0.06))
     rim = bpy.context.object
-    rim.scale = (1.0, 1.0, 0.3)
+    rim.scale = (1.0, 1.0, 0.28)
     rim.data.materials.append(rim_m)
     bpy.ops.object.select_all(action="SELECT")
-    export_selected_glb(OUT_MODELS / "boss_zone.glb")
+    export_selected_glb(OUT_MODELS / "boss_zone.glb", export_tangents=False)
 
-    # 6. Laser Tracer Beam
+    # 6. Laser Tracer Beam (sharp focused tactical beam)
     clear_scene()
-    m = make_pbr_mat("LaserBeam", (1.0, 0.90, 0.55), roughness=0.1, emission=(1.0, 0.84, 0.38), emission_strength=4.6)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.052, depth=1.0, location=(0, 0, 0))
+    m = make_pbr_mat("LaserBeam", (1.0, 0.92, 0.62), roughness=0.1, emission=(1.0, 0.84, 0.40), emission_strength=2.8)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.036, depth=1.0, location=(0, 0, 0))
     ob = bpy.context.object
     ob.rotation_euler.x = math.radians(90)
     ob.data.materials.append(m)
     ob.select_set(True)
-    export_selected_glb(OUT_MODELS / "vfx_beam.glb")
+    export_selected_glb(OUT_MODELS / "vfx_beam.glb", export_tangents=False)
 
     print("Exported all VFX & pickup GLBs successfully.")
 

@@ -858,7 +858,7 @@ private fun CombatHudScreen(
                                     fontSize = 12.sp,
                                 )
                                 val sub = when {
-                                    hud.vehicleKind != null -> "${hud.vehicleKind} ${hud.vehicleTimer.toInt()}с"
+                                    hud.vehicleKind != null -> "${hud.vehicleKind} ${kotlin.math.ceil(hud.vehicleTimer).toInt().coerceAtLeast(1)}с"
                                     hud.focusLabel.isNotEmpty() -> "${hud.focusLabel} · ЗАРЯД ${hud.charge}"
                                     else -> "ЗАРЯД: ${hud.charge}"
                                 }
