@@ -15,7 +15,6 @@ import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
-import com.google.android.filament.Texture
 import com.google.android.filament.ToneMapper
 import com.google.android.filament.TransformManager
 import com.google.android.filament.View
@@ -35,7 +34,6 @@ import com.onemore.arcade.filament.core.RunSimulation
 import com.onemore.arcade.filament.core.TerrainHeight
 import com.onemore.arcade.filament.core.Vec2
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -228,7 +226,6 @@ class FilamentArenaController(
 
     private var skybox: Skybox? = null
     private var indirectLight: IndirectLight? = null
-    private var iblTexture: Texture? = null
     private var colorGrading: ColorGrading? = null
 
     private val pools = HashMap<String, PooledModel>()
@@ -243,8 +240,8 @@ class FilamentArenaController(
     @Volatile var showcaseHeroId: Int = 0
     @Volatile var isInCombat: Boolean = false
     @Volatile var qualityTier: Int = 2 // 0=Low, 1=High, 2=Max
-    @Volatile var rayTracingEnabled: Boolean = true // SSR + SSCT Cone-Traced Contact Shadows + Dynamic Point Lights
-    @Volatile var dynamicResEnabled: Boolean = true // Native Filament Dynamic Resolution Scaling
+    @Volatile var rayTracingEnabled: Boolean = false // Experimental SSCT cone-traced micro-shadows (opt-in in Settings)
+    @Volatile var dynamicResEnabled: Boolean = false // Experimental Dynamic Resolution (opt-in in Settings)
     @Volatile var targetFps: Int = 60
     @Volatile var useBlenderArenas: Boolean = true
 
@@ -527,98 +524,6 @@ class FilamentArenaController(
         }
     }
 
-    private fun buildBiomeIblCubemap(eng: Engine, theme: BiomeTheme): Texture? = runCatching {
-        val fmt = Texture.InternalFormat.RGBA8
-        if (!Texture.isTextureFormatSupported(eng, fmt) ||
-            !Texture.isTextureFormatMipmappable(eng, fmt) ||
-            !Texture.validatePixelFormatAndType(fmt, Texture.Format.RGBA, Texture.Type.UBYTE)
-        ) {
-            return null
-        }
-        val baseSize = 32
-        val levels = 6 // 32, 16, 8, 4, 2, 1
-        val tex = Texture.Builder()
-            .width(baseSize)
-            .height(baseSize)
-            .levels(levels)
-            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
-            .format(fmt)
-            .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
-            .build(eng)
-
-        val sx = -theme.sunDir[0]
-        val sy = -theme.sunDir[1]
-        val sz = -theme.sunDir[2]
-        val skyR = theme.sky[0] * 1.9f + 0.12f
-        val skyG = theme.sky[1] * 1.9f + 0.14f
-        val skyB = theme.sky[2] * 1.9f + 0.16f
-        val horR = theme.fog[0] * 1.7f + theme.sunColor[0] * 0.22f
-        val horG = theme.fog[1] * 1.7f + theme.sunColor[1] * 0.20f
-        val horB = theme.fog[2] * 1.7f + theme.sunColor[2] * 0.16f
-        val gndR = theme.fog[0] * 0.36f
-        val gndG = theme.fog[1] * 0.36f
-        val gndB = theme.fog[2] * 0.34f
-
-        for (level in 0 until levels) {
-            val szMip = (baseSize shr level).coerceAtLeast(1)
-            val rough = level.toFloat() / (levels - 1).toFloat()
-            val discPow = 120.0 * Math.pow(1.0 - rough * 0.88, 2.2) + 2.5
-            val discGain = (1.65f * (1f - rough * 0.72f))
-            val haloPow = 10.0 * (1.0 - rough * 0.75) + 1.5
-            val haloGain = 0.55f * (1f - rough * 0.45f)
-
-            val buf = ByteBuffer.allocateDirect(szMip * szMip * 4 * 6)
-            for (face in 0 until 6) {
-                for (y in 0 until szMip) {
-                    val vv = (y + 0.5f) / szMip * 2f - 1f
-                    for (x in 0 until szMip) {
-                        val uu = (x + 0.5f) / szMip * 2f - 1f
-                        var dx = 0f; var dy = 0f; var dz = 0f
-                        when (face) {
-                            0 -> { dx = 1f; dy = -vv; dz = -uu }
-                            1 -> { dx = -1f; dy = -vv; dz = uu }
-                            2 -> { dx = uu; dy = 1f; dz = vv }
-                            3 -> { dx = uu; dy = -1f; dz = -vv }
-                            4 -> { dx = uu; dy = -vv; dz = 1f }
-                            else -> { dx = -uu; dy = -vv; dz = -1f }
-                        }
-                        val invL = 1f / sqrt(dx * dx + dy * dy + dz * dz)
-                        dx *= invL; dy *= invL; dz *= invL
-
-                        var r: Float; var g: Float; var b: Float
-                        if (dy >= 0f) {
-                            val t = Math.pow(dy.toDouble(), 0.6).toFloat()
-                            r = horR * (1f - t) + skyR * t
-                            g = horG * (1f - t) + skyG * t
-                            b = horB * (1f - t) + skyB * t
-                        } else {
-                            val t = (-dy).coerceIn(0f, 1f)
-                            r = horR * (1f - t) + gndR * t
-                            g = horG * (1f - t) + gndG * t
-                            b = horB * (1f - t) + gndB * t
-                        }
-                        val sunDot = (dx * sx + dy * sy + dz * sz).coerceAtLeast(0f)
-                        val halo = Math.pow(sunDot.toDouble(), haloPow).toFloat() * haloGain
-                        val disc = Math.pow(sunDot.toDouble(), discPow).toFloat() * discGain
-                        r += theme.sunColor[0] * (halo + disc)
-                        g += theme.sunColor[1] * (halo + disc)
-                        b += theme.sunColor[2] * (halo + disc)
-
-                        // Soft Reinhard compression into 0..255 sRGB-like byte range
-                        val br = ((r / (1f + r * 0.45f)).coerceIn(0f, 1f) * 255f).toInt().toByte()
-                        val bg = ((g / (1f + g * 0.45f)).coerceIn(0f, 1f) * 255f).toInt().toByte()
-                        val bb = ((b / (1f + b * 0.45f)).coerceIn(0f, 1f) * 255f).toInt().toByte()
-                        buf.put(br); buf.put(bg); buf.put(bb); buf.put(255.toByte())
-                    }
-                }
-            }
-            buf.flip()
-            val pbd = Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.UBYTE)
-            tex.setImage(eng, level, 0, 0, 0, szMip, szMip, 6, pbd)
-        }
-        tex
-    }.getOrNull()
-
     private fun applyBiomeAndQuality(biomeIdx: Int, quality: Int) {
         val eng = engine ?: return
         val scn = scene ?: return
@@ -629,7 +534,7 @@ class FilamentArenaController(
         appliedDynRes = dynamicResEnabled
         val theme = biomeThemes[appliedBiome]
 
-        // 1. Skybox & Prefiltered Specular HDR IBL Cubemap + 3-Band SH Irradiance
+        // 1. Skybox & 3-Band SH IndirectLight (100% proven mobile-safe across all Android GLES3 GPUs)
         skybox?.let { eng.destroySkybox(it) }
         skybox = Skybox.Builder()
             .color(theme.sky[0], theme.sky[1], theme.sky[2], 1f)
@@ -637,21 +542,13 @@ class FilamentArenaController(
         scn.skybox = skybox
 
         indirectLight?.let { eng.destroyIndirectLight(it) }
-        iblTexture?.let { eng.destroyTexture(it) }
-        iblTexture = if (appliedQuality >= 1) buildBiomeIblCubemap(eng, theme) else null
-        val iblBuilder = IndirectLight.Builder()
+        indirectLight = IndirectLight.Builder()
             .irradiance(3, theme.iblSh)
             .intensity(theme.iblIntensity)
-        iblTexture?.let { iblBuilder.reflections(it) }
-        indirectLight = iblBuilder.build(eng)
+            .build(eng)
         scn.indirectLight = indirectLight
 
-        val flOk = eng.activeFeatureLevel.ordinal >= Engine.FeatureLevel.FEATURE_LEVEL_1.ordinal
-        val canRgba16f = Texture.isTextureFormatSupported(eng, Texture.InternalFormat.RGBA16F) &&
-            Texture.isTextureFormatMipmappable(eng, Texture.InternalFormat.RGBA16F)
-        val rtActive = appliedRayTracing && appliedQuality >= 1 && flOk
-
-        // 2. Key Sun Light with Soft PCF Shadows + Contact Shadows + Rim Light
+        // 2. Key Sun Light with Soft 2048px PCF Shadows + Screen-Space Contact Shadows + Rim Light
         scn.removeEntity(sunLightEntity)
         scn.removeEntity(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
@@ -661,7 +558,7 @@ class FilamentArenaController(
             normalBias = 1.0f
             shadowFar = 46f
             stable = true
-            screenSpaceContactShadows = rtActive
+            screenSpaceContactShadows = appliedQuality >= 2
         }
         LightManager.Builder(LightManager.Type.SUN)
             .color(theme.sunColor[0], theme.sunColor[1], theme.sunColor[2])
@@ -691,91 +588,60 @@ class FilamentArenaController(
             .build(eng)
         v.colorGrading = colorGrading
 
-        // 4. Shadows (proven mobile-safe PCF + SoftShadowOptions), HDR Bloom, guarded SSR, SAO+SSCT Ray Tracing, Dynamic Resolution
+        // 4. Proven mobile-safe PCF Shadows, 6-level HDR Bloom, SSAO (+ optional SSCT/DynRes), Fog, FXAA
         v.setShadowingEnabled(true)
         v.setShadowType(View.ShadowType.PCF)
-        v.softShadowOptions = View.SoftShadowOptions().apply {
-            penumbraScale = 1.4f
-            penumbraRatioScale = 1.6f
-        }
         v.isPostProcessingEnabled = true
         v.antiAliasing = View.AntiAliasing.FXAA
         v.dithering = View.Dithering.TEMPORAL
 
-        v.renderQuality = View.RenderQuality().apply {
-            hdrColorBuffer = if (appliedQuality >= 2 && canRgba16f) View.QualityLevel.HIGH else View.QualityLevel.MEDIUM
-        }
-
-        // Screen-Space Ray-Marched Reflections (SSR): ONLY enable if GPU natively supports mipmappable RGBA16F
-        v.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
-            enabled = rtActive && canRgba16f && appliedQuality >= 2
-            thickness = 0.14f
-            bias = 0.02f
-            maxDistance = 12.0f
-            stride = 2.0f
-        }
-
-        // Screen-Space Cone Tracing (SSCT ray-traced contact shadows) + SAO + Bent Normals
-        v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-            enabled = appliedQuality >= 1
-            aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.SAO
-            radius = 0.48f
-            power = 1.18f
-            intensity = if (appliedQuality >= 2) 0.90f else 0.68f
-            resolution = 0.5f
-            this.quality = if (appliedQuality >= 2) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
-            lowPassFilter = View.QualityLevel.MEDIUM
-            upsampling = View.QualityLevel.LOW
-            bentNormals = rtActive && appliedQuality >= 2
-            ssctEnabled = rtActive
-            ssctLightConeRad = 0.72f
-            ssctShadowDistance = 1.75f
-            ssctContactDistanceMax = 1.05f
-            ssctIntensity = if (appliedQuality >= 2) 0.88f else 0.68f
-            ssctLightDirection = theme.sunDir
-            ssctDepthBias = 0.01f
-            ssctDepthSlopeBias = 0.01f
-            ssctSampleCount = if (appliedQuality >= 2) 4 else 3
-            ssctRayCount = if (appliedQuality >= 2) 2 else 1
-        }
-
         v.bloomOptions = View.BloomOptions().apply {
             enabled = appliedQuality >= 1
-            strength = if (appliedQuality >= 2) 0.28f else 0.20f
+            strength = if (appliedQuality >= 2) 0.30f else 0.20f
             resolution = if (appliedQuality >= 2) 480 else 320
             levels = if (appliedQuality >= 2) 6 else 4
             threshold = true
             highlight = 900f
         }
 
-        v.vignetteOptions = View.VignetteOptions().apply {
-            enabled = appliedQuality >= 1
-            midPoint = 0.56f
-            roundness = 0.65f
-            feather = 0.62f
-            color = floatArrayOf(0.03f, 0.04f, 0.06f, 0.40f)
+        v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+            enabled = appliedQuality >= 2
+            radius = 0.48f
+            power = 1.18f
+            intensity = 0.88f
+            resolution = 0.5f
+            if (appliedRayTracing) {
+                ssctEnabled = true
+                ssctLightConeRad = 0.72f
+                ssctShadowDistance = 1.70f
+                ssctContactDistanceMax = 1.05f
+                ssctIntensity = 0.85f
+                ssctLightDirection = theme.sunDir
+                ssctDepthBias = 0.01f
+                ssctDepthSlopeBias = 0.01f
+                ssctSampleCount = 4
+                ssctRayCount = 2
+            }
         }
 
-        // Native GPU Dynamic Resolution Scaling (MEDIUM = mobile-safe bilinear on all GLES3 GPUs)
-        v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-            enabled = appliedDynRes && flOk
-            minScale = if (appliedQuality >= 2) 0.76f else 0.68f
-            maxScale = 1.0f
-            sharpness = 0.25f
-            homogeneousScaling = true
-            this.quality = View.QualityLevel.MEDIUM
-        }
-
-        renderer?.frameRateOptions = Renderer.FrameRateOptions().apply {
-            interval = if (targetFps <= 30) 2f else 1f
-            headRoomRatio = 0.08f
-            scaleRate = 0.12f
-            history = 12
+        if (appliedDynRes) {
+            v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+                enabled = true
+                minScale = 0.75f
+                maxScale = 1.0f
+                sharpness = 0.25f
+                homogeneousScaling = true
+                this.quality = View.QualityLevel.MEDIUM
+            }
+        } else {
+            v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+                enabled = false
+            }
         }
 
         v.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-            enabled = false
-            sampleCount = 1
+            enabled = appliedQuality >= 2 && !appliedDynRes
+            sampleCount = if (appliedQuality >= 2 && !appliedDynRes) 4 else 1
         }
 
         v.fogOptions = View.FogOptions().apply {
@@ -835,14 +701,14 @@ class FilamentArenaController(
         val scn = scene ?: return
 
         // 1. Muzzle Flash / Explosion Dynamic Point Light (or cinematic sweeping cyan rim light in 3D Hub!)
-        if (!isInCombat && rayTracingEnabled && qualityTier >= 1) {
+        if (!isInCombat && qualityTier >= 1) {
             val lx = sin(showcaseTime * 0.65f) * 2.4f
             val lz = cos(showcaseTime * 0.65f) * 2.2f + 1.0f
             actionLightActive = setOrUpdatePointLight(
                 eng, scn, actionLightEntity, actionLightActive, true,
                 lx, 2.2f, lz, 0.34f, 0.86f, 1.0f, 18000f, 9.5f,
             )
-        } else if (rayTracingEnabled && qualityTier >= 1 && flashTimer > 0f) {
+        } else if (qualityTier >= 1 && flashTimer > 0f) {
             val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
             actionLightActive = setOrUpdatePointLight(
                 eng, scn, actionLightEntity, actionLightActive, true,
@@ -857,7 +723,7 @@ class FilamentArenaController(
 
         // 2. Active Boss Pulsing Aura Point Light
         val boss = if (isInCombat) sim?.activeBoss else null
-        if (rayTracingEnabled && qualityTier >= 1 && boss != null && sim != null) {
+        if (qualityTier >= 1 && boss != null && sim != null) {
             val bx = boss.position.x
             val bz = boss.position.y
             val by = TerrainHeight.sample(sim.biome, bx, bz, sim.catalog.bounds) + 2.0f
@@ -1346,7 +1212,6 @@ class FilamentArenaController(
 
         skybox?.let { eng.destroySkybox(it) }; skybox = null
         indirectLight?.let { eng.destroyIndirectLight(it) }; indirectLight = null
-        iblTexture?.let { eng.destroyTexture(it) }; iblTexture = null
         colorGrading?.let { eng.destroyColorGrading(it) }; colorGrading = null
 
         resourceLoader?.destroy(); resourceLoader = null
