@@ -632,24 +632,37 @@ def build_hub_pedestal():
     fl = bpy.context.object
     fl.data.materials.append(floor_m)
 
-    # Twin angled tactical hangar bay columns framing the rear horizon (Blender +Y == glTF -Z behind hero!)
-    for sx in (-2.75, 2.75):
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 4.4, 1.55))
+    # Twin angled tactical hangar bay columns placed INSIDE portrait screen frustum (x = ±1.48, Blender +Y = 4.0 -> glTF -Z)
+    for sx in (-1.48, 1.48):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 4.0, 1.35))
         col = bpy.context.object
-        col.scale = (0.55, 0.70, 3.55)
-        col.rotation_euler.z = math.radians(16 if sx < 0 else -16)
+        col.scale = (0.38, 0.52, 3.30)
+        col.rotation_euler.z = math.radians(14 if sx < 0 else -14)
         col.data.materials.append(pillar_m)
 
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx * 0.90, 4.02, 1.65))
+        # Vertical cyan tactical beacon strip facing camera
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx * 0.86, 3.68, 1.38))
         strip = bpy.context.object
-        strip.scale = (0.07, 0.06, 2.45)
+        strip.scale = (0.055, 0.05, 2.35)
         strip.data.materials.append(cyan_m)
 
-    # Rear overhead gantry beam
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 4.5, 3.25))
+    # Rear overhead gantry beam + warm gold tactical accent strip
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 4.05, 2.82))
     beam = bpy.context.object
-    beam.scale = (6.6, 0.55, 0.32)
+    beam.scale = (3.8, 0.45, 0.24)
     beam.data.materials.append(pillar_m)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 3.80, 2.72))
+    gstrip = bpy.context.object
+    gstrip.scale = (2.4, 0.05, 0.055)
+    gstrip.data.materials.append(trim_m)
+
+    # Recessed floor runway deck ribs leading forward from rear bay to hero dais
+    for rx in (-0.92, 0.92):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(rx, 2.2, -0.18))
+        rib = bpy.context.object
+        rib.scale = (0.06, 2.8, 0.025)
+        rib.data.materials.append(cyan_m)
 
     bpy.ops.object.select_all(action="SELECT")
     export_selected_glb(OUT_MODELS / "hub_pedestal.glb", export_tangents=False)

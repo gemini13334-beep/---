@@ -7,10 +7,12 @@ import android.view.Surface
 import android.view.SurfaceView
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
+import com.google.android.filament.Colors
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
@@ -49,6 +51,9 @@ data class BeamFx(
     var age: Float = 0f,
     val life: Float = 0.14f,
     val thickness: Float = 1.0f,
+    val r: Float = 1.0f,
+    val g: Float = 0.86f,
+    val b: Float = 0.44f,
 )
 
 data class RingFx(
@@ -235,6 +240,7 @@ class FilamentArenaController(
     @Volatile var qualityTier: Int = 2 // 0=Low, 1=High, 2=Max
     @Volatile var rayTracingEnabled: Boolean = false // Experimental SSCT cone-traced micro-shadows (opt-in in Settings)
     @Volatile var dynamicResEnabled: Boolean = false // Experimental Dynamic Resolution (opt-in in Settings)
+    @Volatile var cameraShakeEnabled: Boolean = true // Accessibility toggle (game-feel skill)
     @Volatile var targetFps: Int = 60
     @Volatile var useBlenderArenas: Boolean = true
 
@@ -328,6 +334,23 @@ class FilamentArenaController(
                 2 -> (if (i % 2 == 0) "cactus" else "desert") to (1.15f + rng.nextFloat() * 0.7f)
                 3 -> "ice_spire" to (1.35f + rng.nextFloat() * 0.85f)
                 else -> "lava_vent" to (1.25f + rng.nextFloat() * 0.75f)
+            }
+            list.add(DecorProp(model, x, z, yaw, scale))
+        }
+        // Subtle low non-obstructing ground flora & rock scatter across mid-arena (14..42m) so clearings feel rich
+        val midCount = if (biome == 0) 28 else 16
+        for (i in 0 until midCount) {
+            val ang = (i.toFloat() / midCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.45f
+            val rad = 14f + rng.nextFloat() * 28f
+            val x = cos(ang) * rad
+            val z = sin(ang) * rad
+            val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
+            val (model, scale) = when (biome) {
+                0 -> "rock" to (0.42f + rng.nextFloat() * 0.34f)
+                1 -> "city" to (0.45f + rng.nextFloat() * 0.28f)
+                2 -> (if (i % 3 == 0) "cactus" else "desert") to (0.55f + rng.nextFloat() * 0.35f)
+                3 -> "ice" to (0.48f + rng.nextFloat() * 0.32f)
+                else -> "rock" to (0.45f + rng.nextFloat() * 0.32f)
             }
             list.add(DecorProp(model, x, z, yaw, scale))
         }
@@ -427,18 +450,22 @@ class FilamentArenaController(
         }
     }
 
-    fun addBeam(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, thickness: Float = 1.0f) {
+    private fun parseHexRgb(hex: String): Triple<Float, Float, Float> {
+        val clean = hex.trim().removePrefix("#")
+        if (clean.length != 6) return Triple(1.0f, 0.86f, 0.44f)
+        val v = clean.toIntOrNull(16) ?: return Triple(1.0f, 0.86f, 0.44f)
+        return Triple(((v shr 16) and 0xFF) / 255f, ((v shr 8) and 0xFF) / 255f, (v and 0xFF) / 255f)
+    }
+
+    fun addBeam(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, thickness: Float = 1.0f, styleId: Int = -1) {
+        val style = catalog.shot(styleId)
+        val (r, g, b) = parseHexRgb(style.core)
         synchronized(beams) {
             if (beams.size >= 24) beams.removeAt(0)
-            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.13f, thickness))
+            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.14f, thickness, r, g, b))
         }
         shotAnimTimer = 0.24f
-        triggerRimFlash(
-            r = if (thickness > 1.2f) 0.42f else 1.0f,
-            g = if (thickness > 1.2f) 0.92f else 0.82f,
-            b = if (thickness > 1.2f) 1.0f else 0.44f,
-            life = 0.12f,
-        )
+        triggerRimFlash(r, g, b, life = 0.12f)
     }
 
     fun addRing(x: Float, y: Float, z: Float, radius: Float) {
@@ -563,10 +590,10 @@ class FilamentArenaController(
         if (lm.hasComponent(rimLightEntity)) lm.destroy(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
             mapSize = if (appliedQuality >= 2) 2048 else 1024
-            shadowCascades = if (appliedQuality >= 1) 2 else 1
-            constantBias = 0.0012f
-            normalBias = 1.0f
-            shadowFar = 46f
+            shadowCascades = if (appliedQuality >= 2) 3 else if (appliedQuality == 1) 2 else 1
+            constantBias = 0.0011f
+            normalBias = 0.95f
+            shadowFar = 38f
             stable = true
             screenSpaceContactShadows = appliedQuality >= 2
         }
@@ -601,6 +628,10 @@ class FilamentArenaController(
         // 4. Proven mobile-safe PCF Shadows, 6-level HDR Bloom, SSAO (+ optional SSCT/DynRes), Fog, FXAA
         v.setShadowingEnabled(true)
         v.setShadowType(View.ShadowType.PCF)
+        v.setSoftShadowOptions(View.SoftShadowOptions().apply {
+            penumbraScale = 1.45f
+            penumbraRatioScale = 1.45f
+        })
         v.isPostProcessingEnabled = true
         v.antiAliasing = View.AntiAliasing.FXAA
         v.dithering = View.Dithering.TEMPORAL
@@ -616,10 +647,13 @@ class FilamentArenaController(
 
         v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
             enabled = appliedQuality >= 2
-            radius = 0.48f
-            power = 1.18f
-            intensity = 0.88f
+            radius = 0.50f
+            power = 1.20f
+            intensity = 0.92f
             resolution = 0.5f
+            this.quality = View.QualityLevel.MEDIUM
+            lowPassFilter = View.QualityLevel.MEDIUM
+            upsampling = View.QualityLevel.HIGH
             if (appliedRayTracing) {
                 ssctEnabled = true
                 ssctLightConeRad = 0.72f
@@ -753,28 +787,28 @@ class FilamentArenaController(
         placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
         placeModel("hero_ring", 2, 0f, 0.02f, 0f, showcaseTime * 0.55f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
 
-        // Biome-themed 3D diorama props resting cleanly at deck level (Y = -0.19) behind the hero
+        // Biome-themed 3D diorama props positioned INSIDE the portrait phone frustum (x = ±1.25..1.65) framing the hero!
         when (biome) {
             0 -> {
-                placeModel("tree", 36, -3.2f, -0.19f, -4.4f, 0.4f, 1.35f, 1.35f, 1.35f, tm, castShadows = true, receiveShadows = true)
-                placeModel("tree", 36, 3.3f, -0.19f, -4.7f, 2.1f, 1.50f, 1.50f, 1.50f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_0_moss_rock", 28, -2.0f, -0.19f, -2.7f, 0.6f, 1.6f, 1.0f, 1.3f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 36, -1.55f, -0.19f, -4.3f, 0.4f, 1.15f, 1.15f, 1.15f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 36, 1.62f, -0.19f, -4.6f, 2.1f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_0_moss_rock", 28, -1.25f, -0.19f, -2.6f, 0.6f, 1.15f, 0.72f, 0.95f, tm, castShadows = true, receiveShadows = true)
             }
             1 -> {
-                placeModel("arena_1_cargo", 28, -2.9f, -0.19f, -4.1f, 0.35f, 2.1f, 1.5f, 1.4f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_1_barrier", 28, 2.4f, -0.19f, -3.1f, -0.45f, 2.0f, 0.85f, 0.75f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_cargo", 28, -1.52f, -0.19f, -4.3f, 0.35f, 1.55f, 1.15f, 1.05f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_barrier", 28, 1.38f, -0.19f, -3.1f, -0.45f, 1.45f, 0.68f, 0.60f, tm, castShadows = true, receiveShadows = true)
             }
             2 -> {
-                placeModel("cactus", 36, -2.9f, -0.19f, -3.6f, 0.3f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_2_solar", 28, 2.9f, -0.19f, -4.0f, -0.4f, 2.0f, 1.5f, 1.6f, tm, castShadows = true, receiveShadows = true)
+                placeModel("cactus", 36, -1.42f, -0.19f, -3.7f, 0.3f, 1.05f, 1.05f, 1.05f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_2_solar", 28, 1.48f, -0.19f, -4.2f, -0.4f, 1.45f, 1.15f, 1.20f, tm, castShadows = true, receiveShadows = true)
             }
             3 -> {
-                placeModel("ice_spire", 36, -3.0f, -0.19f, -3.8f, 0.5f, 1.3f, 1.3f, 1.3f, tm, castShadows = true, receiveShadows = true)
-                placeModel("ice_spire", 36, 3.1f, -0.19f, -4.2f, 2.2f, 1.45f, 1.45f, 1.45f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, -1.46f, -0.19f, -3.9f, 0.5f, 1.10f, 1.10f, 1.10f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, 1.50f, -0.19f, -4.3f, 2.2f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
             }
             else -> {
-                placeModel("lava_vent", 36, -2.9f, -0.19f, -3.6f, 0.6f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_4_basalt", 28, 2.9f, -0.19f, -3.9f, -0.5f, 1.9f, 1.6f, 1.5f, tm, castShadows = true, receiveShadows = true)
+                placeModel("lava_vent", 36, -1.42f, -0.19f, -3.8f, 0.6f, 1.05f, 1.05f, 1.05f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_4_basalt", 28, 1.48f, -0.19f, -4.1f, -0.5f, 1.40f, 1.25f, 1.15f, tm, castShadows = true, receiveShadows = true)
             }
         }
 
@@ -955,8 +989,12 @@ class FilamentArenaController(
                 else -> 1.12f               // CC0 Bipedal Gun Bot
             }
             val hoverOff = if (e.kind == ActorKind.Fast) 0.24f + sin(animTime * 6.0f + e.id) * 0.16f else 0f
+            // Tactile hit recoil squash-and-stretch when damaged (game-feel)
+            val hitF = (e.hitFlash / 0.16f).coerceIn(0f, 1f)
+            val sx = scale * (1f + 0.16f * hitF)
+            val sy = scale * (1f - 0.11f * hitF)
             val cap = if (e.isBoss) 3 else 44
-            val placed = placeModel(modelName, cap, ex, ey + hoverOff, ez, yaw, scale, scale, scale, tm, castShadows = true, receiveShadows = true)
+            val placed = placeModel(modelName, cap, ex, ey + hoverOff, ez, yaw, sx, sy, sx, tm, castShadows = true, receiveShadows = true)
             if (placed != null) {
                 val clips = when {
                     e.isBoss && e.telegraphActive -> listOf("Punch", "Kick", "Shoot", "Attack")
@@ -1046,7 +1084,10 @@ class FilamentArenaController(
                 val mz = (fx.z1 + fx.z2) * 0.5f
                 val yaw = atan2(dx, dz)
                 val fade = (1f - fx.age / fx.life).coerceIn(0.18f, 1f)
-                placeModel("vfx_beam", 24, mx, my, mz, yaw, fx.thickness * fade, fx.thickness * fade, len, tm, castShadows = false, receiveShadows = false)
+                val beamInst = placeModel("vfx_beam", 28, mx, my, mz, yaw, fx.thickness * fade, fx.thickness * fade, len, tm, castShadows = false, receiveShadows = false)
+                if (beamInst != null) {
+                    tintInstanceEmissive(beamInst, fx.r, fx.g, fx.b, 3.2f)
+                }
             }
         }
         synchronized(rings) {
@@ -1074,8 +1115,8 @@ class FilamentArenaController(
             camX += (px - camX) * alpha
             camZ += (pz - camZ) * alpha
         }
-        // Trauma-squared camera shake using unrelated summed sines (game-feel skill)
-        val sqShake = shakeAmp * shakeAmp
+        // Trauma-squared camera shake using unrelated summed sines (game-feel skill + accessibility toggle)
+        val sqShake = if (cameraShakeEnabled) shakeAmp * shakeAmp else 0f
         val shakeX = if (sqShake > 0.001f) (sin(shakeClock * 1.7f) + 0.5f * sin(shakeClock * 3.1f)) * sqShake * 0.42f else 0f
         val shakeZ = if (sqShake > 0.001f) (sin(shakeClock * 2.3f) + 0.5f * cos(shakeClock * 2.9f)) * sqShake * 0.42f else 0f
         val lookY = groundY(camX, camZ) + 0.85f
@@ -1088,6 +1129,19 @@ class FilamentArenaController(
             (camZ + shakeZ * 0.4f).toDouble(),
             0.0, 1.0, 0.0
         )
+    }
+
+    private fun tintInstanceEmissive(inst: FilamentInstance, r: Float, g: Float, b: Float, boost: Float) {
+        val mats = inst.materialInstances
+        for (mi in mats) {
+            val m = mi.material
+            if (m.hasParameter("baseColorFactor")) {
+                mi.setParameter("baseColorFactor", Colors.RgbaType.SRGB, r, g, b, 1f)
+            }
+            if (m.hasParameter("emissiveFactor")) {
+                mi.setParameter("emissiveFactor", MaterialInstance.FloatElement.FLOAT3, floatArrayOf(r * boost, g * boost, b * boost), 0, 1)
+            }
+        }
     }
 
     private fun biomeFallbackProp(biome: Int): String = when (biome) {

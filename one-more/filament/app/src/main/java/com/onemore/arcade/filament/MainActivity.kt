@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var qualityTier by mutableIntStateOf(2)
     private var rayTracingOn by mutableStateOf(false)
     private var dynamicResOn by mutableStateOf(false)
+    private var cameraShakeOn by mutableStateOf(true)
     private var lastCrashText by mutableStateOf<String?>(null)
     private var fpsCap by mutableIntStateOf(60)
     private var musicOn by mutableStateOf(true)
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
         qualityTier = if (prevCrash) 1 else prefs.getInt("quality", 2).coerceIn(0, 2)
         rayTracingOn = if (prefsVer < 3 || prevCrash) false else prefs.getBoolean("rayTracing", false)
         dynamicResOn = if (prefsVer < 3 || prevCrash) false else prefs.getBoolean("dynamicRes", false)
+        cameraShakeOn = prefs.getBoolean("cameraShake", true)
         fpsCap = prefs.getInt("fpsCap", 60)
         musicOn = prefs.getBoolean("music", true)
         sfxOn = prefs.getBoolean("sfx", true)
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
             qualityTier = this@MainActivity.qualityTier
             rayTracingEnabled = this@MainActivity.rayTracingOn
             dynamicResEnabled = this@MainActivity.dynamicResOn
+            cameraShakeEnabled = this@MainActivity.cameraShakeOn
             targetFps = this@MainActivity.fpsCap
             useBlenderArenas = this@MainActivity.blenderArenas
         }
@@ -180,6 +183,7 @@ class MainActivity : ComponentActivity() {
                     qualityTier = qualityTier,
                     rayTracingOn = rayTracingOn,
                     dynamicResOn = dynamicResOn,
+                    cameraShakeOn = cameraShakeOn,
                     fpsCap = fpsCap,
                     musicOn = musicOn,
                     sfxOn = sfxOn,
@@ -256,6 +260,11 @@ class MainActivity : ComponentActivity() {
                     onToggleDynamicRes = { on ->
                         dynamicResOn = on
                         filament.dynamicResEnabled = on
+                        savePrefs()
+                    },
+                    onToggleCameraShake = { on ->
+                        cameraShakeOn = on
+                        filament.cameraShakeEnabled = on
                         savePrefs()
                     },
                     onSetFpsCap = { cap ->
@@ -355,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     val mounted = (sim?.vehicleRemaining ?: 0f) > 0f
                     val y1 = surfaceY(muzzleX, muzzleZ) + (if (mounted) 1.56f else 1.22f)
                     val y2 = surfaceY(to.x, to.y) + 0.92f
-                    filament.addBeam(muzzleX, y1, muzzleZ, to.x, y2, to.y, if (styleId >= 110) 1.45f else 0.95f)
+                    filament.addBeam(muzzleX, y1, muzzleZ, to.x, y2, to.y, if (styleId >= 110) 1.45f else 0.95f, styleId)
                     filament.aimToward(to.x - from.x, to.y - from.y)
                     sound.playShot()
                 }
@@ -611,6 +620,7 @@ class MainActivity : ComponentActivity() {
             .putInt("quality", qualityTier)
             .putBoolean("rayTracing", rayTracingOn)
             .putBoolean("dynamicRes", dynamicResOn)
+            .putBoolean("cameraShake", cameraShakeOn)
             .putInt("fpsCap", fpsCap)
             .putBoolean("music", musicOn)
             .putBoolean("sfx", sfxOn)

@@ -12,8 +12,8 @@ android {
         applicationId = "com.onemore.arcade.filament"
         minSdk = 31
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.4.6-filament"
+        versionCode = 23
+        versionName = "0.4.7-filament"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

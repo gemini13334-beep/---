@@ -719,6 +719,7 @@ class Actor(
     var variant: Int = 0
 ) {
     var nextPulse: Float = 0f
+    var hitFlash: Float = 0f
     var telegraphActive: Boolean = false
     var telegraphUntil: Float = 0f
     var telegraph: BossTelegraph? = null
@@ -1233,6 +1234,7 @@ class RunSimulation(
         var nearest: Actor? = null
         val bp = BossRules.forBiome(biome)
         for (a in enemies) {
+            if (a.hitFlash > 0f) a.hitFlash = max(0f, a.hitFlash - dt)
             val target = if (!a.isBoss && echo.distracts(a.position, position, arena)) echo.position else position
             val off = target - a.position
             val dist = off.length()
@@ -1291,6 +1293,7 @@ class RunSimulation(
     private fun hitEnemy(a: Actor) {
         if (a.health <= 0f) return
         a.health -= loadout.attackDamage
+        a.hitFlash = 0.16f
         if (a.health > 0f) return
         enemies.remove(a)
         kills++
@@ -1385,9 +1388,22 @@ class RunSimulation(
             val r = catalog.abilities[i].rarity
             if (!loadout.canAddAbility(i) || offers.contains(i) ||
                 (f != RunFocus.Neutral && RunGrowth.abilityFocus(i) != f) ||
-                (level < 4 && r == 2)
+                (level < 2 && r == 2)
             ) continue
-            val w = if (r == 2) 2 else if (r == 1) 5 else 7
+            // Boost modules that complete an auto-synergy or Fusion Lab recipe with currently owned abilities!
+            val completesAuto = (i == 0 && loadout.rank(3) > 0 && loadout.rank(100) == 0) ||
+                (i == 3 && loadout.rank(0) > 0 && loadout.rank(100) == 0) ||
+                (i == 1 && loadout.rank(2) > 0 && loadout.rank(101) == 0) ||
+                (i == 2 && loadout.rank(1) > 0 && loadout.rank(101) == 0)
+            val completesRecipe = catalog.recipes.any { rec ->
+                rec.ingredients.contains(i) && rec.ingredients.any { ing -> ing != i && loadout.rank(ing) > 0 }
+            }
+            val w = when {
+                completesAuto || completesRecipe -> 14
+                r == 2 -> 5
+                r == 1 -> 6
+                else -> 7
+            }
             total += w
             if (rng.nextInt(total) < w) picked = i
         }

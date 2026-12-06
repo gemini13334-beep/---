@@ -195,6 +195,7 @@ fun OneMoreRootUi(
     qualityTier: Int,
     rayTracingOn: Boolean,
     dynamicResOn: Boolean,
+    cameraShakeOn: Boolean = true,
     fpsCap: Int,
     musicOn: Boolean,
     sfxOn: Boolean,
@@ -219,6 +220,7 @@ fun OneMoreRootUi(
     onSetQuality: (Int) -> Unit,
     onToggleRayTracing: (Boolean) -> Unit,
     onToggleDynamicRes: (Boolean) -> Unit,
+    onToggleCameraShake: (Boolean) -> Unit = {},
     onSetFpsCap: (Int) -> Unit,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
@@ -326,6 +328,7 @@ fun OneMoreRootUi(
                 qualityTier = qualityTier,
                 rayTracingOn = rayTracingOn,
                 dynamicResOn = dynamicResOn,
+                cameraShakeOn = cameraShakeOn,
                 fpsCap = fpsCap,
                 musicOn = musicOn,
                 sfxOn = sfxOn,
@@ -333,6 +336,7 @@ fun OneMoreRootUi(
                 onSetQuality = onSetQuality,
                 onToggleRayTracing = onToggleRayTracing,
                 onToggleDynamicRes = onToggleDynamicRes,
+                onToggleCameraShake = onToggleCameraShake,
                 onSetFpsCap = onSetFpsCap,
                 onToggleMusic = onToggleMusic,
                 onToggleSfx = onToggleSfx,
@@ -881,11 +885,11 @@ private fun CombatHudScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            hud.activeAbilityIcons.take(6).forEach { (abId, rank) ->
+                            hud.activeAbilityIcons.take(8).forEach { (abId, rank) ->
                                 val bmp = cache.get("hud/${abId.coerceIn(0, 15).toString().padStart(2, '0')}.webp")
                                 Box(
                                     modifier = Modifier
-                                        .size(26.dp)
+                                        .size(24.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(ObsidianGlass)
                                         .border(1.dp, GoldDim, RoundedCornerShape(6.dp)),
@@ -1440,6 +1444,7 @@ private fun SettingsOverlay(
     qualityTier: Int,
     rayTracingOn: Boolean,
     dynamicResOn: Boolean,
+    cameraShakeOn: Boolean,
     fpsCap: Int,
     musicOn: Boolean,
     sfxOn: Boolean,
@@ -1447,6 +1452,7 @@ private fun SettingsOverlay(
     onSetQuality: (Int) -> Unit,
     onToggleRayTracing: (Boolean) -> Unit,
     onToggleDynamicRes: (Boolean) -> Unit,
+    onToggleCameraShake: (Boolean) -> Unit,
     onSetFpsCap: (Int) -> Unit,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
@@ -1481,6 +1487,7 @@ private fun SettingsOverlay(
 
             SettingToggleRow("Лучи контактных теней (SSCT)", rayTracingOn, font, onToggleRayTracing)
             SettingToggleRow("Динамическое разрешение (Dynamic Res)", dynamicResOn, font, onToggleDynamicRes)
+            SettingToggleRow("Тряска камеры (отдача ударов)", cameraShakeOn, font, onToggleCameraShake)
 
             Text("ОГРАНИЧЕНИЕ КАДРОВ (FPS)", color = GoldBright, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
