@@ -64,6 +64,7 @@ class FilamentArenaController(
     private val context: Context,
     private val catalog: Catalog,
     private val onFrameStep: (dt: Float, fps: Float) -> Unit,
+    private val onFirstFramesOk: () -> Unit = {},
 ) : Choreographer.FrameCallback {
 
     companion object {
@@ -253,6 +254,9 @@ class FilamentArenaController(
     private var appliedDynRes = false
     private var cachedDecorRunId = ""
     private var cachedDecor: List<DecorPlaced> = emptyList()
+    private var renderedFrames = 0
+    private var notifiedBootOk = false
+    @Volatile var showcaseDragYaw: Float = 0f
 
     private data class DecorPlaced(
         val model: String,
@@ -359,7 +363,6 @@ class FilamentArenaController(
         attachedSurfaceView = surfaceView
 
         val eng = Engine.create()
-        eng.isAutomaticInstancingEnabled = true
         engine = eng
         renderer = eng.createRenderer()
         scene = eng.createScene()
@@ -517,24 +520,30 @@ class FilamentArenaController(
         if (ren.beginFrame(sc, frameTimeNanos)) {
             ren.render(v)
             ren.endFrame()
+            if (!notifiedBootOk && ++renderedFrames >= 3) {
+                notifiedBootOk = true
+                onFirstFramesOk()
+            }
         }
     }
 
     private fun buildBiomeIblCubemap(eng: Engine, theme: BiomeTheme): Texture? = runCatching {
         val fmt = Texture.InternalFormat.RGBA8
         if (!Texture.isTextureFormatSupported(eng, fmt) ||
+            !Texture.isTextureFormatMipmappable(eng, fmt) ||
             !Texture.validatePixelFormatAndType(fmt, Texture.Format.RGBA, Texture.Type.UBYTE)
         ) {
             return null
         }
         val baseSize = 32
-        val levels = 6 // 32, 16, 8, 4, 2, 1 — exact full mip chain
+        val levels = 6 // 32, 16, 8, 4, 2, 1
         val tex = Texture.Builder()
             .width(baseSize)
             .height(baseSize)
             .levels(levels)
             .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
             .format(fmt)
+            .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
             .build(eng)
 
         val sx = -theme.sunDir[0]
@@ -637,18 +646,22 @@ class FilamentArenaController(
         indirectLight = iblBuilder.build(eng)
         scn.indirectLight = indirectLight
 
-        // 2. Key Sun Light with Contact-Hardening DPCF/PCF Soft Shadows + Rim Light
+        val flOk = eng.activeFeatureLevel.ordinal >= Engine.FeatureLevel.FEATURE_LEVEL_1.ordinal
+        val canRgba16f = Texture.isTextureFormatSupported(eng, Texture.InternalFormat.RGBA16F) &&
+            Texture.isTextureFormatMipmappable(eng, Texture.InternalFormat.RGBA16F)
+        val rtActive = appliedRayTracing && appliedQuality >= 1 && flOk
+
+        // 2. Key Sun Light with Soft PCF Shadows + Contact Shadows + Rim Light
         scn.removeEntity(sunLightEntity)
         scn.removeEntity(rimLightEntity)
         val shadowOpts = LightManager.ShadowOptions().apply {
             mapSize = if (appliedQuality >= 2) 2048 else 1024
-            shadowCascades = if (appliedQuality >= 2) 3 else if (appliedQuality == 1) 2 else 1
+            shadowCascades = if (appliedQuality >= 1) 2 else 1
             constantBias = 0.0012f
             normalBias = 1.0f
             shadowFar = 46f
             stable = true
-            shadowBulbRadius = 0.045f
-            screenSpaceContactShadows = appliedRayTracing && appliedQuality >= 1
+            screenSpaceContactShadows = rtActive
         }
         LightManager.Builder(LightManager.Type.SUN)
             .color(theme.sunColor[0], theme.sunColor[1], theme.sunColor[2])
@@ -678,40 +691,37 @@ class FilamentArenaController(
             .build(eng)
         v.colorGrading = colorGrading
 
-        val flOk = eng.activeFeatureLevel.ordinal >= Engine.FeatureLevel.FEATURE_LEVEL_1.ordinal
-        val rtActive = appliedRayTracing && appliedQuality >= 1 && flOk
-
-        // 4. Shadows (DPCF contact-hardening on Max + SoftShadowOptions), HDR Bloom, SSR, SAO+SSCT Ray Tracing, Dynamic Resolution
+        // 4. Shadows (proven mobile-safe PCF + SoftShadowOptions), HDR Bloom, guarded SSR, SAO+SSCT Ray Tracing, Dynamic Resolution
         v.setShadowingEnabled(true)
-        v.setShadowType(if (appliedQuality >= 2 && rtActive) View.ShadowType.DPCF else View.ShadowType.PCF)
+        v.setShadowType(View.ShadowType.PCF)
         v.softShadowOptions = View.SoftShadowOptions().apply {
-            penumbraScale = 1.6f
-            penumbraRatioScale = 2.0f
+            penumbraScale = 1.4f
+            penumbraRatioScale = 1.6f
         }
         v.isPostProcessingEnabled = true
         v.antiAliasing = View.AntiAliasing.FXAA
         v.dithering = View.Dithering.TEMPORAL
 
         v.renderQuality = View.RenderQuality().apply {
-            hdrColorBuffer = if (appliedQuality >= 2) View.QualityLevel.HIGH else View.QualityLevel.MEDIUM
+            hdrColorBuffer = if (appliedQuality >= 2 && canRgba16f) View.QualityLevel.HIGH else View.QualityLevel.MEDIUM
         }
 
-        // Screen-Space Ray-Marched Reflections (SSR) — real-time reflections on wet ground, metal, glass & glacier ice!
+        // Screen-Space Ray-Marched Reflections (SSR): ONLY enable if GPU natively supports mipmappable RGBA16F
         v.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
-            enabled = rtActive
+            enabled = rtActive && canRgba16f && appliedQuality >= 2
             thickness = 0.14f
             bias = 0.02f
-            maxDistance = if (appliedQuality >= 2) 14.0f else 9.0f
-            stride = if (appliedQuality >= 2) 1.5f else 2.5f
+            maxDistance = 12.0f
+            stride = 2.0f
         }
 
         // Screen-Space Cone Tracing (SSCT ray-traced contact shadows) + SAO + Bent Normals
         v.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
             enabled = appliedQuality >= 1
             aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.SAO
-            radius = 0.50f
-            power = 1.20f
-            intensity = if (appliedQuality >= 2) 0.92f else 0.70f
+            radius = 0.48f
+            power = 1.18f
+            intensity = if (appliedQuality >= 2) 0.90f else 0.68f
             resolution = 0.5f
             this.quality = if (appliedQuality >= 2) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
             lowPassFilter = View.QualityLevel.MEDIUM
@@ -719,9 +729,9 @@ class FilamentArenaController(
             bentNormals = rtActive && appliedQuality >= 2
             ssctEnabled = rtActive
             ssctLightConeRad = 0.72f
-            ssctShadowDistance = 1.80f
-            ssctContactDistanceMax = 1.10f
-            ssctIntensity = if (appliedQuality >= 2) 0.92f else 0.70f
+            ssctShadowDistance = 1.75f
+            ssctContactDistanceMax = 1.05f
+            ssctIntensity = if (appliedQuality >= 2) 0.88f else 0.68f
             ssctLightDirection = theme.sunDir
             ssctDepthBias = 0.01f
             ssctDepthSlopeBias = 0.01f
@@ -743,13 +753,13 @@ class FilamentArenaController(
             midPoint = 0.56f
             roundness = 0.65f
             feather = 0.62f
-            color = floatArrayOf(0.03f, 0.04f, 0.06f, 0.42f)
+            color = floatArrayOf(0.03f, 0.04f, 0.06f, 0.40f)
         }
 
-        // Native GPU Dynamic Resolution Scaling (MEDIUM = mobile-safe bilinear/EASU on all GLES3 GPUs)
+        // Native GPU Dynamic Resolution Scaling (MEDIUM = mobile-safe bilinear on all GLES3 GPUs)
         v.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-            enabled = appliedDynRes
-            minScale = if (appliedQuality >= 2) 0.75f else 0.68f
+            enabled = appliedDynRes && flOk
+            minScale = if (appliedQuality >= 2) 0.76f else 0.68f
             maxScale = 1.0f
             sharpness = 0.25f
             homogeneousScaling = true
@@ -764,9 +774,8 @@ class FilamentArenaController(
         }
 
         v.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-            // MSAA 2x paired with FXAA + DynamicRes keeps edges crisp without tanking mobile fillrate alongside SSR
-            enabled = appliedQuality >= 2 && !appliedRayTracing
-            sampleCount = if (appliedQuality >= 2 && !appliedRayTracing) 4 else 1
+            enabled = false
+            sampleCount = 1
         }
 
         v.fogOptions = View.FogOptions().apply {
@@ -781,25 +790,69 @@ class FilamentArenaController(
         }
     }
 
+    private fun setOrUpdatePointLight(
+        eng: Engine,
+        scn: Scene,
+        entity: Int,
+        currentlyActive: Boolean,
+        shouldBeActive: Boolean,
+        x: Float,
+        y: Float,
+        z: Float,
+        r: Float,
+        g: Float,
+        b: Float,
+        intensity: Float,
+        falloff: Float,
+    ): Boolean {
+        val lm = eng.lightManager
+        if (shouldBeActive) {
+            if (!lm.hasComponent(entity)) {
+                LightManager.Builder(LightManager.Type.POINT)
+                    .color(r, g, b)
+                    .intensity(intensity)
+                    .position(x, y, z)
+                    .falloff(falloff)
+                    .build(eng, entity)
+            } else {
+                val li = lm.getInstance(entity)
+                if (li != 0) {
+                    lm.setColor(li, r, g, b)
+                    lm.setIntensity(li, intensity)
+                    lm.setPosition(li, x, y, z)
+                }
+            }
+            if (!currentlyActive) scn.addEntity(entity)
+            return true
+        } else {
+            if (currentlyActive) scn.removeEntity(entity)
+            return false
+        }
+    }
+
     private fun updateDynamicPointLights(sim: RunSimulation?) {
         val eng = engine ?: return
         val scn = scene ?: return
 
-        // 1. Muzzle Flash / Explosion Dynamic Point Light
-        if (rayTracingEnabled && qualityTier >= 1 && flashTimer > 0f) {
+        // 1. Muzzle Flash / Explosion Dynamic Point Light (or cinematic sweeping cyan rim light in 3D Hub!)
+        if (!isInCombat && rayTracingEnabled && qualityTier >= 1) {
+            val lx = sin(showcaseTime * 0.65f) * 2.4f
+            val lz = cos(showcaseTime * 0.65f) * 2.2f + 1.0f
+            actionLightActive = setOrUpdatePointLight(
+                eng, scn, actionLightEntity, actionLightActive, true,
+                lx, 2.2f, lz, 0.34f, 0.86f, 1.0f, 18000f, 9.5f,
+            )
+        } else if (rayTracingEnabled && qualityTier >= 1 && flashTimer > 0f) {
             val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-            if (actionLightActive) scn.removeEntity(actionLightEntity)
-            LightManager.Builder(LightManager.Type.POINT)
-                .color(flashR, flashG, flashB)
-                .intensity(flashPower * fade)
-                .position(flashX, flashY, flashZ)
-                .falloff(10.5f)
-                .build(eng, actionLightEntity)
-            scn.addEntity(actionLightEntity)
-            actionLightActive = true
-        } else if (actionLightActive) {
-            scn.removeEntity(actionLightEntity)
-            actionLightActive = false
+            actionLightActive = setOrUpdatePointLight(
+                eng, scn, actionLightEntity, actionLightActive, true,
+                flashX, flashY, flashZ, flashR, flashG, flashB, flashPower * fade, 10.5f,
+            )
+        } else {
+            actionLightActive = setOrUpdatePointLight(
+                eng, scn, actionLightEntity, actionLightActive, false,
+                0f, 0f, 0f, 1f, 1f, 1f, 0f, 10f,
+            )
         }
 
         // 2. Active Boss Pulsing Aura Point Light
@@ -809,38 +862,30 @@ class FilamentArenaController(
             val bz = boss.position.y
             val by = TerrainHeight.sample(sim.biome, bx, bz, sim.catalog.bounds) + 2.0f
             val pulse = if (boss.telegraphActive) 1.55f + 0.45f * sin(animTime * 16f) else 0.85f + 0.15f * sin(animTime * 4f)
-            if (bossLightActive) scn.removeEntity(bossLightEntity)
-            LightManager.Builder(LightManager.Type.POINT)
-                .color(1.0f, if (boss.telegraphActive) 0.18f else 0.36f, 0.16f)
-                .intensity(34000f * pulse)
-                .position(bx, by, bz)
-                .falloff(13.0f)
-                .build(eng, bossLightEntity)
-            scn.addEntity(bossLightEntity)
-            bossLightActive = true
-        } else if (bossLightActive) {
-            scn.removeEntity(bossLightEntity)
-            bossLightActive = false
+            bossLightActive = setOrUpdatePointLight(
+                eng, scn, bossLightEntity, bossLightActive, true,
+                bx, by, bz, 1.0f, if (boss.telegraphActive) 0.18f else 0.36f, 0.16f, 34000f * pulse, 13.0f,
+            )
+        } else {
+            bossLightActive = setOrUpdatePointLight(
+                eng, scn, bossLightEntity, bossLightActive, false,
+                0f, 0f, 0f, 1f, 1f, 1f, 0f, 12f,
+            )
         }
     }
 
     private fun updateScene(dt: Float) {
         val tm = engine?.transformManager ?: return
-        // Begin frame: reset pool counters & open batched C++ TransformManager transaction
+        // Begin frame: reset pool counters
         for (pool in pools.values) pool.usedThisFrame = 0
 
         val sim = simulation
         updateDynamicPointLights(sim)
 
-        tm.openLocalTransformTransaction()
-        try {
-            if (isInCombat && sim != null) {
-                renderCombat(sim, tm, dt)
-            } else {
-                renderShowcase(tm)
-            }
-        } finally {
-            tm.commitLocalTransformTransaction()
+        if (isInCombat && sim != null) {
+            renderCombat(sim, tm, dt)
+        } else {
+            renderShowcase(tm)
         }
 
         // Hide any pool instances not used this frame
@@ -856,20 +901,49 @@ class FilamentArenaController(
     }
 
     private fun renderShowcase(tm: TransformManager) {
-        val hero = catalog.heroes.getOrElse(showcaseHeroId) { catalog.heroes.first() }
-        // Sleek brushed-titanium tactical hangar pedestal
-        placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
-        placeModel("hero_ring", 1, 0f, 0.03f, 0f, showcaseTime * 0.45f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
+        val hero = catalog.heroes.firstOrNull { it.id == showcaseHeroId } ?: catalog.heroes.first()
+        val biome = activeBiome.coerceIn(0, 4)
 
-        val yaw = sin(showcaseTime * 0.55f) * 0.48f
-        val heroInst = placeModel(hero.model, 1, 0f, 0.02f, 0f, yaw, 1.24f, 1.24f, 1.24f, tm, castShadows = true, receiveShadows = true)
+        // Live 3D tactical hangar pedestal + animated holographic ring + biome 3D backdrop props!
+        placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
+        placeModel("hero_ring", 1, 0f, 0.03f, 0f, showcaseTime * 0.55f, 1.38f, 1f, 1.38f, tm, castShadows = false, receiveShadows = false)
+
+        // Subtle biome-themed 3D diorama silhouettes framing the hangar background
+        when (biome) {
+            0 -> {
+                placeModel("tree", 4, -3.1f, -0.18f, -3.6f, 0.4f, 1.45f, 1.45f, 1.45f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 4, 3.2f, -0.18f, -3.9f, 2.1f, 1.65f, 1.65f, 1.65f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_0_moss_rock", 2, -2.3f, -0.16f, -2.4f, 0.6f, 1.8f, 1.1f, 1.4f, tm, castShadows = true, receiveShadows = true)
+            }
+            1 -> {
+                placeModel("arena_1_cargo", 2, -3.0f, -0.16f, -3.6f, 0.35f, 2.4f, 1.7f, 1.6f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_barrier", 2, 2.6f, -0.16f, -2.8f, -0.45f, 2.2f, 0.9f, 0.8f, tm, castShadows = true, receiveShadows = true)
+            }
+            2 -> {
+                placeModel("cactus", 4, -2.8f, -0.18f, -3.2f, 0.3f, 1.3f, 1.3f, 1.3f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_2_solar", 2, 3.0f, -0.16f, -3.6f, -0.4f, 2.2f, 1.6f, 1.8f, tm, castShadows = true, receiveShadows = true)
+            }
+            3 -> {
+                placeModel("ice_spire", 4, -2.9f, -0.18f, -3.4f, 0.5f, 1.4f, 1.4f, 1.4f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 4, 3.0f, -0.18f, -3.8f, 2.2f, 1.6f, 1.6f, 1.6f, tm, castShadows = true, receiveShadows = true)
+            }
+            else -> {
+                placeModel("lava_vent", 4, -2.8f, -0.18f, -3.2f, 0.6f, 1.35f, 1.35f, 1.35f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_4_basalt", 2, 2.9f, -0.16f, -3.4f, -0.5f, 2.1f, 1.8f, 1.7f, tm, castShadows = true, receiveShadows = true)
+            }
+        }
+
+        // Live animated 3D Hero with gentle idle sway + interactive touch rotation
+        val yaw = showcaseDragYaw + sin(showcaseTime * 0.55f) * 0.24f
+        val heroInst = placeModel(hero.model, 1, 0f, 0.02f, 0f, yaw, 1.30f, 1.30f, 1.30f, tm, castShadows = true, receiveShadows = true)
         if (heroInst != null) {
             applyHeroAnimation(heroInst, "Idle", showcaseTime)
         }
 
-        // Frame hero cleanly in upper-center viewport above the Hub bottom dock
+        // Hero framed cleanly in upper-center viewport right above the Hub bottom dock
+        val camSway = sin(showcaseTime * 0.32f) * 0.26f
         camera?.lookAt(
-            0.0, 1.72, 4.85,
+            camSway.toDouble(), 1.68, 4.55,
             0.0, 0.52, 0.0,
             0.0, 1.0, 0.0
         )

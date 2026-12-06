@@ -90,23 +90,30 @@ class MainActivity : ComponentActivity() {
         profile = Profile.load(profileFile, catalog)
 
         val prefs = getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE)
+        val prevCrash = prefs.getBoolean("bootInProgress", false)
         selectedBiome = prefs.getInt("biome", 1).coerceIn(0, 4)
-        qualityTier = prefs.getInt("quality", 2).coerceIn(0, 2)
-        rayTracingOn = prefs.getBoolean("rayTracing", true)
-        dynamicResOn = prefs.getBoolean("dynamicRes", true)
+        qualityTier = if (prevCrash) 1 else prefs.getInt("quality", 2).coerceIn(0, 2)
+        rayTracingOn = if (prevCrash) false else prefs.getBoolean("rayTracing", true)
+        dynamicResOn = if (prevCrash) false else prefs.getBoolean("dynamicRes", true)
         fpsCap = prefs.getInt("fpsCap", 60)
         musicOn = prefs.getBoolean("music", true)
         sfxOn = prefs.getBoolean("sfx", true)
         blenderArenas = prefs.getBoolean("blenderArenas", true)
+        prefs.edit().putBoolean("bootInProgress", true).commit()
 
         sound = SoundEngine(this).apply {
             musicEnabled = musicOn
             sfxEnabled = sfxOn
         }
 
-        filament = FilamentArenaController(this, catalog) { dt, fps ->
-            stepGameLoop(dt, fps)
-        }.apply {
+        filament = FilamentArenaController(
+            context = this,
+            catalog = catalog,
+            onFrameStep = { dt, fps -> stepGameLoop(dt, fps) },
+            onFirstFramesOk = {
+                prefs.edit().putBoolean("bootInProgress", false).apply()
+            },
+        ).apply {
             activeBiome = selectedBiome
             showcaseHeroId = profile.selected
             qualityTier = this@MainActivity.qualityTier
@@ -185,6 +192,7 @@ class MainActivity : ComponentActivity() {
                         screen = target
                     },
                     onStartRun = { startRun() },
+                    onRotateShowcase = { delta -> filament.showcaseDragYaw += delta },
                     onSelectHero = { id ->
                         val h = catalog.heroes.firstOrNull { it.id == id } ?: return@OneMoreRootUi
                         if (profile.selectOrBuyHero(h)) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -208,6 +209,7 @@ fun OneMoreRootUi(
     onStartGateRun: (Int) -> Unit,
     onNavigate: (UiScreen) -> Unit,
     onStartRun: () -> Unit,
+    onRotateShowcase: (Float) -> Unit,
     onSelectHero: (Int) -> Unit,
     onBuyHero: (Int) -> Unit,
     onUpgradeStat: (Int) -> Unit,
@@ -233,45 +235,23 @@ fun OneMoreRootUi(
     val context = LocalContext.current
     val cache = remember { AssetBitmapCache(context) }
     val font = remember { cache.exoFontFamily() }
-    val selectedHero = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
-    val isVegaSelected = selectedHero.model == "vega"
-
     Box(modifier = Modifier.fillMaxSize()) {
-        // Approved full-bleed Hangar art for Vega (id 6) on Hub; all other 9 heroes show the live 3D Filament pedestal showcase
-        if (screen == UiScreen.HUB && isVegaSelected) {
-            val bg = cache.get("ui/hangar-vega.jpg")
-            if (bg != null) {
-                Image(
-                    bitmap = bg,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color(0xCC070B12),
-                                0.22f to Color(0x1E070B12),
-                                0.56f to Color(0x28070B12),
-                                0.82f to Color(0xE0070B12),
-                                1.0f to Color(0xF6070B12),
-                            )
-                        )
-                )
-            }
-        } else if (screen == UiScreen.HUB) {
-            // Subtle bottom readability gradient over live 3D Filament showcase
+        // Live 3D Filament PBR Hangar Showcase for ALL 10 heroes (including Vega!) — zero static 2D image!
+        if (screen == UiScreen.HUB) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { _, dragAmount ->
+                            onRotateShowcase(dragAmount * 0.012f)
+                        }
+                    }
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0xAA070B12),
-                            0.18f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            0.84f to Color(0xDD070B12),
+                            0.0f to Color(0xA8070B12),
+                            0.16f to Color.Transparent,
+                            0.58f to Color.Transparent,
+                            0.85f to Color(0xDC070B12),
                             1.0f to Color(0xF5070B12),
                         )
                     )
