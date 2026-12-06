@@ -239,8 +239,8 @@ object TerrainHeight {
                 val dEw1 = abs(z - 18.8)
                 val dEw2 = abs(z - 35.0)
                 val dEw3 = abs(z + 42.8)
-                val dRx = abs(abs(x) - 46.0)
-                val dRz = abs(abs(z) - 57.0)
+                val dRx = abs(abs(x) - 74.0)
+                val dRz = abs(abs(z) - 82.0)
                 max(
                     max(1.0 - smoothstep(2.45, 2.75, dNs), 1.0 - smoothstep(1.70, 1.95, dEw1)),
                     max(
@@ -266,11 +266,11 @@ object TerrainHeight {
             }
             else -> {
                 val r = hypot(x, z)
-                val lavaGate = smoothstep(6.2, 10.8, r)
+                val lavaGate = smoothstep(15.0, 20.0, r)
                 val dz = (z - 25.0) / 10.5
                 val cx = -8.5 * exp(-(dz * dz)) + 0.8 * sin(z * 0.055)
                 val cz = -2.0 - 7.5 * smoothstep(16.0, 29.0, x) + 1.2 * sin(x * 0.06) * (1.0 - smoothstep(0.0, 14.0, x))
-                val rRing = 55.0 + 3.0 * sin(3.0 * atan2(z, x) + 0.7)
+                val rRing = 86.0 + 4.0 * sin(3.0 * atan2(z, x) + 0.7)
                 max(
                     1.0 - smoothstep(1.4, 2.4, abs(x - cx)),
                     max(1.0 - smoothstep(1.3, 2.3, abs(z - cz)), 1.0 - smoothstep(1.4, 2.5, abs(r - rRing))),
@@ -292,8 +292,8 @@ object TerrainHeight {
             val dEw1 = abs(z - 18.8)
             val dEw2 = abs(z - 35.0)
             val dEw3 = abs(z + 42.8)
-            val dRx = abs(abs(x) - 46.0)
-            val dRz = abs(abs(z) - 57.0)
+            val dRx = abs(abs(x) - 74.0)
+            val dRz = abs(abs(z) - 82.0)
             max(
                 max(1.0 - smoothstep(2.20, 3.00, dNs), 1.0 - smoothstep(1.30, 2.10, dEw1)),
                 max(
@@ -319,11 +319,11 @@ object TerrainHeight {
         }
         else -> {
             val r = hypot(x, z)
-            val lavaGate = smoothstep(6.2, 10.8, r)
+            val lavaGate = smoothstep(15.0, 20.0, r)
             val dz = (z - 25.0) / 10.5
             val cx = -8.5 * exp(-(dz * dz)) + 0.8 * sin(z * 0.055)
             val cz = -2.0 - 7.5 * smoothstep(16.0, 29.0, x) + 1.2 * sin(x * 0.06) * (1.0 - smoothstep(0.0, 14.0, x))
-            val rRing = 55.0 + 3.0 * sin(3.0 * atan2(z, x) + 0.7)
+            val rRing = 86.0 + 4.0 * sin(3.0 * atan2(z, x) + 0.7)
             max(
                 1.0 - smoothstep(1.4, 4.4, abs(x - cx)),
                 max(1.0 - smoothstep(1.3, 4.3, abs(z - cz)), 1.0 - smoothstep(1.4, 4.4, abs(r - rRing))),
@@ -335,18 +335,18 @@ object TerrainHeight {
         val x = xf.toDouble()
         val z = zf.toDouble()
         val r = hypot(x, z)
-        val centerMask = smoothstep(5.5, 13.5, r)
+        val centerMask = smoothstep(14.5, 24.0, r)
         var h = when (biome) {
             0 -> {
                 val oct1 = 1.55 * sin(x * 0.042 + 0.4) * cos(z * 0.038 - 0.3)
                 val oct2 = 0.85 * sin(x * 0.065 + z * 0.052 + 1.1)
                 val oct3 = 0.42 * cos(x * 0.115 - z * 0.095)
-                val bowl = 1.10 * smoothstep(22.0, 68.0, r)
+                val bowl = 1.10 * smoothstep(28.0, 108.0, r)
                 (oct1 + oct2 + oct3 + bowl - 0.45 * pathGrade(0, x, z)) * centerMask
             }
             1 -> {
-                val blockX = smoothstep(12.0, 24.0, abs(x)) * 0.65 + smoothstep(36.0, 50.0, abs(x)) * 0.55
-                val blockZ = smoothstep(26.0, 40.0, abs(z)) * 0.45
+                val blockX = smoothstep(16.0, 32.0, abs(x)) * 0.65 + smoothstep(58.0, 82.0, abs(x)) * 0.55
+                val blockZ = smoothstep(34.0, 62.0, abs(z)) * 0.45
                 val grade = 0.22 * sin(x * 0.028) * cos(z * 0.028)
                 (blockX + blockZ + grade - 0.24 * pathGrade(1, x, z)) * centerMask
             }
@@ -366,12 +366,12 @@ object TerrainHeight {
                 val ridges = 1.55 * (sin(t) + 0.28 * sin(3.0 * t))
                 val bowls = -0.85 * (0.5 + 0.5 * cos(x * 0.062) * cos(z * 0.058))
                 val sastrugi = 0.26 * sin(x * 0.125 + z * 0.09)
-                val cirque = 1.25 * smoothstep(26.0, 70.0, r)
+                val cirque = 1.25 * smoothstep(28.0, 108.0, r)
                 (ridges + bowls + sastrugi + cirque - 0.38 * pathGrade(3, x, z)) * centerMask
             }
             else -> {
                 val ang = atan2(z, x)
-                val rim = (2.60 + 0.65 * sin(3.0 * ang + 0.5) + 0.35 * cos(5.0 * ang - 1.1)) * smoothstep(18.0, 70.0, r)
+                val rim = (2.60 + 0.65 * sin(3.0 * ang + 0.5) + 0.35 * cos(5.0 * ang - 1.1)) * smoothstep(28.0, 108.0, r)
                 val rawMesa = sin(x * 0.055 + 0.3) * cos(z * 0.052 - 0.5) + 0.45 * sin((x - z) * 0.048)
                 val mesa = 1.15 * tanh(rawMesa * 1.85)
                 val crag = 0.32 * sin(x * 0.115 + z * 0.085) * cos(x * 0.07 - z * 0.12)
@@ -1392,6 +1392,11 @@ interface RunCallbacks {
     fun onCellCollected(recipeId: Int, upgraded: Boolean)
     fun onBossTelegraph(center: Vec2) {}
     fun onBossSlammed(center: Vec2)
+    fun onBaseBeam(from: Vec2, fromY: Float, to: Vec2, hex: String, thickness: Float) {}
+    fun onBaseRing(at: Vec2, radius: Float, r: Float, g: Float, b: Float) {}
+    fun onBaseUnderAttack() {}
+    fun onBaseBuildingDestroyed(title: String, isHq: Boolean) {}
+    fun onOreDeposited(amount: Int) {}
 }
 
 class RunSimulation(
@@ -1420,6 +1425,7 @@ class RunSimulation(
     val weapon: WeaponSpec = ArsenalCatalog.byId(profile.equippedWeapon)
     val weaponLevel: Int = profile.weaponLevel(weapon.id)
     val loadout = RunLoadout(catalog, hero, profile.stats)
+    val base = BaseSystem(arena, catalog.bounds)
     val growth = RunGrowth()
     val echo = RunEcho()
     val enemies = mutableListOf<Actor>()
@@ -1471,15 +1477,30 @@ class RunSimulation(
     val activeBoss: Actor? get() = enemies.firstOrNull { it.isBoss }
 
     init {
-        position = free(Vec2.Zero, 0.43f, catalog.bounds)
+        // Spawn hero cleanly in front of the Construction Yard HQ on the flat Base Apron
+        position = free(Vec2(0f, 3.2f), 0.43f, catalog.bounds)
         val supply = spawnLayout?.spawns?.filter { it.role == 2 }.orEmpty()
-        for (i in 0 until 72) {
-            val r = if (i < 12) 16f else catalog.bounds - 1f
+        for (i in 0 until 96) {
+            val r = if (i < 16) 24f else catalog.bounds - 3f
             var loc = Vec2(range(r), range(r))
-            if (loc.lengthSquared() < 16f) loc = Vec2(loc.x + 6f, loc.y)
-            if (i >= 12 && i < 12 + supply.size) loc = supply[i - 12].point
+            if (loc.lengthSquared() < 256f) loc = Vec2(loc.x + (if (loc.x >= 0f) 16f else -16f), loc.y)
+            if (i >= 16 && i < 16 + supply.size) loc = supply[i - 16].point
             addItem(ActorKind.Crate, loc)
         }
+    }
+
+    fun fireSuperweapon(): Boolean {
+        if (finished || paused || choosing) return false
+        val target = activeBoss?.position
+            ?: enemies.minByOrNull { Vec2.distanceSquared(it.position, base.hq.position) }?.position
+            ?: position
+        return base.fireSuperweapon(
+            targetPos = target,
+            enemies = enemies,
+            onBeam = { f, fy, t, hex, th -> callbacks?.onBaseBeam(f, fy, t, hex, th) },
+            onRing = { at, rad, r, g, b -> callbacks?.onBaseRing(at, rad, r, g, b) },
+            onHitEnemy = { e, dmg -> hitEnemy(e, dmg) },
+        )
     }
 
     fun grantGrace(seconds: Float = 0.45f) {
@@ -1528,7 +1549,17 @@ class RunSimulation(
         }
         if (canSpawnBoss) spawnBoss(stage + bossesDefeated * 2)
         updateCombat(dt, stage)
-        if (loadout.health <= 0f || cleared) {
+        base.step(
+            dt = dt,
+            enemies = enemies,
+            heroPos = position,
+            heroLoadout = loadout,
+            onBeam = { f, fy, t, hex, th -> callbacks?.onBaseBeam(f, fy, t, hex, th) },
+            onRing = { at, rad, r, g, b -> callbacks?.onBaseRing(at, rad, r, g, b) },
+            onHitEnemy = { e, dmg -> hitEnemy(e, dmg) },
+            onOreDeposited = { amt -> callbacks?.onOreDeposited(amt) },
+        )
+        if (loadout.health <= 0f || !base.hq.isAlive || cleared) {
             finished = true
             return
         }
@@ -1639,7 +1670,8 @@ class RunSimulation(
         nextSpawn = max(0.32f, (1.15f - elapsed / 150f) * 0.94f.pow(min(stage, 8)))
         val pt = pickSpawn()
         if (pt == null) {
-            if (spawnLayout == null) spawnWave(stage, null) else nextSpawn = 0.25f
+            // Procedural spawn-ring fallback on expanded 224x224m maps so waves NEVER stall far from center!
+            spawnWave(stage, null)
             return
         }
         previousSpawn = pt
@@ -1712,15 +1744,46 @@ class RunSimulation(
                 a.position = clamp(if (arena == null) a.position + push else arena.move(a.position, push, 0.36f), catalog.bounds + 3f)
             }
         }
+        val raiderThreshold = if (base.assaultActiveTimer > 0f) 55 else 35
         for (a in enemies) {
             if (a.hitFlash > 0f) a.hitFlash = max(0f, a.hitFlash - dt)
-            val target = if (!a.isBoss && echo.distracts(a.position, position, arena)) echo.position else position
+            val heroDistSq = Vec2.distanceSquared(a.position, position)
+            val isRaider = !a.isBoss && (a.id % 100) < raiderThreshold && heroDistSq > 20.25f
+            val baseTargetStruct = if (isRaider || (a.isBoss && heroDistSq > 144f)) base.nearestAliveStructure(a.position) else null
+            val target = when {
+                baseTargetStruct != null -> baseTargetStruct.position
+                !a.isBoss && echo.distracts(a.position, position, arena) -> echo.position
+                else -> position
+            }
             val off = target - a.position
             val dist = off.length()
             val speed = if (a.isBoss) bp.moveSpeed else if (a.kind == ActorKind.Fast) 3.8f else if (a.kind == ActorKind.Armored) 1.3f else 2f
+            val wallSlow = base.wallSlowFactor(a.position)
             if (dist > 0.01f && !a.telegraphActive) {
-                val stride = min(dist, dt * (speed + min(elapsed / 90f, 2f)) * (1f + min(0.65f, stage * 0.065f)))
+                val stride = min(dist, dt * wallSlow * (speed + min(elapsed / 90f, 2f)) * (1f + min(0.65f, stage * 0.065f)))
                 a.position = if (arena == null) a.position + off * (stride / dist) else arena.steer(a.position, target, stride, 0.36f)
+            }
+            // Melee damage to nearest Base building / Construction Yard
+            val nearStruct = baseTargetStruct ?: base.nearestAliveStructure(a.position)
+            if (nearStruct != null && nearStruct.isAlive) {
+                val reach = if (nearStruct.isHq) 2.25f else 1.65f
+                if (Vec2.distanceSquared(a.position, nearStruct.position) <= reach * reach) {
+                    val structDps = when {
+                        a.isBoss -> 28f
+                        a.kind == ActorKind.Armored -> 18f
+                        a.kind == ActorKind.Fast -> 12f
+                        else -> 10f
+                    }
+                    base.damageStructure(
+                        b = nearStruct,
+                        amount = structDps * dt,
+                        onAlert = { callbacks?.onBaseUnderAttack() },
+                        onDestroyed = { destroyed ->
+                            callbacks?.onBaseRing(destroyed.position, if (destroyed.isHq) 5.5f else 3.0f, 1.0f, 0.30f, 0.14f)
+                            callbacks?.onBaseBuildingDestroyed(destroyed.type.title, destroyed.isHq)
+                        },
+                    )
+                }
             }
             val curDist = Vec2.distance(a.position, position)
             val vis = arena == null || !arena.blocks(a.position, position)
@@ -1734,6 +1797,21 @@ class RunSimulation(
                         callbacks?.onBossSlammed(tg.center)
                         val hitTarget = tg.contains(position) && (tg.shape == BossAttackShape.TargetedPulse || vis)
                         if (hitTarget) damage(bp.damage, stage, isHeavy = true)
+                        // Boss slam also damages any Base structure caught in telegraph!
+                        if (base.hq.isAlive && tg.contains(base.hq.position)) {
+                            base.damageStructure(base.hq, bp.damage * 2.2f, { callbacks?.onBaseUnderAttack() }) { d ->
+                                callbacks?.onBaseBuildingDestroyed(d.type.title, d.isHq)
+                            }
+                        }
+                        for (sl in base.slots) {
+                            val sb = sl.building ?: continue
+                            if (sb.isAlive && tg.contains(sb.position)) {
+                                base.damageStructure(sb, bp.damage * 2.2f, { callbacks?.onBaseUnderAttack() }) { d ->
+                                    callbacks?.onBaseRing(d.position, 3.0f, 1.0f, 0.30f, 0.14f)
+                                    callbacks?.onBaseBuildingDestroyed(d.type.title, d.isHq)
+                                }
+                            }
+                        }
                     }
                 } else if (!a.telegraphActive && elapsed >= a.nextPulse && vis && curDist <= bp.triggerRadius) {
                     val tg = BossRules.telegraph(bp, a.position, position)
@@ -1812,6 +1890,7 @@ class RunSimulation(
         echo.addKill()
         growth.registerKill(a.isBoss, a.kind == ActorKind.Armored)
         loadout.earnCharge(2)
+        base.earnOre(if (a.isBoss) 120 else if (a.kind == ActorKind.Armored) 14 else 7)
         award(if (a.isBoss) 1500 else 100)
         callbacks?.onEnemyDefeated(a.position, a.isBoss, a.kind == ActorKind.Armored)
         addItem(ActorKind.Experience, a.position)
@@ -1887,6 +1966,7 @@ class RunSimulation(
                         ) hitEnemy(enemy)
                     }
                     award(50)
+                    base.earnOre(10)
                 }
                 a.kind == ActorKind.Vehicle && dist < 1.4f -> {
                     if (arena != null && arena.blocks(a.position, position)) continue

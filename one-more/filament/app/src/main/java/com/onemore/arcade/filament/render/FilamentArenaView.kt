@@ -401,18 +401,20 @@ class FilamentArenaController(
     private fun generateBiomeDecor(biome: Int): List<DecorProp> {
         val list = ArrayList<DecorProp>()
         val rng = java.util.Random(4099L + biome * 7919L)
-        // Outer perimeter ring framing the true 72m arena boundary
-        val perimCount = if (biome == 0) 96 else 44
+        val bnd = catalog.bounds.coerceAtLeast(72f)
+        // Outer perimeter ring framing the expanded 224x224m arena boundary
+        val perimCount = if (biome == 0) 144 else 68
         for (i in 0 until perimCount) {
             val side = i % 4
             val t = ((i / 4).toFloat() / (perimCount / 4).coerceAtLeast(1)) * 2f - 1f
-            val jitter = (rng.nextFloat() - 0.5f) * 4.5f
-            val edge = 73.5f + rng.nextFloat() * 7.5f
+            val jitter = (rng.nextFloat() - 0.5f) * 5.0f
+            val edge = (bnd + 1.5f) + rng.nextFloat() * 8.5f
+            val span = bnd + 2.0f
             val (x, z) = when (side) {
-                0 -> (t * 74f + jitter) to -edge
-                1 -> (t * 74f + jitter) to edge
-                2 -> -edge to (t * 74f + jitter)
-                else -> edge to (t * 74f + jitter)
+                0 -> (t * span + jitter) to -edge
+                1 -> (t * span + jitter) to edge
+                2 -> -edge to (t * span + jitter)
+                else -> edge to (t * span + jitter)
             }
             val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
             val (model, scale) = when (biome) {
@@ -423,13 +425,15 @@ class FilamentArenaController(
                 3 -> (if (i % 2 == 0) "ice_spire" else "ice") to (1.7f + rng.nextFloat() * 1.3f)
                 else -> (if (i % 3 == 0) "lava_vent" else "volcano") to (1.6f + rng.nextFloat() * 1.2f)
             }
-            list.add(DecorProp(model, x.coerceIn(-83f, 83f), z.coerceIn(-83f, 83f), yaw, scale))
+            val lim = bnd + 12f
+            list.add(DecorProp(model, x.coerceIn(-lim, lim), z.coerceIn(-lim, lim), yaw, scale))
         }
-        // Natural woodland pine & rock scatter in outer clearing (radius 44..69m)
-        val scatterCount = if (biome == 0) 48 else 18
+        // Natural woodland pine & rock scatter across expanded outer arena (44..bounds-4m)
+        val scatterCount = if (biome == 0) 96 else 38
+        val outerSpan = (bnd - 48f).coerceAtLeast(24f)
         for (i in 0 until scatterCount) {
             val ang = (i.toFloat() / scatterCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.25f
-            val rad = 44f + rng.nextFloat() * 24f
+            val rad = 44f + rng.nextFloat() * outerSpan
             val x = cos(ang) * rad
             val z = sin(ang) * rad
             val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
@@ -442,11 +446,11 @@ class FilamentArenaController(
             }
             list.add(DecorProp(model, x, z, yaw, scale))
         }
-        // Subtle low non-obstructing ground flora & rock scatter across mid-arena (14..42m)
-        val midCount = if (biome == 0) 28 else 16
+        // Subtle low non-obstructing ground flora & rock scatter outside Command Base (18.5..44m)
+        val midCount = if (biome == 0) 32 else 18
         for (i in 0 until midCount) {
             val ang = (i.toFloat() / midCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.45f
-            val rad = 14f + rng.nextFloat() * 28f
+            val rad = 18.5f + rng.nextFloat() * 25.5f
             val x = cos(ang) * rad
             val z = sin(ang) * rad
             val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
@@ -463,8 +467,10 @@ class FilamentArenaController(
     }
 
     private fun buildBiomeFoliage(biome: Int, arena: ArenaLayout?, bounds: Float): List<FoliagePlaced> {
-        val out = ArrayList<FoliagePlaced>(760)
+        val out = ArrayList<FoliagePlaced>(1600)
         val rng = java.util.Random(9103L + biome * 6271L)
+        val lim = (bounds - 5f).coerceAtLeast(64f)
+        val baseClearSq = 14.2f * 14.2f // Keep grass/crystals strictly outside the Command Base concrete apron!
         fun gy(x: Float, z: Float): Float =
             arena?.surfaceHeight(x, z, bounds) ?: TerrainHeight.sample(biome, x, z, bounds)
         fun isFree(x: Float, z: Float, clear: Float): Boolean =
@@ -472,20 +478,18 @@ class FilamentArenaController(
 
         when (biome) {
             0 -> {
-                // FOREST CROSSING: Lush meadow grass across woodland clearings + lining dirt trails + ferns hugging obstacles!
-                val step = 4.6f
-                var gx = -68f
-                while (gx <= 68f) {
-                    var gz = -68f
-                    while (gz <= 68f) {
-                        val x = gx + (rng.nextFloat() - 0.5f) * 3.2f
-                        val z = gz + (rng.nextFloat() - 0.5f) * 3.2f
-                        if (x * x + z * z >= 20f && isFree(x, z, 1.55f)) {
+                val step = 5.0f
+                var gx = -lim
+                while (gx <= lim) {
+                    var gz = -lim
+                    while (gz <= lim) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 3.4f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 3.4f
+                        if (x * x + z * z >= baseClearSq && isFree(x, z, 1.55f)) {
                             val pw = TerrainHeight.pathWeight(0, x, z)
                             val clearing = sin(x * 0.09f) * cos(z * 0.09f) + 0.5f * sin((x - z) * 0.06f)
-                            // Avoid growing straight in the center of the worn dirt trail; lush on shoulders & meadows!
                             if (pw < 0.45f && (clearing > -0.28f || pw > 0.12f)) {
-                                val sxz = 0.86f + rng.nextFloat() * 0.36f
+                                val sxz = 0.88f + rng.nextFloat() * 0.36f
                                 val sy = 0.80f + rng.nextFloat() * 0.38f
                                 val yaw = rng.nextFloat() * (PI * 2.0).toFloat()
                                 out.add(FoliagePlaced("grass_forest", x, gy(x, z) - 0.03f, z, yaw, sxz, sy, sxz))
@@ -495,7 +499,6 @@ class FilamentArenaController(
                     }
                     gx += step
                 }
-                // Woodland ferns hugging fallen logs, mossy boulders, ranger huts & trail shoulders
                 val obstacles = arena?.obstacles.orEmpty()
                 for (obs in obstacles) {
                     val perObs = 5
@@ -504,7 +507,7 @@ class FilamentArenaController(
                         val lx = cos(ang) * (obs.width * 0.5f + 1.05f + rng.nextFloat() * 1.4f)
                         val lz = sin(ang) * (obs.depth * 0.5f + 1.05f + rng.nextFloat() * 1.4f)
                         val wp = obs.toWorld(Vec2(lx, lz))
-                        if (wp.x * wp.x + wp.y * wp.y >= 22f && isFree(wp.x, wp.y, 0.90f) && TerrainHeight.pathWeight(0, wp.x, wp.y) < 0.4f) {
+                        if (wp.x * wp.x + wp.y * wp.y >= baseClearSq && isFree(wp.x, wp.y, 0.90f) && TerrainHeight.pathWeight(0, wp.x, wp.y) < 0.4f) {
                             val s = 0.82f + rng.nextFloat() * 0.40f
                             out.add(FoliagePlaced("grass_fern", wp.x, gy(wp.x, wp.y) - 0.03f, wp.y, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
                         }
@@ -513,7 +516,6 @@ class FilamentArenaController(
             }
 
             1 -> {
-                // CITY DEPOT: Scrappy urban crack weeds ONLY along curbs, building walls & ruined edges — ZERO on clean asphalt roads!
                 val obstacles = arena?.obstacles.orEmpty()
                 for (obs in obstacles) {
                     val perObs = 4
@@ -531,22 +533,21 @@ class FilamentArenaController(
                             else -> t * obs.depth * 0.45f
                         }
                         val wp = obs.toWorld(Vec2(lx, lz))
-                        if (wp.x * wp.x + wp.y * wp.y >= 28f && isFree(wp.x, wp.y, 0.28f) && TerrainHeight.pathWeight(1, wp.x, wp.y) < 0.15f) {
+                        if (wp.x * wp.x + wp.y * wp.y >= baseClearSq && isFree(wp.x, wp.y, 0.28f) && TerrainHeight.pathWeight(1, wp.x, wp.y) < 0.15f) {
                             val s = 0.72f + rng.nextFloat() * 0.36f
                             val yaw = (obs.yaw * PI / 180.0).toFloat() + (if (side < 2) (PI * 0.5).toFloat() else 0f)
                             out.add(FoliagePlaced("grass_urban", wp.x, gy(wp.x, wp.y) - 0.03f, wp.y, yaw, s, s, s))
                         }
                     }
                 }
-                // Sparse concrete seam weeds outside asphalt lanes
-                val step = 11.5f
-                var gx = -64f
-                while (gx <= 64f) {
-                    var gz = -64f
-                    while (gz <= 64f) {
+                val step = 12.0f
+                var gx = -lim
+                while (gx <= lim) {
+                    var gz = -lim
+                    while (gz <= lim) {
                         val x = gx + (rng.nextFloat() - 0.5f) * 4.5f
                         val z = gz + (rng.nextFloat() - 0.5f) * 4.5f
-                        if (x * x + z * z >= 32f && rng.nextFloat() < 0.42f && isFree(x, z, 0.85f) && TerrainHeight.pathWeight(1, x, z) < 0.10f) {
+                        if (x * x + z * z >= baseClearSq && rng.nextFloat() < 0.42f && isFree(x, z, 0.85f) && TerrainHeight.pathWeight(1, x, z) < 0.10f) {
                             val s = 0.70f + rng.nextFloat() * 0.34f
                             out.add(FoliagePlaced("grass_urban", x, gy(x, z) - 0.03f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
                         }
@@ -557,15 +558,14 @@ class FilamentArenaController(
             }
 
             2 -> {
-                // SOLAR DESERT: Sparse dry golden-tan bunchgrass in sheltered dune troughs & around structures (ZERO lush green grass!)
-                val step = 7.4f
-                var gx = -66f
-                while (gx <= 66f) {
-                    var gz = -66f
-                    while (gz <= 66f) {
-                        val x = gx + (rng.nextFloat() - 0.5f) * 4.2f
-                        val z = gz + (rng.nextFloat() - 0.5f) * 4.2f
-                        if (x * x + z * z >= 26f && isFree(x, z, 1.35f) && TerrainHeight.pathWeight(2, x, z) < 0.35f) {
+                val step = 7.8f
+                var gx = -lim
+                while (gx <= lim) {
+                    var gz = -lim
+                    while (gz <= lim) {
+                        val x = gx + (rng.nextFloat() - 0.5f) * 4.4f
+                        val z = gz + (rng.nextFloat() - 0.5f) * 4.4f
+                        if (x * x + z * z >= baseClearSq && isFree(x, z, 1.35f) && TerrainHeight.pathWeight(2, x, z) < 0.35f) {
                             val h = TerrainHeight.sample(2, x, z, bounds)
                             if (h < 0.45f && rng.nextFloat() < 0.72f) {
                                 val s = 0.78f + rng.nextFloat() * 0.42f
@@ -579,15 +579,14 @@ class FilamentArenaController(
             }
 
             3 -> {
-                // GLACIER SHELF: ZERO GRASS — faceted arctic frost-crystal shard rosettes on ice ridges & around ice shelves!
-                val step = 9.2f
-                var gx = -66f
-                while (gx <= 66f) {
-                    var gz = -66f
-                    while (gz <= 66f) {
+                val step = 9.5f
+                var gx = -lim
+                while (gx <= lim) {
+                    var gz = -lim
+                    while (gz <= lim) {
                         val x = gx + (rng.nextFloat() - 0.5f) * 5.0f
                         val z = gz + (rng.nextFloat() - 0.5f) * 5.0f
-                        if (x * x + z * z >= 30f && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(3, x, z) < 0.40f && rng.nextFloat() < 0.65f) {
+                        if (x * x + z * z >= baseClearSq && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(3, x, z) < 0.40f && rng.nextFloat() < 0.65f) {
                             val s = 0.76f + rng.nextFloat() * 0.44f
                             out.add(FoliagePlaced("crystal_glacier", x, gy(x, z) - 0.05f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
                         }
@@ -598,15 +597,14 @@ class FilamentArenaController(
             }
 
             else -> {
-                // VOLCANO CORE: ZERO GRASS — charred basalt & glowing ember clusters along volcanic flats & magma rims!
-                val step = 9.2f
-                var gx = -66f
-                while (gx <= 66f) {
-                    var gz = -66f
-                    while (gz <= 66f) {
+                val step = 9.5f
+                var gx = -lim
+                while (gx <= lim) {
+                    var gz = -lim
+                    while (gz <= lim) {
                         val x = gx + (rng.nextFloat() - 0.5f) * 5.0f
                         val z = gz + (rng.nextFloat() - 0.5f) * 5.0f
-                        if (x * x + z * z >= 30f && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(4, x, z) < 0.30f && rng.nextFloat() < 0.65f) {
+                        if (x * x + z * z >= baseClearSq && isFree(x, z, 1.40f) && TerrainHeight.pathWeight(4, x, z) < 0.30f && rng.nextFloat() < 0.65f) {
                             val s = 0.78f + rng.nextFloat() * 0.42f
                             out.add(FoliagePlaced("ember_volcano", x, gy(x, z) - 0.05f, z, rng.nextFloat() * (PI * 2.0).toFloat(), s, s, s))
                         }
@@ -768,6 +766,20 @@ class FilamentArenaController(
         }
         shotAnimTimer = 0.24f
         triggerRimFlash(rgb[0], rgb[1], rgb[2], life = 0.12f)
+    }
+
+    fun addWorldBeam(
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        thickness: Float = 1.15f,
+        colorHex: String = "#38BDF8",
+        life: Float = 0.20f,
+    ) {
+        val rgb = cachedHexRgb(colorHex)
+        synchronized(beams) {
+            if (beams.size >= 40) beams.removeAt(0)
+            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, life, thickness, rgb[0], rgb[1], rgb[2]))
+        }
     }
 
     fun addRing(
@@ -1368,7 +1380,8 @@ class FilamentArenaController(
         if (cachedDecorRunId != sim.runId) {
             cachedDecorRunId = sim.runId
             cachedDecor = biomeDecor[biome].mapNotNull { dec ->
-                if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) null
+                if (dec.x * dec.x + dec.z * dec.z < 16.5f * 16.5f) null
+                else if (sim.arena != null && !sim.arena.isFree(Vec2(dec.x, dec.z), 2.4f)) null
                 else DecorPlaced(dec.model, dec.x, groundY(dec.x, dec.z) - 0.08f, dec.z, dec.yaw, dec.scale)
             }
             cachedFoliage = buildBiomeFoliage(biome, sim.arena, bounds)
@@ -1397,6 +1410,89 @@ class FilamentArenaController(
             val dz = f.z - fcz
             if (dx * dx + dz * dz > foliageCullSq) continue
             placeModel(f.model, 1, f.x, f.y, f.z, f.yaw, f.sx, f.sy, f.sz, tm, castShadows = false, receiveShadows = true)
+        }
+
+        // 2d. Red Alert 2 Command Base: Construction Yard HQ + 12 Tactical Slots + Golden Ore Nodes + 3D Ore Harvesters!
+        val base = sim.base
+        val baseCullSq = 44f * 44f
+        if (base.hq.isAlive) {
+            val hq = base.hq
+            val hdx = hq.position.x - pxNow
+            val hdz = hq.position.y - pzNow
+            if (hdx * hdx + hdz * hdz <= baseCullSq) {
+                val hy = groundY(hq.position.x, hq.position.y)
+                val hf = (hq.hitFlash / 0.20f).coerceIn(0f, 1f)
+                val sc = 1.0f + (hq.level - 1) * 0.08f
+                val hqSlot = placeModelSlot(
+                    hq.type.model, 1,
+                    hq.position.x, hy, hq.position.y,
+                    hq.yaw, sc * (1f + 0.08f * hf), sc * (1f - 0.06f * hf), sc * (1f + 0.08f * hf),
+                    tm, castShadows = true, receiveShadows = true,
+                )
+                if (hqSlot != null) {
+                    applyCachedAnimation(hqSlot.first, hqSlot.second, CLIP_IDLE, animTime)
+                }
+            }
+        }
+        for (slot in base.slots) {
+            val sdx = slot.position.x - pxNow
+            val sdz = slot.position.y - pzNow
+            if (sdx * sdx + sdz * sdz > baseCullSq) continue
+            val sy = groundY(slot.position.x, slot.position.y)
+            val b = slot.building
+            if (b != null && b.isAlive) {
+                val hf = (b.hitFlash / 0.20f).coerceIn(0f, 1f)
+                val sc = 1.0f + (b.level - 1) * 0.09f
+                val bSlot = placeModelSlot(
+                    b.type.model, 1,
+                    b.position.x, sy, b.position.y,
+                    b.yaw, sc * (1f + 0.10f * hf), sc * (1f - 0.08f * hf), sc * (1f + 0.10f * hf),
+                    tm, castShadows = true, receiveShadows = true,
+                )
+                if (bSlot != null) {
+                    val clip = if (b.fireAnimTimer > 0f) CLIP_SHOOT else CLIP_IDLE
+                    val t = if (b.fireAnimTimer > 0f) (0.28f - b.fireAnimTimer).coerceAtLeast(0f) else animTime + slot.index * 0.4f
+                    applyCachedAnimation(bSlot.first, bSlot.second, clip, t)
+                }
+                if (b.level >= 2) {
+                    val uRing = placeModelSlot("vfx_ring", 1, b.position.x, sy + 0.12f, b.position.y, animTime * 1.1f, 1.35f, 1f, 1.35f, tm, castShadows = false, receiveShadows = false)
+                    if (uRing != null) {
+                        if (b.level >= 3) tintPoolSlotEmissive(uRing.first, uRing.second, 0.35f, 0.92f, 1.0f, 1.9f)
+                        else tintPoolSlotEmissive(uRing.first, uRing.second, 1.0f, 0.78f, 0.24f, 1.7f)
+                    }
+                }
+            } else if (sdx * sdx + sdz * sdz <= 26f * 26f) {
+                // Subtle empty build-pad tactical ring so player can see constructible pads on the ground!
+                val pRing = placeModelSlot("vfx_ring", 1, slot.position.x, sy + 0.10f, slot.position.y, animTime * 0.35f, 0.96f, 1f, 0.96f, tm, castShadows = false, receiveShadows = false)
+                if (pRing != null) {
+                    if (slot.isInner) tintPoolSlotEmissive(pRing.first, pRing.second, 0.22f, 0.80f, 1.0f, 0.85f)
+                    else tintPoolSlotEmissive(pRing.first, pRing.second, 0.92f, 0.72f, 0.22f, 0.85f)
+                }
+            }
+        }
+        // Golden Ore Crystal Fields
+        for (i in base.oreNodes.indices) {
+            val np = base.oreNodes[i]
+            val ndx = np.x - pxNow
+            val ndz = np.y - pzNow
+            if (ndx * ndx + ndz * ndz > baseCullSq) continue
+            val ny = groundY(np.x, np.y)
+            val oSlot = placeModelSlot("ore_node", 1, np.x, ny, np.y, i * 1.1f, 1.15f, 1.15f, 1.15f, tm, castShadows = true, receiveShadows = true)
+            if (oSlot != null) {
+                applyCachedAnimation(oSlot.first, oSlot.second, CLIP_IDLE, animTime + i * 0.7f)
+            }
+        }
+        // Automated 3D Ore Harvesters
+        for (h in base.harvesters) {
+            val hdx = h.position.x - pxNow
+            val hdz = h.position.y - pzNow
+            if (hdx * hdx + hdz * hdz > baseCullSq) continue
+            val hy = groundY(h.position.x, h.position.y)
+            val hYaw = atan2(h.heading.x, h.heading.y)
+            val hSlot = placeModelSlot("bld_harvester", 1, h.position.x, hy + 0.04f, h.position.y, hYaw, 1.10f, 1.10f, 1.10f, tm, castShadows = true, receiveShadows = true)
+            if (hSlot != null) {
+                applyCachedAnimation(hSlot.first, hSlot.second, CLIP_IDLE, animTime * 1.5f)
+            }
         }
 
         // 3. Hero + Hero-Accented Tactical Ring + Route Echo Hologram + Active Vehicle Mount
@@ -1908,8 +2004,12 @@ class FilamentArenaController(
                 modelKey == "forest" || modelKey == "city" || modelKey == "desert" ||
                 modelKey == "ice" || modelKey == "volcano" -> 36
             modelKey == "hero_ring" -> 2
-            modelKey == "vfx_ring" -> 24
-            modelKey == "vfx_beam" -> 28
+            modelKey == "vfx_ring" -> 40
+            modelKey == "vfx_beam" -> 42
+            modelKey == "bld_conyard" -> 1
+            modelKey == "bld_power" || modelKey == "bld_refinery" || modelKey == "bld_repair" ||
+                modelKey == "bld_radar" || modelKey == "bld_harvester" || modelKey == "ore_node" -> 4
+            modelKey == "bld_pillbox" || modelKey == "bld_tesla" || modelKey == "bld_prism" || modelKey == "bld_wall" -> 8
             modelKey == "boss_zone" || modelKey == "boss_zone_rect" || modelKey == "boss_zone_ring" -> 8
             modelKey == "crate" -> 32
             modelKey == "xp_crystal" -> 48

@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onemore.arcade.filament.core.AbilitySpec
 import com.onemore.arcade.filament.core.ArsenalCatalog
+import com.onemore.arcade.filament.core.BaseBuildingType
 import com.onemore.arcade.filament.core.BattlePassCatalog
 import com.onemore.arcade.filament.core.CaseDropResult
 import com.onemore.arcade.filament.core.Catalog
@@ -112,7 +113,7 @@ private val TextSub = Color(0xFF9FB0C7)
 private val BorderSubtle = Color(0xFF2A3950)
 
 enum class UiScreen {
-    HUB, COMBAT, HEROES, ARSENAL, CASES, BATTLEPASS, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, RESULTS
+    HUB, COMBAT, HEROES, ARSENAL, CASES, BATTLEPASS, AWAKENING, GATES, SETTINGS, PAUSE, OFFERS, SYNTH, BASE_BUILD, RESULTS
 }
 
 data class MinimapBlip(
@@ -169,6 +170,17 @@ data class HudSnapshot(
     val modeLabel: String = "БЕСК.",
     val focusLabel: String = "",
     val toast: String = "",
+    val baseOre: Int = 160,
+    val baseHqHp: Float = 1200f,
+    val baseHqMaxHp: Float = 1200f,
+    val basePowerProd: Int = 15,
+    val basePowerUsed: Int = 0,
+    val baseLowPower: Boolean = false,
+    val baseUnderAttack: Boolean = false,
+    val baseHasRadar: Boolean = false,
+    val baseSuperCharge: Float = 0f,
+    val baseSuperReady: Boolean = false,
+    val baseBuildingsCount: Int = 0,
     val minimap: MinimapSnapshot = MinimapSnapshot(),
 )
 
@@ -232,6 +244,12 @@ fun OneMoreRootUi(
     onOpenCase: (Int) -> Unit = {},
     onClaimBpTier: (Int) -> Unit = {},
     onClaimBpMission: (Int) -> Unit = {},
+    onQuickBuildBase: (BaseBuildingType) -> Unit = {},
+    onUpgradeBaseSlot: (Int) -> Unit = {},
+    onRepairBaseSlot: (Int) -> Unit = {},
+    onRepairAllBase: () -> Unit = {},
+    onSellBaseSlot: (Int) -> Unit = {},
+    onFireSuperweapon: () -> Unit = {},
     onSelectBiome: (Int) -> Unit,
     onSelectMode: (Int) -> Unit,
     onSelectGate: (Int) -> Unit,
@@ -315,6 +333,8 @@ fun OneMoreRootUi(
                 onJoystick = onJoystick,
                 onPause = onPause,
                 onOpenSynth = { onNavigate(UiScreen.SYNTH) },
+                onOpenBaseBuild = { onNavigate(UiScreen.BASE_BUILD) },
+                onFireSuperweapon = onFireSuperweapon,
                 onTriggerEcho = onTriggerEcho,
             )
 
@@ -440,6 +460,18 @@ fun OneMoreRootUi(
                 font = font,
                 onCraft = onCraftSynth,
                 onClose = { if (simulation != null) onResume() else onNavigate(UiScreen.HUB) },
+            )
+
+            UiScreen.BASE_BUILD -> BaseBuildOverlay(
+                stateVersion = ver,
+                simulation = simulation,
+                font = font,
+                onQuickBuild = onQuickBuildBase,
+                onUpgradeSlot = onUpgradeBaseSlot,
+                onRepairSlot = onRepairBaseSlot,
+                onRepairAll = onRepairAllBase,
+                onSellSlot = onSellBaseSlot,
+                onClose = onResume,
             )
 
             UiScreen.RESULTS -> ResultsOverlay(
@@ -774,6 +806,8 @@ private fun CombatHudScreen(
     onJoystick: (Float, Float) -> Unit,
     onPause: () -> Unit,
     onOpenSynth: () -> Unit,
+    onOpenBaseBuild: () -> Unit,
+    onFireSuperweapon: () -> Unit,
     onTriggerEcho: () -> Unit,
 ) {
     val hero = catalog.heroes.firstOrNull { it.id == profile.selected } ?: catalog.heroes.first()
@@ -1082,6 +1116,68 @@ private fun CombatHudScreen(
                         }
                     }
 
+                    // Red Alert 2 Base Status Mini-Strip (HQ HP, Ore $, Power Grid!)
+                    val hqFrac = (hud.baseHqHp / max(1f, hud.baseHqMaxHp)).coerceIn(0f, 1f)
+                    Surface(
+                        color = if (hud.baseUnderAttack) Color(0xE82D0D14) else ObsidianGlass,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            if (hud.baseUnderAttack || hud.baseLowPower) 1.5.dp else 1.dp,
+                            when {
+                                hud.baseUnderAttack -> Crimson
+                                hud.baseLowPower -> GoldBright
+                                else -> GoldDim
+                            },
+                        ),
+                        modifier = Modifier.clickable { onOpenBaseBuild() },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (hud.baseUnderAttack) "БАЗА В БОЮ!" else "ШТАБ ${hud.baseHqHp.toInt()}",
+                                    color = if (hud.baseUnderAttack) Crimson else Emerald,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.sp,
+                                )
+                                Text(
+                                    text = "$${hud.baseOre}",
+                                    color = GoldBright,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                )
+                                Text(
+                                    text = if (hud.baseLowPower) "НЕТ ЭН!" else "ЭН ${hud.basePowerProd}/${hud.basePowerUsed}",
+                                    color = if (hud.baseLowPower) Crimson else Cyan,
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(126.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFF1A2232))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(hqFrac)
+                                        .height(4.dp)
+                                        .background(if (hqFrac > 0.35f) Emerald else Crimson)
+                                )
+                            }
+                        }
+                    }
+
                     // Active acquired abilities & synthesis count strip (wraps cleanly on narrow screens!)
                     if (hud.activeAbilityIcons.isNotEmpty() || hud.activeSynthCount > 0) {
                         FlowRow(
@@ -1224,9 +1320,25 @@ private fun CombatHudScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Surface(
+                    color = if (hud.baseOre >= 50) Color(0xE82A200C) else ObsidianGlass,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.5.dp, if (hud.baseLowPower) Crimson else Gold),
+                    modifier = Modifier.clickable { onOpenBaseBuild() },
+                ) {
+                    Text(
+                        text = "БАЗА $${hud.baseOre}",
+                        color = if (hud.baseLowPower) Crimson else GoldBright,
+                        fontFamily = font,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                    )
+                }
+
                 Surface(
                     color = if (hud.synthReadyCount > 0) Color(0xE00F2F3E) else ObsidianGlass,
                     shape = RoundedCornerShape(10.dp),
@@ -1238,9 +1350,29 @@ private fun CombatHudScreen(
                         color = if (hud.synthReadyCount > 0) Cyan else TextSub,
                         fontFamily = font,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
                     )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (hud.baseHasRadar) {
+                    Surface(
+                        color = if (hud.baseSuperReady) Color(0xF038101E) else ObsidianGlass,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(if (hud.baseSuperReady) 1.5.dp else 1.dp, if (hud.baseSuperReady) Crimson else BorderSubtle),
+                        modifier = Modifier.clickable(enabled = hud.baseSuperReady) { onFireSuperweapon() },
+                    ) {
+                        Text(
+                            text = if (hud.baseSuperReady) "ОРБ. УДАР!" else "УДАР ${(hud.baseSuperCharge * 100f).toInt()}%",
+                            color = if (hud.baseSuperReady) GoldBright else TextSub,
+                            fontFamily = font,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                        )
+                    }
                 }
 
                 if (hud.echoActive || hud.echoReady || hud.echoUsesLeft > 0) {
@@ -1260,8 +1392,8 @@ private fun CombatHudScreen(
                         else -> TextSub
                     }
                     val echoLabel = when {
-                        hud.echoActive -> "ЭХО АКТИВНО"
-                        hud.echoReady -> "ЭХО ГОТОВО!"
+                        hud.echoActive -> "ЭХО!"
+                        hud.echoReady -> "ЭХО ГОТ."
                         else -> "ЭХО ${hud.echoEarned}/${RunEcho.KillsRequired}"
                     }
                     Surface(
@@ -1275,8 +1407,8 @@ private fun CombatHudScreen(
                             color = echoFg,
                             fontFamily = font,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
                         )
                     }
                 }
@@ -2622,12 +2754,12 @@ private fun TacticalMinimap(minimap: MinimapSnapshot) {
                     drawPath(scratchPath, color = Color(0xAA7B92AE), style = strokeThin)
                 }
 
-                // Blips (crates, cells, vehicles, enemies, boss, wave, echo)
+                // Blips (crates, cells, vehicles, enemies, boss, wave, echo, HQ, base buildings, ore nodes)
                 val pad = 4f * dp1
                 for (blip in minimap.blips) {
                     var px = projectX(blip.x, blip.z)
                     var py = projectY(blip.x, blip.z)
-                    val clamped = blip.kind == 2 || blip.kind == 4 || blip.kind == 5 || blip.kind == 6
+                    val clamped = blip.kind == 2 || blip.kind == 4 || blip.kind == 5 || blip.kind == 6 || blip.kind == 8
                     if (clamped) {
                         px = px.coerceIn(pad, w - pad)
                         py = py.coerceIn(pad, h - pad)
@@ -2657,6 +2789,18 @@ private fun TacticalMinimap(minimap: MinimapSnapshot) {
                         }
                         6 -> drawCircle(GoldBright, radius = 3.6f * dp1, center = pt, style = strokeThick)
                         7 -> drawCircle(Cyan, radius = 3.0f * dp1, center = pt, style = strokeThick)
+                        8 -> {
+                            // Construction Yard HQ marker (always visible!)
+                            val s = 6.2f * dp1
+                            drawRect(Cyan, topLeft = Offset(px - s * 0.5f, py - s * 0.5f), size = Size(s, s))
+                            drawRect(GoldBright, topLeft = Offset(px - s * 0.5f, py - s * 0.5f), size = Size(s, s), style = strokeMed)
+                        }
+                        9 -> {
+                            // Built base defense/support structure
+                            val s = 3.6f * dp1
+                            drawRect(Emerald, topLeft = Offset(px - s * 0.5f, py - s * 0.5f), size = Size(s, s))
+                        }
+                        10 -> drawCircle(GoldBright, radius = 2.4f * dp1, center = pt)
                     }
                 }
 

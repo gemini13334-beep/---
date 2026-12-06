@@ -1,5 +1,5 @@
 """Export Filament-ready Photorealistic PBR GLB assets via Blender 4.3:
-- 5 high-relief 160x160 grounds with world-space 2048px CC0 photographic albedo (grass, dirt trails,
+- 5 high-relief 192x192 grounds (260x260m) with world-space 2048px CC0 photographic albedo (grass, dirt trails,
   cracked asphalt roads with lane markings & crosswalks, concrete sidewalks, desert dunes/wadis,
   glacial snow/ice, volcanic basalt & glowing magma rivers) + lossless 1024px PNG normal & ORM + contact AO
 - All 5 arena building/prop kits textured with real CC0 photographic wall, roof, concrete & rock PBR maps
@@ -24,7 +24,7 @@ FILAMENT_ARENAS = ROOT / "filament" / "app" / "src" / "main" / "assets" / "arena
 PBR_DIR = ROOT / "filament" / "tools" / "pbr_textures"
 OUT_MODELS = ROOT / "filament" / "app" / "src" / "main" / "assets" / "models"
 OUT_MODELS.mkdir(parents=True, exist_ok=True)
-ARENA_BOUNDS = 72.0
+ARENA_BOUNDS = 112.0
 
 _PBR_MEM_CACHE = {}
 
@@ -430,8 +430,8 @@ def path_grade_scalar(biome: int, x: float, z: float) -> float:
             1.0 - smoothstep_scalar(1.30, 2.10, abs(z - 18.8)),
             1.0 - smoothstep_scalar(2.15, 2.95, abs(z - 35.0)),
             1.0 - smoothstep_scalar(1.40, 2.20, abs(z + 42.8)),
-            1.0 - smoothstep_scalar(2.25, 3.05, abs(abs(x) - 46.0)),
-            1.0 - smoothstep_scalar(2.25, 3.05, abs(abs(z) - 57.0)),
+            1.0 - smoothstep_scalar(2.25, 3.05, abs(abs(x) - 74.0)),
+            1.0 - smoothstep_scalar(2.25, 3.05, abs(abs(z) - 82.0)),
         )
     elif biome == 2:
         cx = 0.25 + 1.15 * math.sin(z * 0.065 - 0.52)
@@ -449,11 +449,11 @@ def path_grade_scalar(biome: int, x: float, z: float) -> float:
         return max(1.0 - smoothstep_scalar(1.9, 4.5, abs(x - cx)), 1.0 - smoothstep_scalar(1.3, 3.8, abs(z - cz)))
     else:
         r = math.hypot(x, z)
-        lava_gate = smoothstep_scalar(6.2, 10.8, r)
+        lava_gate = smoothstep_scalar(15.0, 20.0, r)
         dz = (z - 25.0) / 10.5
         cx = -8.5 * math.exp(-(dz * dz)) + 0.8 * math.sin(z * 0.055)
         cz = -2.0 - 7.5 * smoothstep_scalar(16.0, 29.0, x) + 1.2 * math.sin(x * 0.06) * (1.0 - smoothstep_scalar(0.0, 14.0, x))
-        r_ring = 55.0 + 3.0 * math.sin(3.0 * math.atan2(z, x) + 0.7)
+        r_ring = 86.0 + 4.0 * math.sin(3.0 * math.atan2(z, x) + 0.7)
         return max(
             1.0 - smoothstep_scalar(1.4, 4.4, abs(x - cx)),
             1.0 - smoothstep_scalar(1.3, 4.3, abs(z - cz)),
@@ -463,17 +463,17 @@ def path_grade_scalar(biome: int, x: float, z: float) -> float:
 
 def terrain_sample(biome: int, x: float, z: float, bounds: float = ARENA_BOUNDS) -> float:
     r = math.hypot(x, z)
-    center_mask = smoothstep_scalar(5.5, 13.5, r)
+    center_mask = smoothstep_scalar(14.5, 24.0, r)
     if biome == 0:
         oct1 = 1.55 * math.sin(x * 0.042 + 0.4) * math.cos(z * 0.038 - 0.3)
         oct2 = 0.85 * math.sin(x * 0.065 + z * 0.052 + 1.1)
         oct3 = 0.42 * math.cos(x * 0.115 - z * 0.095)
-        bowl = 1.10 * smoothstep_scalar(22.0, 68.0, r)
+        bowl = 1.10 * smoothstep_scalar(28.0, 108.0, r)
         h = (oct1 + oct2 + oct3 + bowl - 0.45 * path_grade_scalar(0, x, z)) * center_mask
         rim_k = 0.018
     elif biome == 1:
-        block_x = smoothstep_scalar(12.0, 24.0, abs(x)) * 0.65 + smoothstep_scalar(36.0, 50.0, abs(x)) * 0.55
-        block_z = smoothstep_scalar(26.0, 40.0, abs(z)) * 0.45
+        block_x = smoothstep_scalar(16.0, 32.0, abs(x)) * 0.65 + smoothstep_scalar(58.0, 82.0, abs(x)) * 0.55
+        block_z = smoothstep_scalar(34.0, 62.0, abs(z)) * 0.45
         grade = 0.22 * math.sin(x * 0.028) * math.cos(z * 0.028)
         h = (block_x + block_z + grade - 0.24 * path_grade_scalar(1, x, z)) * center_mask
         rim_k = 0.012
@@ -493,12 +493,12 @@ def terrain_sample(biome: int, x: float, z: float, bounds: float = ARENA_BOUNDS)
         ridges = 1.55 * (math.sin(t) + 0.28 * math.sin(3.0 * t))
         bowls = -0.85 * (0.5 + 0.5 * math.cos(x * 0.062) * math.cos(z * 0.058))
         sastrugi = 0.26 * math.sin(x * 0.125 + z * 0.09)
-        cirque = 1.25 * smoothstep_scalar(26.0, 70.0, r)
+        cirque = 1.25 * smoothstep_scalar(28.0, 108.0, r)
         h = (ridges + bowls + sastrugi + cirque - 0.38 * path_grade_scalar(3, x, z)) * center_mask
         rim_k = 0.026
     else:
         ang = math.atan2(z, x)
-        rim = (2.60 + 0.65 * math.sin(3.0 * ang + 0.5) + 0.35 * math.cos(5.0 * ang - 1.1)) * smoothstep_scalar(18.0, 70.0, r)
+        rim = (2.60 + 0.65 * math.sin(3.0 * ang + 0.5) + 0.35 * math.cos(5.0 * ang - 1.1)) * smoothstep_scalar(28.0, 108.0, r)
         raw_mesa = math.sin(x * 0.055 + 0.3) * math.cos(z * 0.052 - 0.5) + 0.45 * math.sin((x - z) * 0.048)
         mesa = 1.15 * math.tanh(raw_mesa * 1.85)
         crag = 0.32 * math.sin(x * 0.115 + z * 0.085) * math.cos(x * 0.07 - z * 0.12)
@@ -548,8 +548,8 @@ def path_weight_np(biome: int, wx: np.ndarray, wz: np.ndarray) -> np.ndarray:
             1.0 - smoothstep_np(1.70, 1.95, np.abs(wz - 18.8)),
             1.0 - smoothstep_np(2.40, 2.70, np.abs(wz - 35.0)),
             1.0 - smoothstep_np(1.80, 2.05, np.abs(wz + 42.8)),
-            1.0 - smoothstep_np(2.50, 2.80, np.abs(np.abs(wx) - 46.0)),
-            1.0 - smoothstep_np(2.50, 2.80, np.abs(np.abs(wz) - 57.0)),
+            1.0 - smoothstep_np(2.50, 2.80, np.abs(np.abs(wx) - 74.0)),
+            1.0 - smoothstep_np(2.50, 2.80, np.abs(np.abs(wz) - 82.0)),
         ])
     elif biome == 2:
         cx = 0.25 + 1.15 * np.sin(wz * 0.065 - 0.52)
@@ -566,11 +566,11 @@ def path_weight_np(biome: int, wx: np.ndarray, wz: np.ndarray) -> np.ndarray:
         return np.maximum(1.0 - smoothstep_np(2.0, 3.0, np.abs(wx - cx)), 1.0 - smoothstep_np(1.4, 2.2, np.abs(wz - cz)))
     else:
         r = np.hypot(wx, wz)
-        lava_gate = smoothstep_np(6.2, 10.8, r)
+        lava_gate = smoothstep_np(15.0, 20.0, r)
         dz = (wz - 25.0) / 10.5
         cx = -8.5 * np.exp(-(dz * dz)) + 0.8 * np.sin(wz * 0.055)
         cz = -2.0 - 7.5 * smoothstep_np(16.0, 29.0, wx) + 1.2 * np.sin(wx * 0.06) * (1.0 - smoothstep_np(0.0, 14.0, wx))
-        r_ring = 55.0 + 3.0 * np.sin(3.0 * np.arctan2(wz, wx) + 0.7)
+        r_ring = 86.0 + 4.0 * np.sin(3.0 * np.arctan2(wz, wx) + 0.7)
         return np.maximum.reduce([
             1.0 - smoothstep_np(1.4, 2.4, np.abs(wx - cx)),
             1.0 - smoothstep_np(1.3, 2.3, np.abs(wz - cz)),
@@ -603,7 +603,7 @@ def build_photoreal_ground_textures(biome: int, half: float, obstacles):
     """
     sz_alb = 2048
     sz_data = 1024
-    repeats = 16
+    repeats = 22
 
     # World coordinate grids matching Blender's bottom-to-top image rows (row 0 -> v=0 -> wz=-half)
     lin_a = np.linspace(-half, half, sz_alb, dtype=np.float32)
@@ -634,7 +634,7 @@ def build_photoreal_ground_textures(biome: int, half: float, obstacles):
         rock_a = np.clip(tile_map(r_alb, sz_alb, repeats) * 1.15, 0.0, 1.0)
 
         # Blend grassy sunlit meadow patches + outer mossy rock + winding forest dirt trail
-        rock_w_a = np.clip(smoothstep_np(56.0, 78.0, np.hypot(wx_a, wz_a)) * 0.65 + (macro_a - 0.72) * 1.2, 0.0, 0.55)
+        rock_w_a = np.clip(smoothstep_np(84.0, 120.0, np.hypot(wx_a, wz_a)) * 0.65 + (macro_a - 0.72) * 1.2, 0.0, 0.55)
         col_a = base_a * (1.0 - rock_w_a[..., None]) + rock_a * rock_w_a[..., None]
         # Subtle warm sunlit meadow tint
         col_a *= (0.88 + 0.24 * macro_a[..., None])
@@ -661,8 +661,8 @@ def build_photoreal_ground_textures(biome: int, half: float, obstacles):
             1.0 - smoothstep_np(3.5, 3.9, np.abs(wz_a - 18.8)),
             1.0 - smoothstep_np(4.4, 4.8, np.abs(wz_a - 35.0)),
             1.0 - smoothstep_np(3.6, 4.0, np.abs(wz_a + 42.8)),
-            1.0 - smoothstep_np(4.6, 5.0, np.abs(np.abs(wx_a) - 46.0)),
-            1.0 - smoothstep_np(4.6, 5.0, np.abs(np.abs(wz_a) - 57.0)),
+            1.0 - smoothstep_np(4.6, 5.0, np.abs(np.abs(wx_a) - 74.0)),
+            1.0 - smoothstep_np(4.6, 5.0, np.abs(np.abs(wz_a) - 82.0)),
         ])
         sidewalk_a = np.clip(sw_mask - pw_a, 0.0, 1.0)
         curb_edge = np.clip((1.0 - np.abs(pw_a - 0.5) * 2.0), 0.0, 1.0)
@@ -675,17 +675,17 @@ def build_photoreal_ground_textures(biome: int, half: float, obstacles):
 
         # Painted Tactical Yellow/White Road Markings (dashed centerlines + zebra crosswalks!)
         in_inter = ((np.abs(wx_a) < 3.4) & (
-            (np.abs(wz_a - 18.8) < 2.8) | (np.abs(wz_a - 35.0) < 3.4) | (np.abs(wz_a + 42.8) < 2.8) | (np.abs(np.abs(wz_a) - 57.0) < 3.4)
-        )) | ((np.abs(np.abs(wx_a) - 46.0) < 3.4) & (np.abs(np.abs(wz_a) - 57.0) < 3.4))
+            (np.abs(wz_a - 18.8) < 2.8) | (np.abs(wz_a - 35.0) < 3.4) | (np.abs(wz_a + 42.8) < 2.8) | (np.abs(np.abs(wz_a) - 82.0) < 3.4)
+        )) | ((np.abs(np.abs(wx_a) - 74.0) < 3.4) & (np.abs(np.abs(wz_a) - 82.0) < 3.4))
 
         dash_ns = (np.abs(wx_a) < 0.12) & ((np.mod(wz_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
         dash_ew2 = (np.abs(wz_a - 35.0) < 0.11) & ((np.mod(wx_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
-        dash_rx = (np.abs(np.abs(wx_a) - 46.0) < 0.12) & ((np.mod(wz_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
-        dash_rz = (np.abs(np.abs(wz_a) - 57.0) < 0.12) & ((np.mod(wx_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
+        dash_rx = (np.abs(np.abs(wx_a) - 74.0) < 0.12) & ((np.mod(wz_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
+        dash_rz = (np.abs(np.abs(wz_a) - 82.0) < 0.12) & ((np.mod(wx_a, 4.2) < 2.1)) & (~in_inter) & (pw_a > 0.7)
         yellow_lines = (dash_ns | dash_ew2 | dash_rx | dash_rz).astype(np.float32) * 0.85
 
-        # White zebra crosswalk stripes near spawn & North depot intersection
-        zebra_ns = ((np.abs(np.abs(wz_a) - 4.8) < 0.95) | (np.abs(wz_a - 31.6) < 0.85) | (np.abs(wz_a - 38.4) < 0.85)) & (np.abs(wx_a) < 2.1) & (np.mod(wx_a + 10.0, 0.72) < 0.36)
+        # White zebra crosswalk stripes near base perimeter gates & North depot intersection
+        zebra_ns = ((np.abs(np.abs(wz_a) - 15.2) < 0.95) | (np.abs(wz_a - 31.6) < 0.85) | (np.abs(wz_a - 38.4) < 0.85)) & (np.abs(wx_a) < 2.1) & (np.mod(wx_a + 10.0, 0.72) < 0.36)
         zebra_ew = (np.abs(np.abs(wx_a) - 3.6) < 0.85) & (np.abs(wz_a - 35.0) < 2.0) & (np.mod(wz_a + 10.0, 0.72) < 0.36)
         white_lines = (zebra_ns | zebra_ew).astype(np.float32) * 0.78
 
@@ -763,6 +763,62 @@ def build_photoreal_ground_textures(biome: int, half: float, obstacles):
         ], axis=-1)
         emissive_img = make_packed_image(f"GroundEmissive_{biome}", linear_to_srgb(em_rgb), file_format="JPEG")
 
+    # ==========================================================================
+    # SUBTLE TACTICAL COMMAND BASE APRON (r < 13.8m) ON EVERY BIOME!
+    # Weathered concrete HQ foundation pad (r < 4.5m) + subtle graded outpost
+    # apron + crisp segmented tactical perimeter markings (r ~= 13.2m).
+    # ==========================================================================
+    r_a = np.hypot(wx_a, wz_a)
+    r_d = np.hypot(wx_d, wz_d)
+    ang_a = np.arctan2(wz_a, wx_a)
+
+    bc_alb, bc_nrm, bc_rgh = load_pbr_set("city_concrete", 512)
+    conc_tint = [
+        np.array([0.86, 0.90, 0.84], dtype=np.float32),  # 0 Forest: mossy weathered concrete
+        np.array([1.08, 1.10, 1.14], dtype=np.float32),  # 1 City: clean depot concrete
+        np.array([1.18, 1.04, 0.86], dtype=np.float32),  # 2 Desert: sun-bleached dusty concrete
+        np.array([0.90, 0.98, 1.08], dtype=np.float32),  # 3 Glacier: frost-rimed bunker concrete
+        np.array([0.62, 0.58, 0.60], dtype=np.float32),  # 4 Volcano: soot-darkened blast concrete
+    ][biome]
+    base_conc_a = np.clip(tile_map(bc_alb, sz_alb, repeats) * conc_tint, 0.0, 1.0)
+    # Subtle poured-concrete slab expansion joints inside HQ pad
+    slab_seam = ((np.abs(np.mod(wx_a + 1.1, 2.2) - 1.1) < 0.06) | (np.abs(np.mod(wz_a + 1.1, 2.2) - 1.1) < 0.06)).astype(np.float32)
+    hq_pad_a = (1.0 - smoothstep_np(3.8, 4.7, r_a)).astype(np.float32)
+    apron_a = (1.0 - smoothstep_np(12.6, 13.8, r_a)).astype(np.float32)
+
+    apron_strength = 0.16 if biome == 1 else 0.28
+    pad_w_a = np.clip(apron_a * apron_strength + hq_pad_a * 0.68, 0.0, 0.84)
+    weathered_pad = base_conc_a * (1.0 - 0.16 * slab_seam[..., None] * hq_pad_a[..., None]) * (0.68 + 0.32 * ao_a[..., None])
+    col_a = col_a * (1.0 - pad_w_a[..., None]) + weathered_pad * pad_w_a[..., None]
+
+    # Crisp subtle tactical perimeter ring (r ~= 13.2m, 12 sectors matching the 12 base building pads)
+    # + subtle inner guide hairline (r ~= 12.5m) + HQ foundation border (r ~= 4.35m)
+    outer_ring = np.exp(-((r_a - 13.2) / 0.21) ** 2)
+    sector_dash = smoothstep_np(-0.32, -0.08, np.sin(ang_a * 12.0))
+    inner_hair = np.exp(-((r_a - 12.55) / 0.11) ** 2) * 0.38
+    cardinal_tick = np.exp(-((r_a - 13.68) / 0.16) ** 2) * (1.0 - smoothstep_np(0.05, 0.11, np.abs(np.sin(ang_a * 2.0)))) * 0.75
+    hq_ring = np.exp(-((r_a - 4.35) / 0.16) ** 2) * smoothstep_np(-0.25, 0.0, np.sin(ang_a * 8.0)) * 0.58
+
+    # Subtle dark stencil backing behind the 13.2m perimeter ring so paint reads crisply on bright Desert/Glacier
+    stencil_bg = np.exp(-((r_a - 13.2) / 0.38) ** 2) * sector_dash * (0.24 if biome in (2, 3) else 0.14)
+    col_a = col_a * (1.0 - stencil_bg[..., None])
+
+    mark_w = np.clip((outer_ring * sector_dash * 0.62 + inner_hair + cardinal_tick + hq_ring), 0.0, 0.72)
+    # Slightly weathered military paint (breaks up uniformity via macro_a)
+    mark_w *= (0.76 + 0.24 * np.clip(macro_a, 0.0, 1.0)) * (0.65 + 0.35 * ao_a)
+    paint_col = (
+        np.array([0.86, 0.78, 0.52], dtype=np.float32) if biome == 2
+        else np.array([0.82, 0.58, 0.16], dtype=np.float32)
+    )
+    col_a = col_a * (1.0 - mark_w[..., None]) + paint_col * mark_w[..., None]
+
+    # Blend concrete normal & roughness on the HQ pad + apron at 1024px
+    hq_pad_d = (1.0 - smoothstep_np(3.8, 4.7, r_d)).astype(np.float32)
+    apron_d = (1.0 - smoothstep_np(12.6, 13.8, r_d)).astype(np.float32)
+    pad_w_d = np.clip(apron_d * apron_strength + hq_pad_d * 0.68, 0.0, 0.84)
+    norm_d = norm_d * (1.0 - pad_w_d[..., None]) + tile_map(bc_nrm, sz_data, repeats) * pad_w_d[..., None]
+    rough_d = np.clip(rough_d * (1.0 - pad_w_d) + tile_map(bc_rgh, sz_data, repeats) * pad_w_d, 0.14, 0.96)
+
     albedo_img = make_packed_image(f"GroundAlbedo_{biome}", linear_to_srgb(np.clip(col_a, 0.0, 1.0)), file_format="JPEG")
     orm_rgb = np.stack([ao_d, rough_d, np.zeros_like(rough_d)], axis=-1)
     orm_img = make_packed_image(f"GroundORM_{biome}", orm_rgb, colorspace="Non-Color", file_format="PNG")
@@ -815,8 +871,8 @@ def build_grounds():
         layout_path = FILAMENT_ARENAS / f"layout_{biome}.json"
         obstacles = json.loads(layout_path.read_text()).get("obstacles", []) if layout_path.exists() else []
 
-        grid = 160
-        half = 86.0
+        grid = 192
+        half = 130.0
         verts = []
         faces = []
         uvs = []

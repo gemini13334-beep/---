@@ -22,6 +22,7 @@ import com.onemore.arcade.filament.audio.SoundEngine
 import com.onemore.arcade.filament.core.AbilitySpec
 import com.onemore.arcade.filament.core.ActorKind
 import com.onemore.arcade.filament.core.ArenaLayout
+import com.onemore.arcade.filament.core.BaseBuildingType
 import com.onemore.arcade.filament.core.BossRules
 import com.onemore.arcade.filament.core.CaseDropResult
 import com.onemore.arcade.filament.core.Catalog
@@ -214,7 +215,7 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     UiScreen.COMBAT -> pauseRun()
                     UiScreen.PAUSE -> resumeRun()
-                    UiScreen.SYNTH -> if (sim != null) resumeRun() else setUiScreen(UiScreen.HUB)
+                    UiScreen.SYNTH, UiScreen.BASE_BUILD -> if (sim != null) resumeRun() else setUiScreen(UiScreen.HUB)
                     UiScreen.HEROES, UiScreen.ARSENAL, UiScreen.CASES, UiScreen.BATTLEPASS,
                     UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> setUiScreen(UiScreen.HUB)
                     UiScreen.RESULTS -> exitToHub()
@@ -316,6 +317,63 @@ class MainActivity : ComponentActivity() {
                             persistProfile()
                         }
                     },
+                    onQuickBuildBase = { type ->
+                        val s = sim ?: return@OneMoreRootUi
+                        val threat = s.enemies.minByOrNull { com.onemore.arcade.filament.core.Vec2.distanceSquared(it.position, s.base.hq.position) }?.position ?: s.position
+                        val slotIdx = s.base.quickBuild(type, threat)
+                        if (slotIdx >= 0) {
+                            sound.playUpgrade()
+                            showToast("ПОСТРОЕНО: ${type.title}")
+                            profileTick++
+                            publishHud(s, lastFps)
+                        }
+                    },
+                    onUpgradeBaseSlot = { slotIdx ->
+                        val s = sim ?: return@OneMoreRootUi
+                        if (s.base.upgradeSlot(slotIdx)) {
+                            sound.playUpgrade()
+                            val name = s.base.buildingAtSlot(slotIdx)?.type?.title ?: "Штаб"
+                            showToast("УЛУЧШЕНО: $name")
+                            profileTick++
+                            publishHud(s, lastFps)
+                        }
+                    },
+                    onRepairBaseSlot = { slotIdx ->
+                        val s = sim ?: return@OneMoreRootUi
+                        if (s.base.repairSlot(slotIdx)) {
+                            sound.playPickup(true)
+                            profileTick++
+                            publishHud(s, lastFps)
+                        }
+                    },
+                    onRepairAllBase = {
+                        val s = sim ?: return@OneMoreRootUi
+                        val cnt = s.base.repairAll()
+                        if (cnt > 0) {
+                            sound.playPickup(true)
+                            showToast("ОТРЕМОНТИРОВАНО ОБЪЕКТОВ: $cnt")
+                            profileTick++
+                            publishHud(s, lastFps)
+                        }
+                    },
+                    onSellBaseSlot = { slotIdx ->
+                        val s = sim ?: return@OneMoreRootUi
+                        if (s.base.sellSlot(slotIdx)) {
+                            sound.playCrate()
+                            profileTick++
+                            publishHud(s, lastFps)
+                        }
+                    },
+                    onFireSuperweapon = {
+                        val s = sim ?: return@OneMoreRootUi
+                        if (s.fireSuperweapon()) {
+                            filament.addShake(0.85f)
+                            filament.triggerHitStop(0.055f)
+                            sound.playSlam()
+                            showToast("ОРБИТАЛЬНЫЙ УДАР НАНЕСЁН!")
+                            publishHud(s, lastFps)
+                        }
+                    },
                     onSelectBiome = { idx ->
                         selectedBiome = idx.coerceIn(0, 4)
                         filament.activeBiome = selectedBiome
@@ -340,7 +398,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onNavigate = { target ->
                         sound.playUiClick()
-                        if (target == UiScreen.SYNTH && sim != null) {
+                        if ((target == UiScreen.SYNTH || target == UiScreen.BASE_BUILD) && sim != null) {
                             sim?.paused = true
                             joyX = 0f
                             joyZ = 0f
@@ -602,6 +660,34 @@ class MainActivity : ComponentActivity() {
                     filament.triggerHitStop(0.045f)
                     sound.playSlam()
                 }
+
+                override fun onBaseBeam(from: Vec2, fromY: Float, to: Vec2, hex: String, thickness: Float) {
+                    val y1 = surfaceY(from.x, from.y) + fromY
+                    val y2 = surfaceY(to.x, to.y) + 0.95f
+                    filament.addWorldBeam(from.x, y1, from.y, to.x, y2, to.y, thickness, hex, if (fromY > 10f) 0.45f else 0.18f)
+                    sound.playShot(if (hex == "#38BDF8") 1.38f else if (hex == "#FFF7CC") 0.84f else 1.15f, false)
+                }
+
+                override fun onBaseRing(at: Vec2, radius: Float, r: Float, g: Float, b: Float) {
+                    val y = surfaceY(at.x, at.y)
+                    filament.addRing(at.x, y, at.y, radius, r, g, b)
+                }
+
+                override fun onBaseUnderAttack() {
+                    sound.playBossWarn()
+                    showToast("ВНИМАНИЕ: БАЗА ПОД АТАКОЙ!")
+                }
+
+                override fun onBaseBuildingDestroyed(title: String, isHq: Boolean) {
+                    filament.addShake(if (isHq) 0.90f else 0.45f)
+                    sound.playSlam()
+                    showToast(if (isHq) "ШТАБ УНИЧТОЖЕН!" else "РАЗРУШЕНО: $title")
+                }
+
+                override fun onOreDeposited(amount: Int) {
+                    sound.playPickup(false)
+                    showToast("ХАРВЕСТЕР ДОСТАВИЛ +$$amount РУДЫ")
+                }
             }
         )
         sim = run
@@ -707,6 +793,20 @@ class MainActivity : ComponentActivity() {
             val ep = run.echo.position
             blips.add(MinimapBlip(ep.x, ep.y, 7))
         }
+        // Base HQ, Built Structures, Ore Crystal Fields & Harvesters on Minimap
+        if (run.base.hq.isAlive) {
+            blips.add(MinimapBlip(run.base.hq.position.x, run.base.hq.position.y, 8))
+        }
+        for (sl in run.base.slots) {
+            val b = sl.building ?: continue
+            if (b.isAlive) blips.add(MinimapBlip(b.position.x, b.position.y, 9))
+        }
+        for (node in run.base.oreNodes) {
+            blips.add(MinimapBlip(node.x, node.y, 10))
+        }
+        for (h in run.base.harvesters) {
+            blips.add(MinimapBlip(h.position.x, h.position.y, 10))
+        }
 
         val activeAb = run.loadout.ranks.entries
             .filter { it.key in 0..15 && it.value > 0 }
@@ -743,6 +843,17 @@ class MainActivity : ComponentActivity() {
             modeLabel = modeTag,
             focusLabel = focusStr,
             toast = toastMsg,
+            baseOre = run.base.ore,
+            baseHqHp = run.base.hq.health,
+            baseHqMaxHp = run.base.hq.maxHealth,
+            basePowerProd = run.base.powerProduced,
+            basePowerUsed = run.base.powerUsed,
+            baseLowPower = run.base.lowPower,
+            baseUnderAttack = run.base.baseUnderAttackTimer > 0f,
+            baseHasRadar = run.base.hasRadar,
+            baseSuperCharge = run.base.superweaponCharge,
+            baseSuperReady = run.base.superweaponReady,
+            baseBuildingsCount = run.base.slots.count { it.building?.isAlive == true },
             minimap = MinimapSnapshot(
                 playerX = run.position.x,
                 playerZ = run.position.y,
