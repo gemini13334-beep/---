@@ -24,6 +24,7 @@ import com.onemore.arcade.filament.core.BossRules
 import com.onemore.arcade.filament.core.Catalog
 import com.onemore.arcade.filament.core.Profile
 import com.onemore.arcade.filament.core.RunCallbacks
+import com.onemore.arcade.filament.core.RunEcho
 import com.onemore.arcade.filament.core.RunFocus
 import com.onemore.arcade.filament.core.RunMode
 import com.onemore.arcade.filament.core.RunSimulation
@@ -38,9 +39,16 @@ import com.onemore.arcade.filament.ui.OneMoreRootUi
 import com.onemore.arcade.filament.ui.RunResultData
 import com.onemore.arcade.filament.ui.UiScreen
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        @Volatile private var crashHandlerInstalled = false
+    }
 
     private lateinit var catalog: Catalog
     private lateinit var profile: Profile
@@ -50,7 +58,7 @@ class MainActivity : ComponentActivity() {
     private val arenaLayouts = arrayOfNulls<ArenaLayout>(5)
 
     private var screen by mutableStateOf(UiScreen.HUB)
-    private var selectedBiome by mutableIntStateOf(1) // Default City Depot (depot-combat.png)
+    private var selectedBiome by mutableIntStateOf(1) // Default City Depot
     private var selectedMode by mutableIntStateOf(0)
     private var selectedGate by mutableIntStateOf(0)
     private var qualityTier by mutableIntStateOf(2)
@@ -75,6 +83,14 @@ class MainActivity : ComponentActivity() {
     private var toastMsg = ""
     private var toastTimer = 0f
     private var hudPublishAccum = 0f
+    private var lastFps = 60f
+
+    private fun setUiScreen(next: UiScreen) {
+        screen = next
+        if (::sound.isInitialized) {
+            sound.setMusicDucked(next != UiScreen.COMBAT && next != UiScreen.HUB)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,13 +102,16 @@ class MainActivity : ComponentActivity() {
             lastCrashText = runCatching { crashFile.readText().take(900) }.getOrNull()
             runCatching { crashFile.delete() }
         }
-        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
-                val trace = android.util.Log.getStackTraceString(throwable)
-                crashFile.writeText("Thread=${thread.name}\n$trace")
+        if (!crashHandlerInstalled) {
+            crashHandlerInstalled = true
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                runCatching {
+                    val trace = android.util.Log.getStackTraceString(throwable)
+                    crashFile.writeText("Thread=${thread.name}\n$trace")
+                }
+                prevHandler?.uncaughtException(thread, throwable)
             }
-            prevHandler?.uncaughtException(thread, throwable)
         }
 
         catalog = Catalog.parse(assets.open("catalog.json").bufferedReader().use { it.readText() })
@@ -149,11 +168,15 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (!lastCrashText.isNullOrBlank()) {
+                    lastCrashText = null
+                    return
+                }
                 when (screen) {
                     UiScreen.COMBAT -> pauseRun()
                     UiScreen.PAUSE -> resumeRun()
-                    UiScreen.SYNTH -> if (sim != null) resumeRun() else screen = UiScreen.HUB
-                    UiScreen.HEROES, UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> screen = UiScreen.HUB
+                    UiScreen.SYNTH -> if (sim != null) resumeRun() else setUiScreen(UiScreen.HUB)
+                    UiScreen.HEROES, UiScreen.AWAKENING, UiScreen.GATES, UiScreen.SETTINGS -> setUiScreen(UiScreen.HUB)
                     UiScreen.RESULTS -> exitToHub()
                     UiScreen.OFFERS -> {} // Wait for offer choice
                     UiScreen.HUB -> finish()
@@ -162,6 +185,7 @@ class MainActivity : ComponentActivity() {
         })
 
         setContent {
+            @Suppress("UNUSED_VARIABLE")
             val _refresh = profileTick
             Box(modifier = Modifier.fillMaxSize()) {
                 AndroidView(
@@ -197,33 +221,44 @@ class MainActivity : ComponentActivity() {
                     onSelectBiome = { idx ->
                         selectedBiome = idx.coerceIn(0, 4)
                         filament.activeBiome = selectedBiome
+                        sound.playUiClick()
                         savePrefs()
                     },
-                    onSelectMode = { m -> selectedMode = m.coerceIn(0, 2) },
+                    onSelectMode = { m ->
+                        selectedMode = m.coerceIn(0, 2)
+                        sound.playUiClick()
+                    },
                     onSelectGate = { g ->
                         selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex)
                         selectedMode = 2
+                        sound.playUiClick()
                         profileTick++
                     },
                     onStartGateRun = { g ->
                         selectedGate = g.coerceIn(0, catalog.gateLevels.lastIndex)
                         selectedMode = 2
+                        sound.playUiClick()
                         startRun()
                     },
                     onNavigate = { target ->
+                        sound.playUiClick()
                         if (target == UiScreen.SYNTH && sim != null) {
                             sim?.paused = true
                             joyX = 0f
                             joyZ = 0f
                         }
-                        screen = target
+                        setUiScreen(target)
                     },
-                    onStartRun = { startRun() },
+                    onStartRun = {
+                        sound.playUiClick()
+                        startRun()
+                    },
                     onRotateShowcase = { delta -> filament.showcaseDragYaw += delta },
                     onSelectHero = { id ->
                         val h = catalog.heroes.firstOrNull { it.id == id } ?: return@OneMoreRootUi
                         if (profile.selectOrBuyHero(h)) {
                             filament.showcaseHeroId = profile.selected
+                            sound.playUiClick()
                             persistProfile()
                         }
                     },
@@ -250,41 +285,48 @@ class MainActivity : ComponentActivity() {
                     onSetQuality = { q ->
                         qualityTier = q.coerceIn(0, 2)
                         filament.qualityTier = qualityTier
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onToggleRayTracing = { on ->
                         rayTracingOn = on
                         filament.rayTracingEnabled = on
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onToggleDynamicRes = { on ->
                         dynamicResOn = on
                         filament.dynamicResEnabled = on
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onToggleCameraShake = { on ->
                         cameraShakeOn = on
                         filament.cameraShakeEnabled = on
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onSetFpsCap = { cap ->
                         fpsCap = cap
                         filament.targetFps = cap
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onToggleMusic = { on ->
                         musicOn = on
-                        sound.musicEnabled = on
+                        sound.setMusicEnabledLive(on)
                         savePrefs()
                     },
                     onToggleSfx = { on ->
                         sfxOn = on
                         sound.sfxEnabled = on
+                        if (on) sound.playUiClick()
                         savePrefs()
                     },
                     onToggleBlenderArenas = { on ->
                         blenderArenas = on
                         filament.useBlenderArenas = on
+                        sound.playUiClick()
                         savePrefs()
                     },
                     onJoystick = { x, z ->
@@ -296,37 +338,53 @@ class MainActivity : ComponentActivity() {
                     onExitToHub = { exitToHub() },
                     onPickOffer = { slot ->
                         val s = sim
-                        val had100 = (s?.loadout?.rank(100) ?: 0) > 0
-                        val had101 = (s?.loadout?.rank(101) ?: 0) > 0
-                        s?.choose(slot)
+                        if (slot < 0 && s != null) {
+                            // Emergency fallback if offers list ever arrived empty
+                            s.paused = false
+                            offers = emptyList()
+                            setUiScreen(UiScreen.COMBAT)
+                            publishHud(s, lastFps)
+                            return@OneMoreRootUi
+                        }
+                        if (s == null) return@OneMoreRootUi
+                        val had100 = s.loadout.rank(100) > 0
+                        val had101 = s.loadout.rank(101) > 0
+                        if (!s.choose(slot)) return@OneMoreRootUi
+                        s.grantGrace(0.40f)
                         offers = emptyList()
-                        if (!had100 && (s?.loadout?.rank(100) ?: 0) > 0) {
+                        if (!had100 && s.loadout.rank(100) > 0) {
                             sound.playSynth()
                             showToast("СИНТЕЗ ОТКРЫТ: ПЕРЕГРУЗКА!")
-                        } else if (!had101 && (s?.loadout?.rank(101) ?: 0) > 0) {
+                        } else if (!had101 && s.loadout.rank(101) > 0) {
                             sound.playSynth()
                             showToast("СИНТЕЗ ОТКРЫТ: ВИХРЬ!")
                         } else {
                             sound.playPickup(true)
                         }
-                        screen = UiScreen.COMBAT
+                        setUiScreen(UiScreen.COMBAT)
+                        publishHud(s, lastFps)
                     },
                     onCraftSynth = { recipeId ->
                         val s = sim ?: return@OneMoreRootUi
                         if (s.loadout.craft(recipeId)) {
+                            s.grantGrace(0.45f)
                             sound.playSynth()
                             showToast("СИНТЕЗ: ${catalog.recipe(recipeId)?.name ?: ""}")
                             profileTick++
+                            publishHud(s, lastFps)
                         }
                     },
                     onTriggerEcho = {
                         if (sim?.triggerEcho() == true) {
                             filament.triggerHeroPop()
-                            sound.playSynth()
+                            sound.playEcho()
                             showToast("ЭХО МАРШРУТА АКТИВИРОВАНО")
                         }
                     },
-                    onRetry = { startRun() },
+                    onRetry = {
+                        sound.playUiClick()
+                        startRun()
+                    },
                 )
             }
         }
@@ -371,21 +429,29 @@ class MainActivity : ComponentActivity() {
 
                 override fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean) {
                     val y = surfaceY(at.x, at.y)
-                    filament.addRing(at.x, y, at.y, if (boss) 5.0f else if (armored) 2.2f else 1.4f)
-                    if (boss) {
-                        filament.addShake(0.75f)
-                        filament.triggerHitStop(0.055f)
-                        sound.playSlam()
-                        showToast("БОСС ПОВЕРЖЕН!")
-                    } else {
-                        if (armored) filament.addShake(0.22f)
-                        sound.playHit()
+                    when {
+                        boss -> {
+                            filament.addRing(at.x, y, at.y, 5.2f, 1.0f, 0.34f, 0.16f)
+                            filament.addShake(0.75f)
+                            filament.triggerHitStop(0.055f)
+                            sound.playSlam()
+                            showToast("БОСС ПОВЕРЖЕН! +ЭХО")
+                        }
+                        armored -> {
+                            filament.addRing(at.x, y, at.y, 2.3f, 1.0f, 0.68f, 0.22f)
+                            filament.addShake(0.22f)
+                            sound.playHit()
+                        }
+                        else -> {
+                            filament.addRing(at.x, y, at.y, 1.4f, 1.0f, 0.80f, 0.32f)
+                            sound.playHit()
+                        }
                     }
                 }
 
-                override fun onPlayerDamaged(amount: Float) {
-                    hurtFlash = 1.0f
-                    filament.triggerHurtAnim()
+                override fun onPlayerDamaged(amount: Float, isHeavy: Boolean) {
+                    hurtFlash = if (isHeavy) 1.0f else 0.72f
+                    filament.triggerHurtAnim(isHeavy)
                     sound.playHurt()
                 }
 
@@ -401,11 +467,11 @@ class MainActivity : ComponentActivity() {
                         ActorKind.FusionCell -> sound.playPickup(true)
                         ActorKind.Crate -> {
                             val y = surfaceY(at.x, at.y)
-                            filament.addRing(at.x, y, at.y, 2.4f)
-                            sound.playHit()
+                            filament.addRing(at.x, y, at.y, 2.4f, 0.32f, 0.90f, 1.0f)
+                            sound.playCrate()
                         }
                         ActorKind.Vehicle -> {
-                            sound.playSynth()
+                            sound.playVehicle()
                             showToast("ТЕХНИКА АКТИВИРОВАНА!")
                         }
                         else -> {}
@@ -417,9 +483,14 @@ class MainActivity : ComponentActivity() {
                     showToast(if (upgraded) "ЭНЕРГОЯЧЕЙКА: $name" else "+6 ЗАРЯД СИНТЕЗА")
                 }
 
+                override fun onBossTelegraph(center: Vec2) {
+                    sound.playBossWarn()
+                    showToast("БОСС АТАКУЕТ!")
+                }
+
                 override fun onBossSlammed(center: Vec2) {
                     val y = surfaceY(center.x, center.y)
-                    filament.addRing(center.x, y, center.y, 4.6f)
+                    filament.addRing(center.x, y, center.y, 4.8f, 1.0f, 0.16f, 0.20f)
                     filament.addShake(0.68f)
                     filament.triggerHitStop(0.045f)
                     sound.playSlam()
@@ -428,37 +499,45 @@ class MainActivity : ComponentActivity() {
         )
         sim = run
         cachedMinimapObstacles = run.arena?.obstacles?.map { o ->
-            MinimapObstacle(o.x, o.z, o.width, o.depth, o.yaw)
+            val rad = o.yaw * PI / 180.0
+            MinimapObstacle(o.x, o.z, o.width, o.depth, cos(rad).toFloat(), sin(rad).toFloat())
         }.orEmpty()
         joyX = 0f
         joyZ = 0f
         hurtFlash = 0f
         toastMsg = ""
         toastTimer = 0f
+        hudPublishAccum = 0f
         offers = emptyList()
         lastResult = null
         filament.simulation = run
         filament.activeBiome = biome
         filament.isInCombat = true
         filament.resetCamera()
-        screen = UiScreen.COMBAT
+        setUiScreen(UiScreen.COMBAT)
+        publishHud(run, lastFps)
     }
 
     private fun stepGameLoop(dt: Float, fps: Float) {
+        lastFps = fps
+        val run = sim ?: return
+        if (screen != UiScreen.COMBAT) return
+
         if (hurtFlash > 0f) hurtFlash = max(0f, hurtFlash - dt * 2.8f)
         if (toastTimer > 0f) {
             toastTimer = max(0f, toastTimer - dt)
             if (toastTimer <= 0f) toastMsg = ""
         }
 
-        val run = sim ?: return
-        if (screen == UiScreen.COMBAT && !run.paused && !run.choosing && !run.finished) {
+        if (!run.paused && !run.choosing && !run.finished) {
             run.step(dt, Vec2(joyX, joyZ))
             if (run.choosing && run.offers.isNotEmpty()) {
                 joyX = 0f
                 joyZ = 0f
                 offers = run.offers.mapNotNull { id -> catalog.abilities.getOrNull(id) }
-                screen = UiScreen.OFFERS
+                publishHud(run, fps)
+                setUiScreen(UiScreen.OFFERS)
+                return
             } else if (run.finished) {
                 joyX = 0f
                 joyZ = 0f
@@ -470,97 +549,103 @@ class MainActivity : ComponentActivity() {
         hudPublishAccum += dt
         if (hudPublishAccum >= 0.05f) {
             hudPublishAccum = 0f
-            val boss = run.activeBoss
-            val bp = if (boss != null) BossRules.forBiome(run.biome) else null
-            val readySynths = catalog.recipes.count { run.loadout.canCraft(it) }
-            val modeChar = when (run.mode) {
-                RunMode.Sprint -> "S"
-                RunMode.Gate -> "G"
-                RunMode.Endless -> "M"
-            }
-            val vehLabel = if (run.vehicleRemaining > 0f) {
-                when (run.vehicleKind) {
-                    0 -> "БАЙК"
-                    1 -> "ТУРБО"
-                    2 -> "ТУРЕЛЬ"
-                    else -> "МЕХ"
-                }
-            } else null
-
-            val focusStr = when (run.focus) {
-                RunFocus.Assault -> "ШТУРМ"
-                RunFocus.Endurance -> "СТОЙКОСТЬ"
-                RunFocus.Scavenge -> "ДОБЫЧА"
-                RunFocus.Neutral -> ""
-            }
-
-            val blips = ArrayList<MinimapBlip>(run.enemies.size + 24)
-            for (item in run.items) {
-                when (item.kind) {
-                    ActorKind.Crate -> blips.add(MinimapBlip(item.position.x, item.position.y, 3))
-                    ActorKind.FusionCell -> blips.add(MinimapBlip(item.position.x, item.position.y, 4))
-                    ActorKind.Vehicle -> blips.add(MinimapBlip(item.position.x, item.position.y, 5))
-                    else -> {}
-                }
-            }
-            for (e in run.enemies) {
-                val k = when {
-                    e.isBoss -> 2
-                    e.kind == ActorKind.Armored -> 1
-                    else -> 0
-                }
-                blips.add(MinimapBlip(e.position.x, e.position.y, k))
-            }
-            run.incomingWave?.let { wp -> blips.add(MinimapBlip(wp.x, wp.y, 6)) }
-            if (run.echo.isActive) {
-                val ep = run.echo.position
-                blips.add(MinimapBlip(ep.x, ep.y, 7))
-            }
-
-            val activeAb = run.loadout.ranks.entries
-                .filter { it.key in 0..15 && it.value > 0 }
-                .sortedBy { it.key }
-                .map { it.key to it.value }
-            val activeSynths = run.loadout.ranks.entries.count { it.key >= 100 && it.value > 0 }
-
-            hud = HudSnapshot(
-                elapsed = run.elapsed,
-                score = run.score,
-                kills = run.kills,
-                level = run.level,
-                xp = run.experience.toFloat(),
-                xpNeed = max(1, run.experienceTarget).toFloat(),
-                hp = run.loadout.health,
-                maxHp = run.loadout.stats.health,
-                combo = run.combo,
-                charge = run.loadout.synthesisCharge,
-                fps = fps.toInt(),
-                hurtAlpha = hurtFlash,
-                bossName = bp?.name,
-                bossHp = boss?.health ?: 0f,
-                bossMaxHp = boss?.maximum ?: 1f,
-                bossWarning = boss?.telegraphActive == true,
-                vehicleKind = vehLabel,
-                vehicleTimer = run.vehicleRemaining,
-                echoReady = run.echo.canTrigger(run.position),
-                echoActive = run.echo.isActive,
-                synthReadyCount = readySynths,
-                activeAbilityIcons = activeAb,
-                activeSynthCount = activeSynths,
-                modeLabel = modeChar,
-                focusLabel = focusStr,
-                toast = toastMsg,
-                minimap = MinimapSnapshot(
-                    playerX = run.position.x,
-                    playerZ = run.position.y,
-                    headingX = run.heading.x,
-                    headingZ = run.heading.y,
-                    bounds = catalog.bounds,
-                    obstacles = cachedMinimapObstacles,
-                    blips = blips,
-                ),
-            )
+            publishHud(run, fps)
         }
+    }
+
+    private fun publishHud(run: RunSimulation, fps: Float) {
+        val boss = run.activeBoss
+        val bp = if (boss != null) BossRules.forBiome(run.biome) else null
+        val readySynths = catalog.recipes.count { run.loadout.canCraft(it) }
+        val modeTag = when (run.mode) {
+            RunMode.Sprint -> "СПРИНТ"
+            RunMode.Gate -> "ВРАТА"
+            RunMode.Endless -> "БЕСК."
+        }
+        val vehLabel = if (run.vehicleRemaining > 0f) {
+            when (run.vehicleKind) {
+                0 -> "БАЙК"
+                1 -> "ТУРБО"
+                2 -> "ТУРЕЛЬ"
+                else -> "МЕХ"
+            }
+        } else null
+
+        val focusStr = when (run.focus) {
+            RunFocus.Assault -> "ШТУРМ"
+            RunFocus.Endurance -> "СТОЙКОСТЬ"
+            RunFocus.Scavenge -> "ДОБЫЧА"
+            RunFocus.Neutral -> ""
+        }
+
+        val blips = ArrayList<MinimapBlip>(run.enemies.size + 24)
+        for (item in run.items) {
+            when (item.kind) {
+                ActorKind.Crate -> blips.add(MinimapBlip(item.position.x, item.position.y, 3))
+                ActorKind.FusionCell -> blips.add(MinimapBlip(item.position.x, item.position.y, 4))
+                ActorKind.Vehicle -> blips.add(MinimapBlip(item.position.x, item.position.y, 5))
+                else -> {}
+            }
+        }
+        for (e in run.enemies) {
+            val k = when {
+                e.isBoss -> 2
+                e.kind == ActorKind.Armored -> 1
+                else -> 0
+            }
+            blips.add(MinimapBlip(e.position.x, e.position.y, k))
+        }
+        run.incomingWave?.let { wp -> blips.add(MinimapBlip(wp.x, wp.y, 6)) }
+        if (run.echo.isActive) {
+            val ep = run.echo.position
+            blips.add(MinimapBlip(ep.x, ep.y, 7))
+        }
+
+        val activeAb = run.loadout.ranks.entries
+            .filter { it.key in 0..15 && it.value > 0 }
+            .sortedBy { it.key }
+            .map { it.key to it.value }
+        val activeSynths = run.loadout.ranks.entries.count { it.key >= 100 && it.value > 0 }
+
+        hud = HudSnapshot(
+            elapsed = run.elapsed,
+            score = run.score,
+            kills = run.kills,
+            level = run.level,
+            xp = run.experience.toFloat(),
+            xpNeed = max(1, run.experienceTarget).toFloat(),
+            hp = run.loadout.health,
+            maxHp = run.loadout.stats.health,
+            combo = run.combo,
+            charge = run.loadout.synthesisCharge,
+            fps = fps.toInt(),
+            hurtAlpha = hurtFlash,
+            bossName = bp?.name,
+            bossHp = boss?.health ?: 0f,
+            bossMaxHp = boss?.maximum ?: 1f,
+            bossWarning = boss?.telegraphActive == true,
+            vehicleKind = vehLabel,
+            vehicleTimer = run.vehicleRemaining,
+            echoReady = run.echo.canTrigger(run.position),
+            echoActive = run.echo.isActive,
+            echoEarned = run.echo.earned,
+            echoUsesLeft = max(0, RunEcho.UsesPerRun - run.echo.used),
+            synthReadyCount = readySynths,
+            activeAbilityIcons = activeAb,
+            activeSynthCount = activeSynths,
+            modeLabel = modeTag,
+            focusLabel = focusStr,
+            toast = toastMsg,
+            minimap = MinimapSnapshot(
+                playerX = run.position.x,
+                playerZ = run.position.y,
+                headingX = run.heading.x,
+                headingZ = run.heading.y,
+                bounds = catalog.bounds,
+                obstacles = cachedMinimapObstacles,
+                blips = blips,
+            ),
+        )
     }
 
     private fun finishRun(run: RunSimulation) {
@@ -569,6 +654,7 @@ class MainActivity : ComponentActivity() {
         val newRec = (if (run.mode == RunMode.Sprint) profile.sprintBest else profile.best) > prevBest
         persistProfile()
         val victory = run.cleared || (run.mode == RunMode.Sprint && run.loadout.health > 0f)
+        if (victory) sound.playVictory() else sound.playDefeat()
         lastResult = RunResultData(
             victory = victory,
             score = run.score,
@@ -578,19 +664,24 @@ class MainActivity : ComponentActivity() {
             reward = reward,
             newRecord = newRec,
         )
-        screen = UiScreen.RESULTS
+        setUiScreen(UiScreen.RESULTS)
     }
 
     private fun pauseRun() {
         sim?.paused = true
         joyX = 0f
         joyZ = 0f
-        screen = UiScreen.PAUSE
+        sound.playUiClick()
+        setUiScreen(UiScreen.PAUSE)
     }
 
     private fun resumeRun() {
-        sim?.paused = false
-        screen = UiScreen.COMBAT
+        val s = sim
+        s?.paused = false
+        s?.grantGrace(0.45f)
+        sound.playUiClick()
+        setUiScreen(UiScreen.COMBAT)
+        if (s != null) publishHud(s, lastFps)
     }
 
     private fun exitToHub() {
@@ -600,7 +691,8 @@ class MainActivity : ComponentActivity() {
         filament.showcaseHeroId = profile.selected
         joyX = 0f
         joyZ = 0f
-        screen = UiScreen.HUB
+        sound.playUiClick()
+        setUiScreen(UiScreen.HUB)
         profileTick++
     }
 
@@ -610,7 +702,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun persistProfile() {
-        profile.save(profileFile)
+        profile.save(profileFile, sync = false)
         profileTick++
     }
 
@@ -631,15 +723,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         sound.startMusic()
+        sound.setMusicDucked(screen != UiScreen.COMBAT && screen != UiScreen.HUB)
         filament.startLoop()
     }
 
     override fun onPause() {
         super.onPause()
+        getSharedPreferences("onemore_filament_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("bootInProgress", false)
+            .apply()
         if (screen == UiScreen.COMBAT) pauseRun()
         sound.pauseMusic()
         filament.stopLoop()
-        profile.save(profileFile)
+        profile.save(profileFile, sync = true)
     }
 
     override fun onDestroy() {

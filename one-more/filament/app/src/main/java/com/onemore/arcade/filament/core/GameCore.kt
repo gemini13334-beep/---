@@ -242,8 +242,9 @@ class ArenaObstacle(
     val yaw: Float
 ) {
     private val rad = yaw * (PI.toFloat() / 180f)
-    private val c = cos(rad)
-    private val s = sin(rad)
+    internal val c = cos(rad)
+    internal val s = sin(rad)
+    internal val surfaceReach = hypot(width * 0.5f + 1.55f, depth * 0.5f + 1.55f)
 
     fun half(radius: Float) = Vec2(width * 0.5f + radius, depth * 0.5f + radius)
     fun toLocalDir(d: Vec2) = Vec2(c * d.x - s * d.y, s * d.x + c * d.y)
@@ -251,9 +252,11 @@ class ArenaObstacle(
     fun toLocal(p: Vec2) = toLocalDir(Vec2(p.x - x, p.y - z))
     fun toWorld(p: Vec2) = toWorldDir(p) + Vec2(x, z)
     fun contains(p: Vec2, radius: Float): Boolean {
-        val local = toLocal(p)
-        val h = half(radius)
-        return abs(local.x) < h.x && abs(local.y) < h.y
+        val rx = p.x - x
+        val rz = p.y - z
+        val lx = c * rx - s * rz
+        val lz = s * rx + c * rz
+        return abs(lx) < width * 0.5f + radius && abs(lz) < depth * 0.5f + radius
     }
 }
 
@@ -270,12 +273,14 @@ class ArenaLayout(
         var height = TerrainHeight.sample(biome, x, z, limit).toDouble()
         var influence = 1.0
         for (o in obstacles) {
-            // Fast AABB rejection skips ~98% of distant obstacles in 2 comparisons
-            val reach = max(o.width, o.depth) * 0.75f + 1.65f
-            if (abs(x - o.x) > reach || abs(z - o.z) > reach) continue
-            val local = o.toLocal(Vec2(x, z))
-            val dx = max(0f, abs(local.x) - o.width * 0.5f)
-            val dz = max(0f, abs(local.y) - o.depth * 0.5f)
+            val rx = x - o.x
+            val rz = z - o.z
+            if (abs(rx) > o.surfaceReach || abs(rz) > o.surfaceReach) continue
+            // Zero-allocation scalar local projection
+            val lx = o.c * rx - o.s * rz
+            val lz = o.s * rx + o.c * rz
+            val dx = max(0f, abs(lx) - o.width * 0.5f)
+            val dz = max(0f, abs(lz) - o.depth * 0.5f)
             val q = max(dx, dz) / 1.55f
             if (q >= 1f) continue
             val baseY = TerrainHeight.sample(biome, o.x, o.z, limit)
@@ -294,11 +299,12 @@ class ArenaLayout(
     }
 
     fun findFree(point: Vec2, radius: Float, limit: Float): Vec2 {
-        if (isFree(point, radius)) return point
+        val clamped = Vec2(point.x.coerceIn(-limit, limit), point.y.coerceIn(-limit, limit))
+        if (isFree(clamped, radius)) return clamped
         for (r in 1..24) {
             for (n in 0 until 8) {
                 val a = n * PI / 4.0
-                val p = point + Vec2(cos(a).toFloat(), sin(a).toFloat()) * (0.5f * r)
+                val p = clamped + Vec2(cos(a).toFloat(), sin(a).toFloat()) * (0.5f * r)
                 if (abs(p.x) <= limit && abs(p.y) <= limit && isFree(p, radius)) return p
             }
         }
@@ -313,9 +319,21 @@ class ArenaLayout(
         var bestT = 1f
         var bestN = Vec2.Zero
         for (o in obstacles) {
-            val h = o.half(radius)
-            val lf = o.toLocal(from)
-            val ld = o.toLocalDir(delta)
+            val hx = o.width * 0.5f + radius
+            val hy = o.depth * 0.5f + radius
+            val rx = from.x - o.x
+            val rz = from.y - o.z
+            val lfx = o.c * rx - o.s * rz
+            val lfy = o.s * rx + o.c * rz
+            // Detect starting overlap (prevents wall tunneling on shallow grazing angles!)
+            if (abs(lfx) < hx && abs(lfy) < hy) {
+                val penX = hx - abs(lfx)
+                val penY = hy - abs(lfy)
+                val exitLocal = if (penX < penY) Vec2(if (lfx >= 0f) 1f else -1f, 0f) else Vec2(0f, if (lfy >= 0f) 1f else -1f)
+                return HitInfo(o, 0f, o.toWorldDir(exitLocal))
+            }
+            val ldx = o.c * delta.x - o.s * delta.y
+            val ldy = o.s * delta.x + o.c * delta.y
             var near = 0f
             var far = 1f
             var axis = Vec2.Zero
@@ -329,8 +347,8 @@ class ArenaLayout(
                 far = min(far, b)
                 return near < far && far > 0f
             }
-            if (slab(lf.x, ld.x, -h.x, h.x, Vec2.UnitX) &&
-                slab(lf.y, ld.y, -h.y, h.y, Vec2.UnitY) &&
+            if (slab(lfx, ldx, -hx, hx, Vec2.UnitX) &&
+                slab(lfy, ldy, -hy, hy, Vec2.UnitY) &&
                 near < bestT && axis != Vec2.Zero
             ) {
                 bestObs = o
@@ -350,8 +368,8 @@ class ArenaLayout(
         for (contact in 0 until 3) {
             if (displacement.lengthSquared() <= 1e-10f) break
             val h = hit(from, displacement, radius) ?: return from + displacement
-            val before = max(0f, h.fraction - 0.003f / displacement.length())
-            from += displacement * before
+            // Push cleanly along surface normal so grazing angles never cross inside the obstacle!
+            from += displacement * h.fraction + h.normal * 0.004f
             if (corners != null) {
                 used += (1f - used) * h.fraction
                 corners.add(from to used)
@@ -366,30 +384,38 @@ class ArenaLayout(
     fun steer(from: Vec2, target: Vec2, distance: Float, radius: Float): Vec2 {
         var route = target - from
         if (route.lengthSquared() <= 1e-9f) return from
-        val blocker = hit(from, route, radius)?.obstacle
+        val firstHit = hit(from, route, radius)
+        val blocker = firstHit?.obstacle
         if (blocker != null) {
-            val half = blocker.half(radius + 0.16f)
+            val half = blocker.half(radius + 0.18f)
             var best = Float.MAX_VALUE
             var waypoint = from
             fun corner(i: Int) = blocker.toWorld(Vec2(if ((i and 1) == 0) -half.x else half.x, if ((i and 2) == 0) -half.y else half.y))
             fun clearsFirst(p: Vec2) = hit(p, target - p, radius)?.obstacle != blocker
             for (i in 0 until 4) {
                 val p = corner(i)
-                if (Vec2.distanceSquared(p, from) < 0.0025f || blocks(from, p, radius)) continue
+                if (!isFree(p, radius) || Vec2.distanceSquared(p, from) < 0.0025f || blocks(from, p, radius)) continue
                 var rest = Vec2.distance(p, target)
                 if (!clearsFirst(p)) {
                     rest = Float.MAX_VALUE
                     for (j in 0 until 4) {
                         if (j == i) continue
                         val q = corner(j)
-                        if (clearsFirst(q) && !blocks(p, q, radius))
+                        if (isFree(q, radius) && clearsFirst(q) && !blocks(p, q, radius))
                             rest = min(rest, Vec2.distance(p, q) + Vec2.distance(q, target))
                     }
                 }
                 val score = Vec2.distance(from, p) + rest
                 if (score < best) { best = score; waypoint = p }
             }
-            if (best < Float.MAX_VALUE) route = waypoint - from
+            if (best < Float.MAX_VALUE) {
+                route = waypoint - from
+            } else {
+                // Tangent-slide fallback when all 4 corners are occluded by neighboring obstacles
+                val n = firstHit.normal
+                val t1 = Vec2(-n.y, n.x)
+                route = if (Vec2.dot(t1, target - from) >= 0f) t1 * distance else -t1 * distance
+            }
         }
         return move(from, route.normalized() * min(route.length(), distance), radius)
     }
@@ -542,7 +568,7 @@ object EconomyRules {
         val gate = mode == RunMode.Gate && cleared
         val sprint = mode == RunMode.Sprint && elapsed >= SprintSeconds
         val active = kills > 0 || shards >= 3
-        if (!(gate || (active && (sprint || elapsed >= 12f)))) return RunReward()
+        if (!(gate || sprint || (active && elapsed >= 12f))) return RunReward()
         val combat = min(120, kills * 2 + shards / 2 + score / 160)
         val survival = min(72, (elapsed.toInt() / 10) * 6)
         val objective = when {
@@ -614,7 +640,7 @@ class Profile(val catalog: Catalog) {
         return true
     }
 
-    fun save(file: File) {
+    fun serialize(): String {
         val sb = StringBuilder()
         sb.append("[records]\n")
         sb.append("best=").append(best).append('\n')
@@ -636,24 +662,43 @@ class Profile(val catalog: Catalog) {
         sb.append("[gates]\n")
         sb.append("wins=Array[int]([").append(gateWins.joinToString(", ")).append("])\n\n")
         sb.append("[meta]\nversion=4\n")
-        try {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            val bak = File(file.parentFile, "records.backup.cfg")
-            java.io.FileOutputStream(tmp).use { fos ->
-                fos.write(sb.toString().toByteArray(Charsets.UTF_8))
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            if (file.exists()) file.copyTo(bak, overwrite = true)
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
-        } catch (_: Exception) { }
+        return sb.toString()
+    }
+
+    fun save(file: File, sync: Boolean = false) {
+        val payload = serialize()
+        if (sync) {
+            writeAtomic(file, payload)
+        } else {
+            saveExecutor.execute { writeAtomic(file, payload) }
+        }
     }
 
     companion object {
+        private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "OneMoreProfileSave").apply { isDaemon = true }
+        }
+
+        private fun writeAtomic(file: File, payload: String) {
+            try {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                val bak = File(file.parentFile, "records.backup.cfg")
+                java.io.FileOutputStream(tmp).use { fos ->
+                    fos.write(payload.toByteArray(Charsets.UTF_8))
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (file.exists() && file.length() > 32L) {
+                    file.copyTo(bak, overwrite = true)
+                }
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            } catch (_: Exception) { }
+        }
+
         fun load(file: File, catalog: Catalog): Profile {
             val bak = File(file.parentFile, "records.backup.cfg")
             return parseFile(file, catalog) ?: parseFile(bak, catalog) ?: Profile(catalog)
@@ -682,7 +727,10 @@ class Profile(val catalog: Catalog) {
                     sections[sec]?.get(key)?.toLongOrNull()?.coerceAtLeast(0L) ?: def
                 fun arr(sec: String, key: String): List<Long> {
                     val v = sections[sec]?.get(key) ?: return emptyList()
-                    val inner = v.substringAfter("[").substringBeforeLast("]").trim()
+                    val open = v.indexOf('[')
+                    val close = v.lastIndexOf(']')
+                    if (open < 0 || close <= open) return emptyList()
+                    val inner = v.substring(open + 1, close).trim()
                     if (inner.isEmpty()) return emptyList()
                     return inner.split(",").mapNotNull { it.trim().toLongOrNull() }
                 }
@@ -691,19 +739,20 @@ class Profile(val catalog: Catalog) {
                 p.credits = num("records", "credits")
                 p.runs = num("records", "runs")
                 p.kills = num("records", "kills")
-                p.hunterLevel = num("awakening", "level", 1).toInt().coerceIn(1, 1000)
-                p.hunterXp = num("awakening", "xp").toInt()
-                p.points = num("awakening", "points").toInt().coerceIn(0, 3000)
-                arr("awakening", "stats").take(5).forEachIndexed { i, v -> p.stats[i] = v.toInt().coerceIn(0, 3000) }
+                p.hunterLevel = num("awakening", "level", 1).toInt().coerceIn(1, EconomyRules.MaxHunterLevel)
+                p.hunterXp = num("awakening", "xp").toInt().coerceIn(0, EconomyRules.hunterThreshold(p.hunterLevel) - 1)
+                p.points = num("awakening", "points").toInt().coerceIn(0, EconomyRules.MaxStatPoints)
+                arr("awakening", "stats").take(5).forEachIndexed { i, v -> p.stats[i] = v.toInt().coerceIn(0, EconomyRules.statCap(i)) }
                 arr("quests", "progress").take(3).forEachIndexed { i, v -> p.questProgress[i] = v.coerceAtLeast(0) }
-                arr("quests", "tiers").take(3).forEachIndexed { i, v -> p.questTiers[i] = v.coerceIn(0, 1000) }
+                arr("quests", "tiers").take(3).forEachIndexed { i, v -> p.questTiers[i] = v.coerceIn(0, EconomyRules.MaxQuestTier.toLong()) }
                 arr("gates", "wins").take(p.gateWins.size).forEachIndexed { i, v -> p.gateWins[i] = v.coerceAtLeast(0) }
+                val validIds = catalog.heroes.map { it.id }.toSet()
                 arr("collection", "owned").forEach { id ->
-                    val idx = id.toInt()
-                    if (idx in catalog.heroes.indices) p.owned.add(idx)
+                    val hid = id.toInt()
+                    if (hid in validIds) p.owned.add(hid)
                 }
                 val sel = num("collection", "selected", catalog.defaultHero.toLong()).toInt()
-                p.selected = if (sel in catalog.heroes.indices && p.owned.contains(sel)) sel else catalog.defaultHero
+                p.selected = if (sel in validIds && p.owned.contains(sel)) sel else catalog.defaultHero
                 p
             } catch (_: Exception) { null }
         }
@@ -841,9 +890,9 @@ class RunLoadout(val catalog: Catalog, hero: HeroSpec, hunterStats: IntArray) {
     fun pickUpCell(id: Int): Boolean {
         val r = catalog.recipe(id) ?: return false
         if (rank(id) >= EconomyRules.PaidSynthesisRanks) { earnCharge(6); return false }
-        for (ing in r.ingredients) applyAbility(ing)
         ranks[id] = rank(id) + 1
         applyStats(r.stats)
+        earnCharge(4)
         return true
     }
 
@@ -939,6 +988,11 @@ class RunEcho {
 
     fun addKill() { if (used < UsesPerRun) earned = min(KillsRequired, earned + 1) }
 
+    fun refreshUse() {
+        if (used > 0) used--
+        earned = KillsRequired
+    }
+
     fun canTrigger(pos: Vec2): Boolean {
         if (!isCharged || isActive || recent.size < 2 || clock - recent[0].second < 0.6f) return false
         var dist = Vec2.distance(recent.last().first, pos)
@@ -979,10 +1033,11 @@ class RunEcho {
 interface RunCallbacks {
     fun onShot(from: Vec2, to: Vec2, styleId: Int)
     fun onEnemyDefeated(at: Vec2, boss: Boolean, armored: Boolean)
-    fun onPlayerDamaged(amount: Float)
+    fun onPlayerDamaged(amount: Float, isHeavy: Boolean = false)
     fun onLevelUp(level: Int)
     fun onItemPickedUp(kind: ActorKind, at: Vec2)
     fun onCellCollected(recipeId: Int, upgraded: Boolean)
+    fun onBossTelegraph(center: Vec2) {}
     fun onBossSlammed(center: Vec2)
 }
 
@@ -1037,7 +1092,12 @@ class RunSimulation(
     private var nextShot = 0.15f
     private var comboRemaining = 0f
     private var nextEvent = 15f
-    private var bossSpawned = false
+    private var nextBossAt = 45f
+    private var bossesDefeated = 0
+    private var bossSpawnedOnce = false
+    private var settled = false
+    private var graceTimer = 0f
+    private var lastContactFeedbackAt = -1f
     private var wavePending = false
     private var waveDelay = 0f
     private var pendingSpawn = Vec2.Zero
@@ -1053,6 +1113,7 @@ class RunSimulation(
     val activeBoss: Actor? get() = enemies.firstOrNull { it.isBoss }
 
     init {
+        position = free(Vec2.Zero, 0.43f, catalog.bounds)
         val supply = spawnLayout?.spawns?.filter { it.role == 2 }.orEmpty()
         for (i in 0 until 72) {
             val r = if (i < 12) 16f else catalog.bounds - 1f
@@ -1061,6 +1122,10 @@ class RunSimulation(
             if (i >= 12 && i < 12 + supply.size) loc = supply[i - 12].point
             addItem(ActorKind.Crate, loc)
         }
+    }
+
+    fun grantGrace(seconds: Float = 0.45f) {
+        graceTimer = max(graceTimer, seconds)
     }
 
     fun step(dtRaw: Float, dirRaw: Vec2) {
@@ -1076,6 +1141,7 @@ class RunSimulation(
 
     private fun stepSlice(dt: Float, dirIn: Vec2) {
         elapsed += dt
+        if (graceTimer > 0f) graceTimer = max(0f, graceTimer - dt)
         if ((mode == RunMode.Sprint && elapsed >= EconomyRules.SprintSeconds) ||
             (mode == RunMode.Gate && elapsed >= EconomyRules.GateSeconds)
         ) {
@@ -1097,7 +1163,12 @@ class RunSimulation(
         echo.step(dt, position, corners)
         val stage = level / 5
         tickWave(dt, stage)
-        if (elapsed >= 45f && !bossSpawned) spawnBoss(stage)
+        // Repeating escalating bosses in Endless mode; one-shot boss in Sprint/Gate
+        val canSpawnBoss = when (mode) {
+            RunMode.Endless -> elapsed >= nextBossAt && activeBoss == null
+            else -> elapsed >= 45f && !bossSpawnedOnce
+        }
+        if (canSpawnBoss) spawnBoss(stage + bossesDefeated * 2)
         updateCombat(dt, stage)
         if (loadout.health <= 0f || cleared) {
             finished = true
@@ -1121,21 +1192,26 @@ class RunSimulation(
 
     fun triggerEcho(): Boolean = !finished && !paused && !choosing && echo.trigger(position)
 
-    fun choose(slot: Int) {
-        if (!choosing || slot !in offers.indices) return
+    fun choose(slot: Int): Boolean {
+        if (!choosing || slot !in offers.indices) return false
         val id = offers[slot]
         loadout.addAbility(id)
         growth.chooseFocus(RunGrowth.abilityFocus(id))
         choosing = false
+        grantGrace(0.45f)
+        return true
     }
 
     fun settle(profile: Profile): RunReward {
-        val firstGate = mode == RunMode.Gate && cleared && profile.gateWins[gateRank] == 0L
-        val reward = EconomyRules.settlement(mode, elapsed, kills, collected, score, gateRank, cleared, firstGate)
+        val safeGate = gateRank.coerceIn(0, profile.gateWins.lastIndex.coerceAtLeast(0))
+        val firstGate = mode == RunMode.Gate && cleared && profile.gateWins[safeGate] == 0L
+        val reward = EconomyRules.settlement(mode, elapsed, kills, collected, score, safeGate, cleared, firstGate)
+        if (settled) return reward
+        settled = true
         if (reward.hunterXp > 0) profile.addHunterExperience(reward.hunterXp)
         if (mode == RunMode.Endless) profile.best = max(profile.best, score.toLong())
         if (mode == RunMode.Sprint) profile.sprintBest = max(profile.sprintBest, score.toLong())
-        if (mode == RunMode.Gate && cleared) profile.gateWins[gateRank]++
+        if (mode == RunMode.Gate && cleared) profile.gateWins[safeGate]++
         profile.credits += reward.credits
         profile.runs++
         profile.kills += kills
@@ -1194,8 +1270,8 @@ class RunSimulation(
         }
         previousSpawn = pt
         pendingSpawn = pt.point
-        waveDelay = 0.65f
-        nextSpawn = max(nextSpawn, 0.75f)
+        waveDelay = max(0.38f, 0.65f - stage * 0.04f)
+        nextSpawn = max(nextSpawn, waveDelay + 0.05f)
         wavePending = true
     }
 
@@ -1219,7 +1295,8 @@ class RunSimulation(
     }
 
     private fun spawnBoss(stage: Int) {
-        bossSpawned = true
+        bossSpawnedOnce = true
+        nextBossAt = elapsed + 65f
         val bp = BossRules.forBiome(biome)
         val pt = pickSpawn()?.point ?: (position + Vec2(9f, 0f))
         val pos = free(clamp(pt, catalog.bounds), 0.36f, catalog.bounds)
@@ -1230,9 +1307,34 @@ class RunSimulation(
     }
 
     private fun updateCombat(dt: Float, stage: Int) {
-        var bestRange = 4.6f + level * 0.3f + loadout.stats.reach
+        val turretRangeBonus = if (vehicleRemaining > 0f && vehicleKind == 2) 1.6f else 0f
+        var bestRange = 4.6f + level * 0.3f + loadout.stats.reach + turretRangeBonus
         var nearest: Actor? = null
         val bp = BossRules.forBiome(biome)
+        // Lightweight pairwise enemy separation so swarms spread naturally instead of stacking on 1 pixel
+        val enCount = enemies.size
+        for (i in 0 until enCount) {
+            val a = enemies[i]
+            if (a.isBoss) continue
+            var sepX = 0f
+            var sepY = 0f
+            for (j in 0 until enCount) {
+                if (i == j) continue
+                val b = enemies[j]
+                val dx = a.position.x - b.position.x
+                val dy = a.position.y - b.position.y
+                val d2 = dx * dx + dy * dy
+                if (d2 > 1e-5f && d2 < 0.45f) {
+                    val inv = (0.67f - sqrt(d2)) / sqrt(d2)
+                    sepX += dx * inv
+                    sepY += dy * inv
+                }
+            }
+            if (sepX != 0f || sepY != 0f) {
+                val push = Vec2(sepX, sepY) * min(1f, dt * 2.2f)
+                a.position = clamp(if (arena == null) a.position + push else arena.move(a.position, push, 0.36f), catalog.bounds + 3f)
+            }
+        }
         for (a in enemies) {
             if (a.hitFlash > 0f) a.hitFlash = max(0f, a.hitFlash - dt)
             val target = if (!a.isBoss && echo.distracts(a.position, position, arena)) echo.position else position
@@ -1253,29 +1355,36 @@ class RunSimulation(
                     a.nextPulse = elapsed + bp.cooldown
                     if (tg != null) {
                         callbacks?.onBossSlammed(tg.center)
-                        if (vis && tg.contains(position)) damage(bp.damage, stage)
+                        val hitTarget = tg.contains(position) && (tg.shape == BossAttackShape.TargetedPulse || vis)
+                        if (hitTarget) damage(bp.damage, stage, isHeavy = true)
                     }
                 } else if (!a.telegraphActive && elapsed >= a.nextPulse && vis && curDist <= bp.triggerRadius) {
-                    a.telegraph = BossRules.telegraph(bp, a.position, position)
+                    val tg = BossRules.telegraph(bp, a.position, position)
+                    a.telegraph = tg
                     a.telegraphUntil = elapsed + bp.windup
                     a.telegraphActive = true
+                    callbacks?.onBossTelegraph(tg.center)
                 }
             }
             if (vis && curDist < 0.9f && !wasWarn && !a.telegraphActive)
-                damage(dt * (if (a.isBoss) 24f else 12f), stage)
+                damage(dt * (if (a.isBoss) 24f else 12f), stage, isHeavy = false)
             if (vis && curDist < bestRange) { nearest = a; bestRange = curDist }
         }
         nextShot -= dt
         if (nearest == null || nextShot > 0f || loadout.health <= 0f) return
         val veh = if (vehicleRemaining > 0f) vehicleFire[vehicleKind] else 0f
-        nextShot = max(0.24f, 0.68f - loadout.stats.power * 0.055f - veh)
+        val fireFloor = if (vehicleRemaining > 0f && vehicleKind == 2) 0.14f else if (vehicleRemaining > 0f) 0.19f else 0.24f
+        nextShot = max(fireFloor, 0.68f - loadout.stats.power * 0.055f - veh)
         val shotTarget = nearest.position
         callbacks?.onShot(position, shotTarget, shotStyle())
         hitEnemy(nearest)
-        if (loadout.stats.blast <= 0) return
+        val mechBlast = if (vehicleRemaining > 0f && vehicleKind == 3) 1 else 0
+        val totalBlast = loadout.stats.blast + mechBlast
+        if (totalBlast <= 0) return
         for (i in enemies.lastIndex downTo 0) {
+            if (i >= enemies.size) continue
             val e = enemies[i]
-            if (e != nearest && Vec2.distance(e.position, shotTarget) < 1.5f + loadout.stats.blast * 0.4f &&
+            if (e != nearest && Vec2.distance(e.position, shotTarget) < 1.5f + totalBlast * 0.4f &&
                 (arena == null || !arena.blocks(shotTarget, e.position))
             ) hitEnemy(e)
         }
@@ -1304,6 +1413,11 @@ class RunSimulation(
         callbacks?.onEnemyDefeated(a.position, a.isBoss, a.kind == ActorKind.Armored)
         addItem(ActorKind.Experience, a.position)
         if (a.isBoss) {
+            bossesDefeated++
+            if (mode == RunMode.Endless) {
+                nextBossAt = elapsed + 60f
+                echo.refreshUse()
+            }
             repeat(8) { addItem(ActorKind.Experience, a.position + Vec2(range(2f), range(2f))) }
         }
         val dropChance = if (a.isBoss) 0.55f else if (a.kind == ActorKind.Armored) 0.08f else 0.03f
@@ -1317,20 +1431,48 @@ class RunSimulation(
     private fun updateItems(dt: Float) {
         if (elapsed >= nextEvent) {
             nextEvent += 20f
-            if (rng.nextFloat() < 0.55f) {
-                val v = addItem(ActorKind.Vehicle, clamp(position + Vec2(range(7f), range(7f)), catalog.bounds))
+            val vehCount = items.count { it.kind == ActorKind.Vehicle }
+            if (rng.nextFloat() < 0.55f && vehCount < 3) {
+                // Guarantee event vehicle spawns at least 3.8m away so it doesn't silently auto-mount on frame 0
+                val ang = rng.nextDouble() * PI * 2.0
+                val dist = 4.2f + rng.nextFloat() * 4.5f
+                val vPos = clamp(position + Vec2(cos(ang).toFloat(), sin(ang).toFloat()) * dist, catalog.bounds)
+                val v = addItem(ActorKind.Vehicle, vPos)
                 v.variant = rng.nextInt(4)
             } else {
-                repeat(12) { addItem(ActorKind.Experience, clamp(position + Vec2(range(6f), range(6f)), catalog.bounds)) }
+                repeat(10) {
+                    val ang = rng.nextDouble() * PI * 2.0
+                    val dist = 3.2f + rng.nextFloat() * 4.2f
+                    addItem(ActorKind.Experience, clamp(position + Vec2(cos(ang).toFloat(), sin(ang).toFloat()) * dist, catalog.bounds))
+                }
             }
         }
+        // Keep item list bounded in long Endless runs so performance stays locked at 60 FPS
+        if (items.size > 140) {
+            var removed = 0
+            for (i in 0 until items.size) {
+                if (items[i].kind == ActorKind.Experience && Vec2.distanceSquared(items[i].position, position) > 900f) {
+                    items.removeAt(i)
+                    if (++removed >= 12 || items.size <= 130) break
+                }
+            }
+        }
+        val turboMagnet = if (vehicleRemaining > 0f && vehicleKind == 1) 2.2f else 0f
+        val effMagnet = loadout.stats.magnet + turboMagnet
+        val crateRange = 1f + level * 0.12f
+        val maxCheckDist = max(max(effMagnet, crateRange), 1.5f)
+        val maxCheckSq = maxCheckDist * maxCheckDist
         for (i in items.lastIndex downTo 0) {
+            if (i >= items.size) continue
             val a = items[i]
             val off = position - a.position
-            val dist = off.length()
-            val vis = arena == null || !arena.blocks(a.position, position)
+            val d2 = off.lengthSquared()
+            // Skip expensive obstacle raycasts for distant items!
+            if (d2 > maxCheckSq) continue
+            val dist = sqrt(d2)
             when {
-                vis && a.kind == ActorKind.Crate && dist < 1f + level * 0.12f -> {
+                a.kind == ActorKind.Crate && dist < crateRange -> {
+                    if (arena != null && arena.blocks(a.position, position)) continue
                     items.removeAt(i)
                     callbacks?.onItemPickedUp(ActorKind.Crate, a.position)
                     addItem(ActorKind.Experience, a.position)
@@ -1343,15 +1485,22 @@ class RunSimulation(
                     }
                     award(50)
                 }
-                vis && a.kind == ActorKind.Vehicle && dist < 1.4f -> {
-                    vehicleKind = a.variant.coerceIn(0, 3)
-                    vehicleRemaining = vehicleTime[vehicleKind]
-                    items.removeAt(i)
-                    callbacks?.onItemPickedUp(ActorKind.Vehicle, a.position)
+                a.kind == ActorKind.Vehicle && dist < 1.4f -> {
+                    if (arena != null && arena.blocks(a.position, position)) continue
+                    val nextKind = a.variant.coerceIn(0, 3)
+                    val nextDur = vehicleTime[nextKind]
+                    // Don't accidentally overwrite a much longer remaining active vehicle
+                    if (vehicleRemaining <= 2.5f || nextDur >= vehicleRemaining) {
+                        vehicleKind = nextKind
+                        vehicleRemaining = nextDur
+                        items.removeAt(i)
+                        callbacks?.onItemPickedUp(ActorKind.Vehicle, a.position)
+                    }
                 }
                 a.kind == ActorKind.Experience || a.kind == ActorKind.FusionCell -> {
                     val isCell = a.kind == ActorKind.FusionCell
-                    if (vis && dist < (if (isCell) 0.85f else 0.70f)) {
+                    if (dist < (if (isCell) 0.85f else 0.70f)) {
+                        if (arena != null && arena.blocks(a.position, position)) continue
                         items.removeAt(i)
                         callbacks?.onItemPickedUp(a.kind, a.position)
                         if (isCell) {
@@ -1363,8 +1512,8 @@ class RunSimulation(
                             loadout.earnCharge(1)
                             award(20)
                         }
-                    } else if (dist < loadout.stats.magnet && dist > 1e-4f) {
-                        val step = off * min(1f, dt * (if (isCell) 8f else 9f) / dist)
+                    } else if (dist < effMagnet && dist > 1e-4f) {
+                        val step = off * min(1f, dt * (if (isCell) 8f else 9.5f) / dist)
                         a.position = if (arena == null) a.position + step else arena.move(a.position, step, 0.19f)
                     }
                 }
@@ -1388,7 +1537,7 @@ class RunSimulation(
             val r = catalog.abilities[i].rarity
             if (!loadout.canAddAbility(i) || offers.contains(i) ||
                 (f != RunFocus.Neutral && RunGrowth.abilityFocus(i) != f) ||
-                (level < 2 && r == 2)
+                (level < 3 && r == 2)
             ) continue
             // Boost modules that complete an auto-synergy or Fusion Lab recipe with currently owned abilities!
             val completesAuto = (i == 0 && loadout.rank(3) > 0 && loadout.rank(100) == 0) ||
@@ -1418,10 +1567,16 @@ class RunSimulation(
         return a
     }
 
-    private fun damage(value: Float, stage: Int) {
-        val applied = value * (1f + 0.16f * sqrt(stage.toFloat())) * (1f - loadout.stats.armor)
+    private fun damage(value: Float, stage: Int, isHeavy: Boolean = false) {
+        if (graceTimer > 0f) return
+        val mechArmor = if (vehicleRemaining > 0f && vehicleKind == 3) 0.18f else 0f
+        val totalArmor = min(0.75f, loadout.stats.armor + mechArmor)
+        val applied = value * (1f + 0.16f * sqrt(stage.toFloat())) * (1f - totalArmor)
         loadout.health = max(0f, loadout.health - applied)
-        if (applied > 0f) callbacks?.onPlayerDamaged(applied)
+        if (applied > 0f && (isHeavy || elapsed - lastContactFeedbackAt >= 0.30f)) {
+            lastContactFeedbackAt = elapsed
+            callbacks?.onPlayerDamaged(applied, isHeavy)
+        }
     }
 
     private fun award(value: Int) {

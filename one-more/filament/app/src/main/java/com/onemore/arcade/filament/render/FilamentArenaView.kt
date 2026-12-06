@@ -39,9 +39,11 @@ import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -61,6 +63,9 @@ data class RingFx(
     val maxRadius: Float,
     var age: Float = 0f,
     val life: Float = 0.34f,
+    val r: Float = 1.0f,
+    val g: Float = 0.72f,
+    val b: Float = 0.25f,
 )
 
 class FilamentArenaController(
@@ -83,6 +88,25 @@ class FilamentArenaController(
                 }
             }
         }
+
+        private const val CLIP_IDLE = 0
+        private const val CLIP_RUN = 1
+        private const val CLIP_RUN_SHOOT = 2
+        private const val CLIP_SHOOT = 3
+        private const val CLIP_HIT = 4
+        private const val CLIP_DEATH = 5
+        private const val CLIP_ATTACK = 6
+        private const val CLIP_SLOT_COUNT = 7
+
+        private val CLIP_KEYWORDS = arrayOf(
+            arrayOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle"),
+            arrayOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk", "walk"),
+            arrayOf("Run_Shoot", "Run_Gun", "Run_swordAttack", "Running", "Run", "run", "Walking"),
+            arrayOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle_Gun", "Idle"),
+            arrayOf("Hit", "HitRecieve", "HitReact"),
+            arrayOf("Fall", "Death", "Dead"),
+            arrayOf("Punch", "Kick", "Shoot", "Attack"),
+        )
     }
 
     private data class BiomeTheme(
@@ -93,6 +117,8 @@ class FilamentArenaController(
         val sunDir: FloatArray,
         val rimColor: FloatArray,
         val rimIntensity: Float,
+        val bounceColor: FloatArray,
+        val bounceIntensity: Float,
         val iblSh: FloatArray,
         val iblIntensity: Float,
         val exposure: Float,
@@ -103,7 +129,7 @@ class FilamentArenaController(
     )
 
     private val biomeThemes = arrayOf(
-        // 0: Forest Crossing — sunlit golden-hour woodland clearing with warm sun & bright leafy ambient bounce
+        // 0: Forest Crossing — sunlit golden-hour woodland clearing with warm sun & bright leafy bounce
         BiomeTheme(
             sky = floatArrayOf(0.24f, 0.34f, 0.30f, 1f),
             fog = floatArrayOf(0.32f, 0.40f, 0.34f),
@@ -112,9 +138,11 @@ class FilamentArenaController(
             sunDir = norm3(0.54f, -0.78f, -0.34f),
             rimColor = floatArrayOf(0.70f, 0.86f, 1.0f),
             rimIntensity = 36000f,
-            iblSh = shBands(0.68f, 0.74f, 0.64f, 0.24f, 0.28f, 0.30f),
-            iblIntensity = 58000f,
-            exposure = 0.52f, contrast = 1.06f, saturation = 1.04f,
+            bounceColor = floatArrayOf(0.52f, 0.64f, 0.44f),
+            bounceIntensity = 16000f,
+            iblSh = shBands(0.66f, 0.72f, 0.62f, 0.24f, 0.28f, 0.30f),
+            iblIntensity = 54000f,
+            exposure = 0.50f, contrast = 1.07f, saturation = 1.05f,
             fogDist = 34f, fogDensity = 0.0065f,
         ),
         // 1: City Depot — crisp late-afternoon tactical sunlight + cool steel sky fill
@@ -126,9 +154,11 @@ class FilamentArenaController(
             sunDir = norm3(0.56f, -0.78f, -0.36f),
             rimColor = floatArrayOf(0.48f, 0.78f, 1.0f),
             rimIntensity = 40000f,
-            iblSh = shBands(0.60f, 0.68f, 0.78f, 0.26f, 0.24f, 0.22f),
-            iblIntensity = 56000f,
-            exposure = 0.48f, contrast = 1.08f, saturation = 1.08f,
+            bounceColor = floatArrayOf(0.48f, 0.52f, 0.58f),
+            bounceIntensity = 15500f,
+            iblSh = shBands(0.58f, 0.66f, 0.76f, 0.26f, 0.24f, 0.22f),
+            iblIntensity = 52000f,
+            exposure = 0.46f, contrast = 1.09f, saturation = 1.08f,
             fogDist = 33f, fogDensity = 0.0075f,
         ),
         // 2: Solar Desert — bright golden sun + warm sand bounce
@@ -140,9 +170,11 @@ class FilamentArenaController(
             sunDir = norm3(0.50f, -0.84f, -0.32f),
             rimColor = floatArrayOf(1.0f, 0.80f, 0.56f),
             rimIntensity = 36000f,
-            iblSh = shBands(0.76f, 0.64f, 0.48f, 0.28f, 0.22f, 0.16f),
-            iblIntensity = 56000f,
-            exposure = 0.40f, contrast = 1.08f, saturation = 1.12f,
+            bounceColor = floatArrayOf(0.84f, 0.64f, 0.42f),
+            bounceIntensity = 18500f,
+            iblSh = shBands(0.74f, 0.62f, 0.46f, 0.28f, 0.22f, 0.16f),
+            iblIntensity = 52000f,
+            exposure = 0.38f, contrast = 1.09f, saturation = 1.12f,
             fogDist = 32f, fogDensity = 0.0085f,
         ),
         // 3: Glacial Shelf — bright arctic blue-white sun + crisp glacial cyan sky
@@ -154,12 +186,14 @@ class FilamentArenaController(
             sunDir = norm3(0.46f, -0.80f, -0.44f),
             rimColor = floatArrayOf(0.46f, 0.86f, 1.0f),
             rimIntensity = 42000f,
-            iblSh = shBands(0.64f, 0.78f, 0.90f, 0.22f, 0.32f, 0.40f),
-            iblIntensity = 60000f,
-            exposure = 0.38f, contrast = 1.07f, saturation = 1.08f,
+            bounceColor = floatArrayOf(0.56f, 0.78f, 0.94f),
+            bounceIntensity = 19000f,
+            iblSh = shBands(0.62f, 0.76f, 0.88f, 0.22f, 0.32f, 0.40f),
+            iblIntensity = 56000f,
+            exposure = 0.36f, contrast = 1.08f, saturation = 1.08f,
             fogDist = 30f, fogDensity = 0.0090f,
         ),
-        // 4: Volcano Core — warm ember sun + atmospheric obsidian glow
+        // 4: Volcano Core — warm ember sun + atmospheric obsidian & magma bounce
         BiomeTheme(
             sky = floatArrayOf(0.22f, 0.11f, 0.09f, 1f),
             fog = floatArrayOf(0.32f, 0.16f, 0.12f),
@@ -168,9 +202,11 @@ class FilamentArenaController(
             sunDir = norm3(0.48f, -0.76f, -0.42f),
             rimColor = floatArrayOf(1.0f, 0.42f, 0.18f),
             rimIntensity = 54000f,
-            iblSh = shBands(0.68f, 0.40f, 0.32f, 0.36f, 0.18f, 0.12f),
-            iblIntensity = 54000f,
-            exposure = 0.46f, contrast = 1.10f, saturation = 1.14f,
+            bounceColor = floatArrayOf(0.95f, 0.34f, 0.14f),
+            bounceIntensity = 22000f,
+            iblSh = shBands(0.66f, 0.38f, 0.30f, 0.36f, 0.18f, 0.12f),
+            iblIntensity = 50000f,
+            exposure = 0.44f, contrast = 1.11f, saturation = 1.14f,
             fogDist = 28f, fogDensity = 0.010f,
         ),
     )
@@ -180,14 +216,16 @@ class FilamentArenaController(
         return floatArrayOf(x / len, y / len, z / len)
     }
 
+    // Properly oriented 3-band SH for Filament Y-up coordinates:
+    // L00 (0): ambient, L1-1 (1): Y vertical sky-to-ground gradient, L10 (2): Z, L11 (3): X, L20 (6): zenith contrast
     private fun shBands(r0: Float, g0: Float, b0: Float, r1: Float, g1: Float, b1: Float): FloatArray = floatArrayOf(
         r0, g0, b0,
-        r1 * 0.4f, g1 * 0.4f, b1 * 0.4f,
         r1, g1, b1,
-        r1 * 0.2f, g1 * 0.2f, b1 * 0.2f,
+        r1 * 0.22f, g1 * 0.22f, b1 * 0.22f,
+        r1 * 0.18f, g1 * 0.18f, b1 * 0.18f,
         0f, 0f, 0f,
         0f, 0f, 0f,
-        0f, 0f, 0f,
+        r1 * 0.14f, g1 * 0.14f, b1 * 0.14f,
         0f, 0f, 0f,
         0f, 0f, 0f,
     )
@@ -196,6 +234,12 @@ class FilamentArenaController(
         val asset: FilamentAsset,
         val instances: Array<FilamentInstance>,
         val inScene: BooleanArray,
+        val instanceMaterials: Array<Array<MaterialInstance>>,
+        val hasBaseColor: Array<BooleanArray>,
+        val hasEmissive: Array<BooleanArray>,
+        val clipIndices: IntArray,
+        val clipDurations: FloatArray,
+        val hasAnimations: Boolean,
         var usedThisFrame: Int = 0,
         val castShadows: Boolean,
         val receiveShadows: Boolean,
@@ -215,6 +259,7 @@ class FilamentArenaController(
 
     private var sunLightEntity: Int = 0
     private var rimLightEntity: Int = 0
+    private var bounceLightEntity: Int = 0
     private var flashTimer: Float = 0f
     private var flashMaxLife: Float = 0.14f
     private var flashR: Float = 1f
@@ -228,9 +273,13 @@ class FilamentArenaController(
 
     private val pools = HashMap<String, PooledModel>()
     private val failedModels = HashSet<String>()
+    private val styleRgbCache = HashMap<Int, FloatArray>()
+    private val heroRgbCache = HashMap<Int, FloatArray>()
     private val matTrans = FloatArray(16)
     private val matRot = FloatArray(16)
     private val matOut = FloatArray(16)
+    private val tmpFloat3 = FloatArray(3)
+    private val bounceDir = norm3(0f, 0.90f, 0.34f)
 
     // Dynamic scene state driven by MainActivity
     @Volatile var simulation: RunSimulation? = null
@@ -248,6 +297,7 @@ class FilamentArenaController(
     private var appliedQuality = -1
     private var appliedRayTracing = false
     private var appliedDynRes = false
+    private var appliedInCombat = false
     private var cachedDecorRunId = ""
     private var cachedDecor: List<DecorPlaced> = emptyList()
     private var renderedFrames = 0
@@ -275,11 +325,18 @@ class FilamentArenaController(
     private var heroPopTimer = 0f
     private var showcaseTime = 0f
     private var animTime = 0f
+    private var deathAnimTime = 0f
     private var lastPlayerX = 0f
     private var lastPlayerZ = 0f
+    private var playerPosInit = false
     private var hurtAnimTimer = 0f
     private var shotAnimTimer = 0f
     private var visualYaw = 0f
+    private var vehYaw = 0f
+    private var lastEchoX = 0f
+    private var lastEchoZ = 0f
+    private var echoPosInit = false
+    private var echoYaw = 0f
     private var aimYaw = 0f
     private var aimOverrideTimer = 0f
 
@@ -320,7 +377,7 @@ class FilamentArenaController(
             }
             list.add(DecorProp(model, x.coerceIn(-83f, 83f), z.coerceIn(-83f, 83f), yaw, scale))
         }
-        // Natural woodland pine & rock scatter in outer clearing (radius 44..69m) for Forest & biomes
+        // Natural woodland pine & rock scatter in outer clearing (radius 44..69m)
         val scatterCount = if (biome == 0) 48 else 18
         for (i in 0 until scatterCount) {
             val ang = (i.toFloat() / scatterCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.25f
@@ -337,7 +394,7 @@ class FilamentArenaController(
             }
             list.add(DecorProp(model, x, z, yaw, scale))
         }
-        // Subtle low non-obstructing ground flora & rock scatter across mid-arena (14..42m) so clearings feel rich
+        // Subtle low non-obstructing ground flora & rock scatter across mid-arena (14..42m)
         val midCount = if (biome == 0) 28 else 16
         for (i in 0 until midCount) {
             val ang = (i.toFloat() / midCount) * (PI * 2.0).toFloat() + rng.nextFloat() * 0.45f
@@ -360,9 +417,9 @@ class FilamentArenaController(
     private val beams = ArrayList<BeamFx>(32)
     private val rings = ArrayList<RingFx>(24)
 
-    fun triggerHurtAnim() {
+    fun triggerHurtAnim(heavy: Boolean = false) {
         hurtAnimTimer = 0.28f
-        addShake(0.42f)
+        addShake(if (heavy) 0.58f else 0.26f)
     }
 
     fun aimToward(dx: Float, dz: Float) {
@@ -399,6 +456,7 @@ class FilamentArenaController(
 
         sunLightEntity = EntityManager.get().create()
         rimLightEntity = EntityManager.get().create()
+        bounceLightEntity = EntityManager.get().create()
         dynResEverConfigured = false
 
         val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
@@ -431,7 +489,7 @@ class FilamentArenaController(
 
         appliedBiome = -1
         appliedQuality = -1
-        applyBiomeAndQuality(activeBiome, qualityTier)
+        applyBiomeAndQuality(activeBiome, qualityTier, isInCombat)
         startLoop()
     }
 
@@ -450,30 +508,49 @@ class FilamentArenaController(
         }
     }
 
-    private fun parseHexRgb(hex: String): Triple<Float, Float, Float> {
+    private fun parseHexRgbArr(hex: String): FloatArray {
         val clean = hex.trim().removePrefix("#")
-        if (clean.length != 6) return Triple(1.0f, 0.86f, 0.44f)
-        val v = clean.toIntOrNull(16) ?: return Triple(1.0f, 0.86f, 0.44f)
-        return Triple(((v shr 16) and 0xFF) / 255f, ((v shr 8) and 0xFF) / 255f, (v and 0xFF) / 255f)
+        if (clean.length != 6) return floatArrayOf(1.0f, 0.86f, 0.44f)
+        val v = clean.toIntOrNull(16) ?: return floatArrayOf(1.0f, 0.86f, 0.44f)
+        return floatArrayOf(
+            ((v shr 16) and 0xFF) / 255f,
+            ((v shr 8) and 0xFF) / 255f,
+            (v and 0xFF) / 255f,
+        )
+    }
+
+    private fun styleRgb(styleId: Int): FloatArray = styleRgbCache.getOrPut(styleId) {
+        parseHexRgbArr(catalog.shot(styleId).core)
+    }
+
+    private fun heroRgb(heroId: Int, hex: String): FloatArray = heroRgbCache.getOrPut(heroId) {
+        parseHexRgbArr(hex)
     }
 
     fun addBeam(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, thickness: Float = 1.0f, styleId: Int = -1) {
-        val style = catalog.shot(styleId)
-        val (r, g, b) = parseHexRgb(style.core)
+        val rgb = styleRgb(styleId)
         synchronized(beams) {
             if (beams.size >= 24) beams.removeAt(0)
-            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.14f, thickness, r, g, b))
+            beams.add(BeamFx(x1, y1, z1, x2, y2, z2, 0f, 0.14f, thickness, rgb[0], rgb[1], rgb[2]))
         }
         shotAnimTimer = 0.24f
-        triggerRimFlash(r, g, b, life = 0.12f)
+        triggerRimFlash(rgb[0], rgb[1], rgb[2], life = 0.12f)
     }
 
-    fun addRing(x: Float, y: Float, z: Float, radius: Float) {
+    fun addRing(
+        x: Float,
+        y: Float,
+        z: Float,
+        radius: Float,
+        r: Float = 1.0f,
+        g: Float = 0.72f,
+        b: Float = 0.25f,
+    ) {
         synchronized(rings) {
             if (rings.size >= 16) rings.removeAt(0)
-            rings.add(RingFx(x, y, z, radius.coerceAtLeast(1.4f), 0f, 0.36f))
+            rings.add(RingFx(x, y, z, radius.coerceAtLeast(1.4f), 0f, 0.36f, r, g, b))
         }
-        triggerRimFlash(1.0f, 0.66f, 0.28f, 0.20f)
+        triggerRimFlash(r, g, b, 0.18f)
     }
 
     private fun triggerRimFlash(r: Float, g: Float, b: Float, life: Float) {
@@ -499,6 +576,23 @@ class FilamentArenaController(
 
     fun resetCamera() {
         camInit = false
+        playerPosInit = false
+        echoPosInit = false
+        lastPlayerX = 0f
+        lastPlayerZ = 0f
+        visualYaw = 0f
+        vehYaw = 0f
+        echoYaw = 0f
+        deathAnimTime = 0f
+        hurtAnimTimer = 0f
+        shotAnimTimer = 0f
+        aimOverrideTimer = 0f
+        hitStopTimer = 0f
+        heroPopTimer = 0f
+        shakeAmp = 0f
+        flashTimer = 0f
+        synchronized(beams) { beams.clear() }
+        synchronized(rings) { rings.clear() }
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -506,28 +600,36 @@ class FilamentArenaController(
         Choreographer.getInstance().postFrameCallback(this)
 
         val dtRaw = if (lastFrameNanos == 0L) 1f / 60f else (frameTimeNanos - lastFrameNanos) / 1_000_000_000f
-        if (targetFps in 24..90 && lastFrameNanos != 0L && dtRaw < (1f / targetFps) * 0.88f) {
+        // Only pace 30 FPS battery-saver mode; never artificially halve 90Hz displays when set to 60/120
+        if (targetFps in 24..45 && lastFrameNanos != 0L && dtRaw < (1f / targetFps) * 0.88f) {
             return
         }
         lastFrameNanos = frameTimeNanos
-        val dt = dtRaw.coerceIn(0.001f, 0.05f)
+        val realDt = dtRaw.coerceIn(0.001f, 0.05f)
         val instFps = (1f / dtRaw.coerceAtLeast(0.004f)).coerceIn(1f, 144f)
         fpsSmooth = fpsSmooth * 0.90f + instFps * 0.10f
-        val realDt = dt
-        if (hitStopTimer > 0f) hitStopTimer = max(0f, hitStopTimer - realDt)
-        val simDt = if (hitStopTimer > 0f) realDt * 0.08f else realDt
-        animTime += simDt
-        showcaseTime += realDt
-        if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - realDt)
-        if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - realDt)
-        if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - realDt)
-        if (flashTimer > 0f) flashTimer = max(0f, flashTimer - realDt)
-        if (heroPopTimer > 0f) heroPopTimer = max(0f, heroPopTimer - realDt)
-        // Trauma decays smoothly in real time so hit-stop never freezes camera off-center
-        if (shakeAmp > 0f) {
-            shakeAmp = max(0f, shakeAmp - realDt * 1.65f)
-            shakeClock += realDt * 28f
+
+        val sim = simulation
+        val combatFrozen = isInCombat && sim != null && (sim.paused || sim.choosing || sim.finished)
+        if (!combatFrozen && hitStopTimer > 0f) hitStopTimer = max(0f, hitStopTimer - realDt)
+        val simDt = when {
+            combatFrozen -> 0f
+            hitStopTimer > 0f -> realDt * 0.08f
+            else -> realDt
         }
+        if (!combatFrozen) {
+            animTime += simDt
+            if (shotAnimTimer > 0f) shotAnimTimer = max(0f, shotAnimTimer - realDt)
+            if (hurtAnimTimer > 0f) hurtAnimTimer = max(0f, hurtAnimTimer - realDt)
+            if (aimOverrideTimer > 0f) aimOverrideTimer = max(0f, aimOverrideTimer - realDt)
+            if (flashTimer > 0f) flashTimer = max(0f, flashTimer - realDt)
+            if (heroPopTimer > 0f) heroPopTimer = max(0f, heroPopTimer - realDt)
+            if (shakeAmp > 0f) {
+                shakeAmp = max(0f, shakeAmp - realDt * 1.65f)
+                shakeClock += realDt * 28f
+            }
+        }
+        showcaseTime += realDt
 
         onFrameStep(simDt, fpsSmooth)
 
@@ -541,12 +643,13 @@ class FilamentArenaController(
         if (desiredBiome != appliedBiome ||
             qualityTier != appliedQuality ||
             rayTracingEnabled != appliedRayTracing ||
-            dynamicResEnabled != appliedDynRes
+            dynamicResEnabled != appliedDynRes ||
+            isInCombat != appliedInCombat
         ) {
-            applyBiomeAndQuality(desiredBiome, qualityTier)
+            applyBiomeAndQuality(desiredBiome, qualityTier, isInCombat)
         }
 
-        updateScene(dt)
+        updateScene(realDt, simDt, combatFrozen)
 
         if (ren.beginFrame(sc, frameTimeNanos)) {
             ren.render(v)
@@ -558,7 +661,7 @@ class FilamentArenaController(
         }
     }
 
-    private fun applyBiomeAndQuality(biomeIdx: Int, quality: Int) {
+    private fun applyBiomeAndQuality(biomeIdx: Int, quality: Int, combatMode: Boolean) {
         val eng = engine ?: return
         val scn = scene ?: return
         val v = view ?: return
@@ -566,6 +669,7 @@ class FilamentArenaController(
         appliedQuality = quality.coerceIn(0, 2)
         appliedRayTracing = rayTracingEnabled
         appliedDynRes = dynamicResEnabled
+        appliedInCombat = combatMode
         val theme = biomeThemes[appliedBiome]
 
         // 1. Skybox & 3-Band SH IndirectLight (100% proven mobile-safe across all Android GLES3 GPUs)
@@ -582,18 +686,22 @@ class FilamentArenaController(
             .build(eng)
         scn.indirectLight = indirectLight
 
-        // 2. Key Sun Light with Soft 2048px PCF Shadows + Screen-Space Contact Shadows + Rim Light
+        // 2. Three-Point Proven Directional Lighting: Key Sun (Soft PCF Shadows) + Rim Light + Ground Bounce Fill
         val lm = eng.lightManager
         scn.removeEntity(sunLightEntity)
         scn.removeEntity(rimLightEntity)
+        scn.removeEntity(bounceLightEntity)
         if (lm.hasComponent(sunLightEntity)) lm.destroy(sunLightEntity)
         if (lm.hasComponent(rimLightEntity)) lm.destroy(rimLightEntity)
+        if (lm.hasComponent(bounceLightEntity)) lm.destroy(bounceLightEntity)
+
         val shadowOpts = LightManager.ShadowOptions().apply {
             mapSize = if (appliedQuality >= 2) 2048 else 1024
             shadowCascades = if (appliedQuality >= 2) 3 else if (appliedQuality == 1) 2 else 1
             constantBias = 0.0011f
             normalBias = 0.95f
-            shadowFar = 38f
+            shadowNearHint = if (combatMode) 10f else 2f
+            shadowFar = if (combatMode) 44f else 14f
             stable = true
             screenSpaceContactShadows = appliedQuality >= 2
         }
@@ -614,6 +722,14 @@ class FilamentArenaController(
             .build(eng, rimLightEntity)
         scn.addEntity(rimLightEntity)
 
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(theme.bounceColor[0], theme.bounceColor[1], theme.bounceColor[2])
+            .intensity(theme.bounceIntensity)
+            .direction(bounceDir[0], bounceDir[1], bounceDir[2])
+            .castShadows(false)
+            .build(eng, bounceLightEntity)
+        scn.addEntity(bounceLightEntity)
+
         // 3. ACES Filmic Color Grading
         colorGrading?.let { eng.destroyColorGrading(it) }
         colorGrading = ColorGrading.Builder()
@@ -625,7 +741,7 @@ class FilamentArenaController(
             .build(eng)
         v.colorGrading = colorGrading
 
-        // 4. Proven mobile-safe PCF Shadows, 6-level HDR Bloom, SSAO (+ optional SSCT/DynRes), Fog, FXAA
+        // 4. Proven mobile-safe PCF Shadows, 6-level HDR Bloom, SSAO (+ optional SSCT/DynRes), Fog, MSAA or FXAA
         v.setShadowingEnabled(true)
         v.setShadowType(View.ShadowType.PCF)
         v.setSoftShadowOptions(View.SoftShadowOptions().apply {
@@ -633,7 +749,9 @@ class FilamentArenaController(
             penumbraRatioScale = 1.45f
         })
         v.isPostProcessingEnabled = true
-        v.antiAliasing = View.AntiAliasing.FXAA
+        val useMsaa = appliedQuality >= 2 && !appliedDynRes
+        // Never stack FXAA blur on top of 4x MSAA!
+        v.antiAliasing = if (useMsaa) View.AntiAliasing.NONE else View.AntiAliasing.FXAA
         v.dithering = View.Dithering.TEMPORAL
 
         v.bloomOptions = View.BloomOptions().apply {
@@ -685,14 +803,14 @@ class FilamentArenaController(
         }
 
         v.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-            enabled = appliedQuality >= 2 && !appliedDynRes
-            sampleCount = if (appliedQuality >= 2 && !appliedDynRes) 4 else 1
+            enabled = useMsaa
+            sampleCount = if (useMsaa) 4 else 1
         }
 
         v.fogOptions = View.FogOptions().apply {
             enabled = appliedQuality >= 1
             distance = theme.fogDist
-            cutOffDistance = 125f
+            cutOffDistance = Float.POSITIVE_INFINITY
             maximumOpacity = if (appliedQuality >= 2) 0.48f else 0.38f
             density = theme.fogDensity
             height = 0.5f
@@ -716,39 +834,40 @@ class FilamentArenaController(
             lm.setDirection(li, dx, -0.38f, dz)
             lm.setColor(li, 0.42f, 0.86f, 1.0f)
             lm.setIntensity(li, theme.rimIntensity * 1.15f)
-        } else if (flashTimer > 0f) {
-            val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-            val r = theme.rimColor[0] + (flashR - theme.rimColor[0]) * fade * 0.65f
-            val g = theme.rimColor[1] + (flashG - theme.rimColor[1]) * fade * 0.65f
-            val b = theme.rimColor[2] + (flashB - theme.rimColor[2]) * fade * 0.65f
-            lm.setColor(li, r, g, b)
-            lm.setIntensity(li, theme.rimIntensity * (1f + 0.45f * fade))
-        } else if (sim?.activeBoss?.telegraphActive == true) {
-            val pulse = 0.5f + 0.5f * sin(animTime * 16f)
-            lm.setColor(li, 1.0f, 0.24f + 0.2f * (1f - pulse), 0.22f)
-            lm.setIntensity(li, theme.rimIntensity * (1.15f + 0.35f * pulse))
         } else {
+            // Always restore combat rim direction so exiting Hub never leaves studio sweep stuck
             lm.setDirection(li, -theme.sunDir[0], -0.45f, -theme.sunDir[2])
-            lm.setColor(li, theme.rimColor[0], theme.rimColor[1], theme.rimColor[2])
-            lm.setIntensity(li, theme.rimIntensity)
+            if (flashTimer > 0f) {
+                val fade = (flashTimer / flashMaxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                val r = theme.rimColor[0] + (flashR - theme.rimColor[0]) * fade * 0.65f
+                val g = theme.rimColor[1] + (flashG - theme.rimColor[1]) * fade * 0.65f
+                val b = theme.rimColor[2] + (flashB - theme.rimColor[2]) * fade * 0.65f
+                lm.setColor(li, r, g, b)
+                lm.setIntensity(li, theme.rimIntensity * (1f + 0.45f * fade))
+            } else if (sim?.activeBoss?.telegraphActive == true) {
+                val pulse = 0.5f + 0.5f * sin(animTime * 16f)
+                lm.setColor(li, 1.0f, 0.24f + 0.2f * (1f - pulse), 0.22f)
+                lm.setIntensity(li, theme.rimIntensity * (1.15f + 0.35f * pulse))
+            } else {
+                lm.setColor(li, theme.rimColor[0], theme.rimColor[1], theme.rimColor[2])
+                lm.setIntensity(li, theme.rimIntensity)
+            }
         }
     }
 
-    private fun updateScene(dt: Float) {
+    private fun updateScene(realDt: Float, simDt: Float, combatFrozen: Boolean) {
         val tm = engine?.transformManager ?: return
-        // Begin frame: reset pool counters
         for (pool in pools.values) pool.usedThisFrame = 0
 
         val sim = simulation
         updateDynamicRimLight(sim)
 
         if (isInCombat && sim != null) {
-            renderCombat(sim, tm, dt)
+            renderCombat(sim, tm, realDt, simDt, combatFrozen)
         } else {
             renderShowcase(tm)
         }
 
-        // Hide any pool instances not used this frame
         val scn = scene ?: return
         for (pool in pools.values) {
             for (i in pool.usedThisFrame until pool.instances.size) {
@@ -783,41 +902,46 @@ class FilamentArenaController(
         val hero = catalog.heroes.firstOrNull { it.id == showcaseHeroId } ?: catalog.heroes.first()
         val biome = activeBiome.coerceIn(0, 4)
 
-        // Live 3D lit brushed-titanium tactical hangar bay + subtle rotating cyan ring + biome diorama
+        // Live 3D lit brushed-titanium tactical hangar bay + subtle hero-accented ring + biome diorama
         placeModel("hub_pedestal", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
-        placeModel("hero_ring", 2, 0f, 0.02f, 0f, showcaseTime * 0.55f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
+        val ringSlot = placeModelSlot("hero_ring", 2, 0f, 0.02f, 0f, showcaseTime * 0.55f, 1.32f, 1f, 1.32f, tm, castShadows = false, receiveShadows = false)
+        if (ringSlot != null) {
+            val hRgb = heroRgb(hero.id, hero.color)
+            tintPoolSlotEmissive(ringSlot.first, ringSlot.second, hRgb[0], hRgb[1], hRgb[2], 2.0f)
+        }
 
-        // Biome-themed 3D diorama props positioned INSIDE the portrait phone frustum (x = ±1.25..1.65) framing the hero!
+        // Biome-themed 3D diorama props positioned cleanly BEHIND the twin hangar columns (x=±1.48, z=-4.0) with ZERO clipping!
         when (biome) {
             0 -> {
-                placeModel("tree", 36, -1.55f, -0.19f, -4.3f, 0.4f, 1.15f, 1.15f, 1.15f, tm, castShadows = true, receiveShadows = true)
-                placeModel("tree", 36, 1.62f, -0.19f, -4.6f, 2.1f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_0_moss_rock", 28, -1.25f, -0.19f, -2.6f, 0.6f, 1.15f, 0.72f, 0.95f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 48, -1.96f, -0.19f, -5.5f, 0.4f, 1.18f, 1.18f, 1.18f, tm, castShadows = true, receiveShadows = true)
+                placeModel("tree", 48, 1.98f, -0.19f, -5.6f, 2.1f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_0_moss_rock", 28, -1.16f, -0.19f, -2.45f, 0.6f, 1.05f, 0.68f, 0.88f, tm, castShadows = true, receiveShadows = true)
             }
             1 -> {
-                placeModel("arena_1_cargo", 28, -1.52f, -0.19f, -4.3f, 0.35f, 1.55f, 1.15f, 1.05f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_1_barrier", 28, 1.38f, -0.19f, -3.1f, -0.45f, 1.45f, 0.68f, 0.60f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_cargo", 28, -1.92f, -0.19f, -5.4f, 0.32f, 1.48f, 1.12f, 1.02f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_1_barrier", 28, 1.18f, -0.19f, -2.45f, -0.42f, 1.32f, 0.64f, 0.55f, tm, castShadows = true, receiveShadows = true)
             }
             2 -> {
-                placeModel("cactus", 36, -1.42f, -0.19f, -3.7f, 0.3f, 1.05f, 1.05f, 1.05f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_2_solar", 28, 1.48f, -0.19f, -4.2f, -0.4f, 1.45f, 1.15f, 1.20f, tm, castShadows = true, receiveShadows = true)
+                placeModel("cactus", 36, -1.84f, -0.19f, -5.2f, 0.3f, 1.12f, 1.12f, 1.12f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_2_solar", 28, 1.92f, -0.19f, -5.5f, -0.38f, 1.42f, 1.12f, 1.15f, tm, castShadows = true, receiveShadows = true)
             }
             3 -> {
-                placeModel("ice_spire", 36, -1.46f, -0.19f, -3.9f, 0.5f, 1.10f, 1.10f, 1.10f, tm, castShadows = true, receiveShadows = true)
-                placeModel("ice_spire", 36, 1.50f, -0.19f, -4.3f, 2.2f, 1.25f, 1.25f, 1.25f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, -1.88f, -0.19f, -5.4f, 0.5f, 1.14f, 1.14f, 1.14f, tm, castShadows = true, receiveShadows = true)
+                placeModel("ice_spire", 36, 1.92f, -0.19f, -5.6f, 2.2f, 1.28f, 1.28f, 1.28f, tm, castShadows = true, receiveShadows = true)
             }
             else -> {
-                placeModel("lava_vent", 36, -1.42f, -0.19f, -3.8f, 0.6f, 1.05f, 1.05f, 1.05f, tm, castShadows = true, receiveShadows = true)
-                placeModel("arena_4_basalt", 28, 1.48f, -0.19f, -4.1f, -0.5f, 1.40f, 1.25f, 1.15f, tm, castShadows = true, receiveShadows = true)
+                placeModel("lava_vent", 36, -1.85f, -0.19f, -5.3f, 0.6f, 1.10f, 1.10f, 1.10f, tm, castShadows = true, receiveShadows = true)
+                placeModel("arena_4_basalt", 28, 1.92f, -0.19f, -5.5f, -0.45f, 1.38f, 1.22f, 1.12f, tm, castShadows = true, receiveShadows = true)
             }
         }
 
         // Full-body animated 3D Hero centered in viewport with swipe-to-rotate!
         val yaw = showcaseDragYaw + heroYawOffset(hero.model) + sin(showcaseTime * 0.50f) * 0.22f
         val sc = heroBaseScale(hero.model) * 1.06f
-        val heroInst = placeModel(hero.model, 2, 0f, 0.0f, 0f, yaw, sc, sc, sc, tm, castShadows = true, receiveShadows = true)
-        if (heroInst != null) {
-            applyModelAnimation(heroInst, listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle"), showcaseTime)
+        val heroSlot = placeModelSlot(hero.model, 2, 0f, 0.0f, 0f, yaw, sc, sc, sc, tm, castShadows = true, receiveShadows = true)
+        if (heroSlot != null) {
+            setInstanceShadows(heroSlot.first, heroSlot.second, castShadows = true, receiveShadows = true)
+            applyCachedAnimation(heroSlot.first, heroSlot.second, CLIP_IDLE, showcaseTime)
         }
 
         // Camera pulled back to z=6.45 so EVERY hero fits completely head-to-boots between top header and bottom dock!
@@ -829,18 +953,19 @@ class FilamentArenaController(
         )
     }
 
-    private fun renderCombat(sim: RunSimulation, tm: TransformManager, dt: Float) {
+    private fun renderCombat(sim: RunSimulation, tm: TransformManager, realDt: Float, simDt: Float, combatFrozen: Boolean) {
         val biome = sim.biome.coerceIn(0, 4)
         val bounds = sim.catalog.bounds
         fun groundY(x: Float, z: Float): Float =
             sim.arena?.surfaceHeight(x, z, bounds) ?: TerrainHeight.sample(biome, x, z, bounds)
 
-        // 1. Ground plane (displaced PBR textured terrain)
+        // 1. Ground plane (displaced 128x128 PBR textured terrain)
         placeModel("ground_$biome", 1, 0f, 0f, 0f, 0f, 1f, 1f, 1f, tm, castShadows = false, receiveShadows = true)
 
         val pxNow = sim.position.x
         val pzNow = sim.position.y
         val cullSq = 36f * 36f
+        val enemyCullSq = 36f * 36f
         val itemCullSq = 28f * 28f
 
         // 2. Arena obstacles from layout.json (distance-culled around camera for high FPS!)
@@ -855,9 +980,9 @@ class FilamentArenaController(
             val sz = obs.depth.coerceAtLeast(0.8f)
             val sy = obs.height.coerceAtLeast(1.0f)
             val yawRad = (obs.yaw * PI / 180.0).toFloat()
-            val inst = placeModel(kitKey, 24, obs.x, gy - 0.03f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
+            val inst = placeModel(kitKey, 28, obs.x, gy - 0.03f, obs.z, yawRad, sx, sy, sz, tm, castShadows = true, receiveShadows = true)
             if (inst == null) {
-                placeModel(biomeFallbackProp(biome), 24, obs.x, gy, obs.z, yawRad, sx * 0.55f, sy * 0.55f, sz * 0.55f, tm, castShadows = true, receiveShadows = true)
+                placeModel(biomeFallbackProp(biome), 36, obs.x, gy, obs.z, yawRad, sx * 0.55f, sy * 0.55f, sz * 0.55f, tm, castShadows = true, receiveShadows = true)
             }
         }
 
@@ -873,28 +998,48 @@ class FilamentArenaController(
             val dx = dec.x - pxNow
             val dz = dec.z - pzNow
             if (dx * dx + dz * dz > cullSq) continue
-            placeModel(dec.model, 32, dec.x, dec.y, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
+            placeModel(dec.model, 48, dec.x, dec.y, dec.z, dec.yaw, dec.scale, dec.scale, dec.scale, tm, castShadows = true, receiveShadows = true)
         }
 
-        // 3. Hero + tactical cyan ring + Route Echo hologram + active vehicle mount
+        // 3. Hero + Hero-Accented Tactical Ring + Route Echo Hologram + Active Vehicle Mount
         val px = sim.position.x
         val pz = sim.position.y
         val py = groundY(px, pz)
-        val moveSpeed = hypot(px - lastPlayerX, pz - lastPlayerZ) / dt.coerceAtLeast(0.008f)
-        lastPlayerX = px
-        lastPlayerZ = pz
+        if (!playerPosInit) {
+            lastPlayerX = px
+            lastPlayerZ = pz
+            visualYaw = atan2(sim.heading.x, sim.heading.y)
+            vehYaw = visualYaw
+            playerPosInit = true
+        }
+        val moveSpeed = if (simDt > 0.0005f) hypot(px - lastPlayerX, pz - lastPlayerZ) / simDt else 0f
+        if (!combatFrozen) {
+            lastPlayerX = px
+            lastPlayerZ = pz
+        }
         val targetYaw = if (moveSpeed < 0.6f && aimOverrideTimer > 0f) aimYaw else atan2(sim.heading.x, sim.heading.y)
-        var diff = targetYaw - visualYaw
-        while (diff > PI) diff -= (PI * 2.0).toFloat()
-        while (diff < -PI) diff += (PI * 2.0).toFloat()
-        visualYaw += diff * (1f - kotlin.math.exp(-dt * 14f))
+        if (!combatFrozen) {
+            var diff = targetYaw - visualYaw
+            while (diff > PI) diff -= (PI * 2.0).toFloat()
+            while (diff < -PI) diff += (PI * 2.0).toFloat()
+            visualYaw += diff * (1f - exp(-realDt * 14f))
+
+            val rawVehYaw = atan2(sim.heading.x, sim.heading.y)
+            var vDiff = rawVehYaw - vehYaw
+            while (vDiff > PI) vDiff -= (PI * 2.0).toFloat()
+            while (vDiff < -PI) vDiff += (PI * 2.0).toFloat()
+            vehYaw += vDiff * (1f - exp(-realDt * 11f))
+        }
         val playerYaw = visualYaw
         val growthScale = RunSimulation.growthScale(sim.level)
 
         val hasVehicle = sim.vehicleRemaining > 0f
-        // Raised slightly (+0.16f) so cyan tactical ring NEVER clips into sloped hills, and expands AROUND vehicles!
         val ringScale = (if (hasVehicle) 1.66f else 1.0f) * (1.0f + sin(animTime * 4.5f) * 0.04f) * growthScale
-        placeModel("hero_ring", 2, px, py + 0.16f, pz, animTime * 0.8f, ringScale, 1f, ringScale, tm, castShadows = false, receiveShadows = false)
+        val pRingSlot = placeModelSlot("hero_ring", 2, px, py + 0.16f, pz, animTime * 0.8f, ringScale, 1f, ringScale, tm, castShadows = false, receiveShadows = false)
+        if (pRingSlot != null) {
+            val hRgb = heroRgb(sim.hero.id, sim.hero.color)
+            tintPoolSlotEmissive(pRingSlot.first, pRingSlot.second, hRgb[0], hRgb[1], hRgb[2], 2.2f)
+        }
 
         val mountHeight = when {
             !hasVehicle -> 0.0f
@@ -903,36 +1048,42 @@ class FilamentArenaController(
             sim.vehicleKind == 2 -> 0.26f // tank commander emerging from turret hatch
             else -> 0.42f                 // mech pilot hatch
         }
-        val heroY = py + mountHeight
+        val heroY = py + mountHeight * growthScale
         val heroBase = heroBaseScale(sim.hero.model)
         val mountedFactor = when {
             !hasVehicle -> 1.06f
             sim.vehicleKind == 2 || sim.vehicleKind == 3 -> 0.76f
             else -> 0.86f
         }
-        // Squash-and-stretch scale pop on level-up / Echo (game-feel)
         val popFrac = if (heroPopTimer > 0f) sin((heroPopTimer / 0.22f) * PI).toFloat() else 0f
         val popXZ = 1f + 0.14f * popFrac
         val popY = 1f - 0.10f * popFrac
         val heroScale = heroBase * mountedFactor * growthScale
         val modelYaw = playerYaw + heroYawOffset(sim.hero.model)
-        val heroInst = placeModel(
+        val heroSlot = placeModelSlot(
             sim.hero.model, 2, px, heroY, pz, modelYaw,
             heroScale * popXZ, heroScale * popY, heroScale * popXZ,
             tm, castShadows = true, receiveShadows = true,
         )
-        if (heroInst != null) {
-            val clips = when {
-                sim.loadout.health <= 0f -> listOf("Fall", "Death", "Dead")
-                hurtAnimTimer > 0f -> listOf("Hit", "HitRecieve", "HitReact")
-                hasVehicle && shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Idle_Gun_Pointing", "Idle_Gun", "Idle")
-                hasVehicle -> listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle")
-                moveSpeed > 0.9f && shotAnimTimer > 0f -> listOf("Run_Shoot", "Run_Gun", "Run_swordAttack", "Running", "Run", "run", "Walking")
-                moveSpeed > 0.9f -> listOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk", "walk")
-                shotAnimTimer > 0f -> listOf("Fire", "Gun_Shoot", "Idle_Shoot", "Shoot", "Punch", "Run_swordAttack", "Idle_Gun_Pointing", "Idle_Gun", "Idle")
-                else -> listOf("Idle_Gun_Pointing", "Idle_Gun", "Idle", "idle")
+        if (heroSlot != null) {
+            setInstanceShadows(heroSlot.first, heroSlot.second, castShadows = true, receiveShadows = true)
+            val isDead = sim.loadout.health <= 0f
+            if (isDead) {
+                deathAnimTime += realDt
+                applyCachedAnimation(heroSlot.first, heroSlot.second, CLIP_DEATH, deathAnimTime, stopAtEnd = true)
+            } else {
+                deathAnimTime = 0f
+                val (clipSlot, sampleT) = when {
+                    hurtAnimTimer > 0f -> CLIP_HIT to (0.28f - hurtAnimTimer).coerceAtLeast(0f)
+                    hasVehicle && shotAnimTimer > 0f -> CLIP_SHOOT to (0.24f - shotAnimTimer).coerceAtLeast(0f)
+                    hasVehicle -> CLIP_IDLE to animTime
+                    moveSpeed > 0.9f && shotAnimTimer > 0f -> CLIP_RUN_SHOOT to animTime
+                    moveSpeed > 0.9f -> CLIP_RUN to animTime
+                    shotAnimTimer > 0f -> CLIP_SHOOT to (0.24f - shotAnimTimer).coerceAtLeast(0f)
+                    else -> CLIP_IDLE to animTime
+                }
+                applyCachedAnimation(heroSlot.first, heroSlot.second, clipSlot, sampleT, stopAtEnd = false)
             }
-            applyModelAnimation(heroInst, clips, animTime, stopAtEnd = sim.loadout.health <= 0f)
         }
 
         // Active vehicle mount (0=buggy, 1=hovercraft, 2=tank, 3=mech)
@@ -943,35 +1094,71 @@ class FilamentArenaController(
                 2 -> "tank"
                 else -> "mech"
             }
-            val vScale = if (sim.vehicleKind == 3) 1.25f else 1.02f
-            val vYaw = atan2(sim.heading.x, sim.heading.y)
-            placeModel(vModel, 4, px, py + 0.04f, pz, vYaw, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
+            val vScale = (if (sim.vehicleKind == 3) 1.18f else 1.02f) * growthScale
+            placeModel(vModel, 6, px, py + 0.04f, pz, vehYaw, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
         }
 
-        // Route Echo Decoy Hologram (with live Run animation!)
+        // Route Echo Decoy Hologram (correct velocity-driven heading, base hero scale, non-shadow-casting!)
         if (sim.echo.isActive) {
             val ep = sim.echo.position
             val ey = groundY(ep.x, ep.y)
-            placeModel("hero_ring", 2, ep.x, ey + 0.16f, ep.y, -animTime * 2.2f, 1.12f, 1f, 1.12f, tm, castShadows = false, receiveShadows = false)
-            val echoInst = placeModel(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, modelYaw, heroScale * 0.95f, heroScale * 0.95f, heroScale * 0.95f, tm, castShadows = false, receiveShadows = false)
-            if (echoInst != null) {
-                applyModelAnimation(echoInst, listOf("Run_Gun", "Running", "Run", "run", "Walking", "Walk"), animTime)
+            if (!echoPosInit) {
+                lastEchoX = ep.x
+                lastEchoZ = ep.y
+                echoYaw = playerYaw
+                echoPosInit = true
+            } else if (!combatFrozen) {
+                val edx = ep.x - lastEchoX
+                val edz = ep.y - lastEchoZ
+                if (edx * edx + edz * edz > 0.0004f) {
+                    val targetEchoYaw = atan2(edx, edz)
+                    var eDiff = targetEchoYaw - echoYaw
+                    while (eDiff > PI) eDiff -= (PI * 2.0).toFloat()
+                    while (eDiff < -PI) eDiff += (PI * 2.0).toFloat()
+                    echoYaw += eDiff * (1f - exp(-realDt * 12f))
+                }
+                lastEchoX = ep.x
+                lastEchoZ = ep.y
             }
+            val eRingSlot = placeModelSlot("hero_ring", 2, ep.x, ey + 0.16f, ep.y, -animTime * 2.2f, 1.12f * growthScale, 1f, 1.12f * growthScale, tm, castShadows = false, receiveShadows = false)
+            if (eRingSlot != null) {
+                tintPoolSlotEmissive(eRingSlot.first, eRingSlot.second, 0.44f, 0.36f, 1.0f, 2.5f)
+            }
+            val echoScale = heroBase * 1.00f * growthScale
+            val echoSlot = placeModelSlot(sim.hero.model, 2, ep.x, ey + 0.06f, ep.y, echoYaw + heroYawOffset(sim.hero.model), echoScale, echoScale, echoScale, tm, castShadows = true, receiveShadows = true)
+            if (echoSlot != null) {
+                setInstanceShadows(echoSlot.first, echoSlot.second, castShadows = false, receiveShadows = false)
+                applyCachedAnimation(echoSlot.first, echoSlot.second, CLIP_RUN, animTime)
+            }
+        } else {
+            echoPosInit = false
         }
 
-        // 4. Incoming Wave Portal Telegraph
+        // 4. Incoming Wave Portal Telegraph (crimson warning ring)
         sim.incomingWave?.let { wp ->
             val wy = groundY(wp.x, wp.y)
             val pulse = 1.30f + sin(animTime * 14f) * 0.18f
-            placeModel("vfx_ring", 24, wp.x, wy + 0.18f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
+            val wSlot = placeModelSlot("vfx_ring", 24, wp.x, wy + 0.18f, wp.y, animTime * 3f, pulse, 1f, pulse, tm, castShadows = false, receiveShadows = false)
+            if (wSlot != null) {
+                tintPoolSlotEmissive(wSlot.first, wSlot.second, 1.0f, 0.22f, 0.28f, 2.6f)
+            }
         }
 
-        // 5. Rigged & Animated Enemies & Giant Battle-Mech Bosses + Crimson Danger Telegraphs
+        // 5. Rigged & Animated Enemies & Giant Battle-Mech Bosses + Exact Shape Danger Telegraphs
         for (e in sim.enemies) {
             val ex = e.position.x
             val ez = e.position.y
+            val edx = ex - pxNow
+            val edz = ez - pzNow
+            if (!e.isBoss && edx * edx + edz * edz > enemyCullSq) continue
+
             val ey = groundY(ex, ez)
-            val yaw = atan2(px - ex, pz - ez)
+            val tg = e.telegraph
+            val yaw = if (e.isBoss && e.telegraphActive && tg != null && (tg.shape == BossAttackShape.Corridor || tg.shape == BossAttackShape.Cross)) {
+                atan2(tg.heading.x, tg.heading.y)
+            } else {
+                atan2(px - ex, pz - ez)
+            }
             val modelName = when (e.kind) {
                 ActorKind.Fast -> "enemy_fast"
                 ActorKind.Armored -> "enemy_armored"
@@ -981,52 +1168,54 @@ class FilamentArenaController(
                 else -> "enemy"
             }
             val scale = when (e.kind) {
-                ActorKind.Overlord -> 0.48f // CC0 Mech George (6.26m -> ~3.0m towering boss!)
-                ActorKind.Crystal -> 0.58f  // CC0 Mech Leela (4.99m -> ~2.9m polar boss!)
-                ActorKind.Inferno -> 0.60f  // CC0 Mech Mike (4.99m -> ~3.0m volcanic boss!)
-                ActorKind.Armored -> 1.26f  // CC0 Heavy Gun Bot
-                ActorKind.Fast -> 1.14f     // CC0 Flying Gun Drone
-                else -> 1.12f               // CC0 Bipedal Gun Bot
+                ActorKind.Overlord -> 0.48f
+                ActorKind.Crystal -> 0.58f
+                ActorKind.Inferno -> 0.60f
+                ActorKind.Armored -> 1.26f
+                ActorKind.Fast -> 1.14f
+                else -> 1.12f
             }
             val hoverOff = if (e.kind == ActorKind.Fast) 0.24f + sin(animTime * 6.0f + e.id) * 0.16f else 0f
-            // Tactile hit recoil squash-and-stretch when damaged (game-feel)
             val hitF = (e.hitFlash / 0.16f).coerceIn(0f, 1f)
             val sx = scale * (1f + 0.16f * hitF)
             val sy = scale * (1f - 0.11f * hitF)
             val cap = if (e.isBoss) 3 else 44
-            val placed = placeModel(modelName, cap, ex, ey + hoverOff, ez, yaw, sx, sy, sx, tm, castShadows = true, receiveShadows = true)
-            if (placed != null) {
-                val clips = when {
-                    e.isBoss && e.telegraphActive -> listOf("Punch", "Kick", "Shoot", "Attack")
-                    e.isBoss -> listOf("Run", "Walk", "Idle")
-                    else -> listOf("Run", "Walk", "Shoot", "Idle")
+            val placedSlot = placeModelSlot(modelName, cap, ex, ey + hoverOff, ez, yaw, sx, sy, sx, tm, castShadows = true, receiveShadows = true)
+            if (placedSlot != null) {
+                val clipSlot = when {
+                    e.isBoss && e.telegraphActive -> CLIP_ATTACK
+                    else -> CLIP_RUN
                 }
-                applyModelAnimation(placed, clips, animTime * 1.15f + (e.id % 13) * 0.37f)
+                applyCachedAnimation(placedSlot.first, placedSlot.second, clipSlot, animTime * 1.15f + (e.id % 13) * 0.37f)
             }
 
-            if (e.isBoss && e.telegraphActive) {
-                val tg = e.telegraph
-                if (tg != null) {
-                    val tx = tg.center.x
-                    val tz = tg.center.y
-                    val ty = groundY(tx, tz) + 0.08f
-                    val pulse = 0.92f + 0.08f * sin(animTime * 18f)
-                    when (tg.shape) {
-                        BossAttackShape.Corridor -> {
-                            val dirYaw = atan2(tg.heading.x, tg.heading.y)
-                            val cx = tx + tg.heading.x * (tg.reach * 0.5f)
-                            val cz = tz + tg.heading.y * (tg.reach * 0.5f)
-                            placeModel("boss_zone", 8, cx, ty, cz, dirYaw, tg.halfWidth * pulse, 1f, tg.reach * 0.5f, tm, castShadows = false, receiveShadows = false)
-                        }
-                        BossAttackShape.Cross -> {
-                            val dirYaw = atan2(tg.heading.x, tg.heading.y)
-                            placeModel("boss_zone", 8, tx, ty, tz, dirYaw, tg.halfWidth * pulse, 1f, tg.reach, tm, castShadows = false, receiveShadows = false)
-                            placeModel("boss_zone", 8, tx, ty + 0.02f, tz, dirYaw + (PI * 0.5).toFloat(), tg.halfWidth * pulse, 1f, tg.reach, tm, castShadows = false, receiveShadows = false)
-                        }
-                        else -> {
-                            val r = max(tg.outer, tg.reach).coerceAtLeast(2.6f) * pulse
-                            placeModel("boss_zone", 8, tx, ty, tz, animTime * 1.4f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
-                        }
+            if (e.isBoss && e.telegraphActive && tg != null) {
+                val tx = tg.center.x
+                val tz = tg.center.y
+                val pulse = 0.94f + 0.06f * sin(animTime * 18f)
+                when (tg.shape) {
+                    BossAttackShape.Corridor -> {
+                        val dirYaw = atan2(tg.heading.x, tg.heading.y)
+                        val cx = tx + tg.heading.x * (tg.reach * 0.5f)
+                        val cz = tz + tg.heading.y * (tg.reach * 0.5f)
+                        val cy = groundY(cx, cz) + 0.18f
+                        placeModel("boss_zone_rect", 8, cx, cy, cz, dirYaw, tg.halfWidth * pulse, 1f, tg.reach * 0.5f, tm, castShadows = false, receiveShadows = false)
+                    }
+                    BossAttackShape.Cross -> {
+                        val dirYaw = atan2(tg.heading.x, tg.heading.y)
+                        val ty = groundY(tx, tz) + 0.18f
+                        placeModel("boss_zone_rect", 8, tx, ty, tz, dirYaw, tg.halfWidth * pulse, 1f, tg.reach, tm, castShadows = false, receiveShadows = false)
+                        placeModel("boss_zone_rect", 8, tx, ty + 0.02f, tz, dirYaw + (PI * 0.5).toFloat(), tg.halfWidth * pulse, 1f, tg.reach, tm, castShadows = false, receiveShadows = false)
+                    }
+                    BossAttackShape.Ring -> {
+                        val ty = groundY(tx, tz) + 0.18f
+                        val r = tg.outer.coerceAtLeast(1.8f) * pulse
+                        placeModel("boss_zone_ring", 8, tx, ty, tz, animTime * 1.2f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
+                    }
+                    else -> {
+                        val ty = groundY(tx, tz) + 0.18f
+                        val r = max(tg.outer, tg.reach).coerceAtLeast(1.4f) * pulse
+                        placeModel("boss_zone", 8, tx, ty, tz, animTime * 1.4f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
                     }
                 }
             }
@@ -1043,7 +1232,7 @@ class FilamentArenaController(
             val bob = sin(animTime * 4.0f + item.id) * 0.10f
             when (item.kind) {
                 ActorKind.Crate -> {
-                    placeModel("crate", 28, ix, iy, iz, (item.id * 0.7f), 0.92f, 0.92f, 0.92f, tm, castShadows = true, receiveShadows = true)
+                    placeModel("crate", 32, ix, iy, iz, (item.id * 0.7f), 0.92f, 0.92f, 0.92f, tm, castShadows = true, receiveShadows = true)
                 }
                 ActorKind.Experience -> {
                     placeModel("xp_crystal", 48, ix, iy + 0.10f + bob * 0.6f, iz, animTime * 2.2f + item.id, 0.72f, 0.72f, 0.72f, tm, castShadows = false, receiveShadows = false)
@@ -1058,19 +1247,24 @@ class FilamentArenaController(
                         2 -> "tank"
                         else -> "mech"
                     }
-                    placeModel(vModel, 6, ix, iy + 0.06f, iz, animTime * 0.9f, 1.02f, 1.02f, 1.02f, tm, castShadows = true, receiveShadows = true)
-                    placeModel("vfx_ring", 24, ix, iy + 0.07f, iz, -animTime, 1.08f, 1f, 1.08f, tm, castShadows = false, receiveShadows = false)
+                    val vScale = if (item.variant == 3) 1.18f else 1.02f
+                    placeModel(vModel, 6, ix, iy + 0.06f, iz, animTime * 0.9f, vScale, vScale, vScale, tm, castShadows = true, receiveShadows = true)
+                    val vRingSlot = placeModelSlot("vfx_ring", 24, ix, iy + 0.16f, iz, -animTime, 1.18f, 1f, 1.18f, tm, castShadows = false, receiveShadows = false)
+                    if (vRingSlot != null) {
+                        tintPoolSlotEmissive(vRingSlot.first, vRingSlot.second, 0.22f, 0.88f, 1.0f, 2.2f)
+                    }
                 }
                 else -> {}
             }
         }
 
-        // 7. Laser Tracer Beams & Shockwave Rings (HDR Bloom!)
+        // 7. 3D Pitch+Yaw Laser Tracer Beams & Purpose-Tinted Shockwave Rings (HDR Bloom!)
+        val vfxDt = if (combatFrozen) 0f else realDt
         synchronized(beams) {
             val it = beams.iterator()
             while (it.hasNext()) {
                 val fx = it.next()
-                fx.age += dt
+                fx.age += vfxDt
                 if (fx.age >= fx.life) {
                     it.remove()
                     continue
@@ -1079,14 +1273,20 @@ class FilamentArenaController(
                 val dy = fx.y2 - fx.y1
                 val dz = fx.z2 - fx.z1
                 val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
+                val horiz = hypot(dx, dz).coerceAtLeast(0.0001f)
                 val mx = (fx.x1 + fx.x2) * 0.5f
                 val my = (fx.y1 + fx.y2) * 0.5f
                 val mz = (fx.z1 + fx.z2) * 0.5f
                 val yaw = atan2(dx, dz)
-                val fade = (1f - fx.age / fx.life).coerceIn(0.18f, 1f)
-                val beamInst = placeModel("vfx_beam", 28, mx, my, mz, yaw, fx.thickness * fade, fx.thickness * fade, len, tm, castShadows = false, receiveShadows = false)
-                if (beamInst != null) {
-                    tintInstanceEmissive(beamInst, fx.r, fx.g, fx.b, 3.2f)
+                val pitch = -atan2(dy, horiz)
+                val fade = (1f - fx.age / fx.life).coerceIn(0.16f, 1f)
+                val beamSlot = placeModelSlotOriented(
+                    "vfx_beam", 28, mx, my, mz, yaw, pitch,
+                    fx.thickness * fade, fx.thickness * fade, len,
+                    tm, castShadows = false, receiveShadows = false,
+                )
+                if (beamSlot != null) {
+                    tintPoolSlotEmissive(beamSlot.first, beamSlot.second, fx.r, fx.g, fx.b, 1.2f + 2.6f * fade)
                 }
             }
         }
@@ -1094,28 +1294,31 @@ class FilamentArenaController(
             val it = rings.iterator()
             while (it.hasNext()) {
                 val fx = it.next()
-                fx.age += dt
+                fx.age += vfxDt
                 if (fx.age >= fx.life) {
                     it.remove()
                     continue
                 }
                 val progress = (fx.age / fx.life).coerceIn(0f, 1f)
+                val fade = (1f - progress).coerceIn(0.1f, 1f)
                 val r = (0.35f + min(fx.maxRadius * 0.58f, 2.4f) * progress)
-                placeModel("vfx_ring", 24, fx.x, fx.y + 0.18f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
+                val ringSlot = placeModelSlot("vfx_ring", 24, fx.x, fx.y + 0.18f, fx.z, progress * 2.5f, r, 1f, r, tm, castShadows = false, receiveShadows = false)
+                if (ringSlot != null) {
+                    tintPoolSlotEmissive(ringSlot.first, ringSlot.second, fx.r, fx.g, fx.b, 0.8f + 2.4f * fade)
+                }
             }
         }
 
-        // 8. Diagonal Isometric Follow Camera (matches depot-combat.png framing!)
+        // 8. Diagonal Isometric Follow Camera
         if (!camInit) {
             camX = px
             camZ = pz
             camInit = true
-        } else {
-            val alpha = 1f - kotlin.math.exp(-dt * 8.5f)
+        } else if (!combatFrozen) {
+            val alpha = 1f - exp(-realDt * 8.5f)
             camX += (px - camX) * alpha
             camZ += (pz - camZ) * alpha
         }
-        // Trauma-squared camera shake using unrelated summed sines (game-feel skill + accessibility toggle)
         val sqShake = if (cameraShakeEnabled) shakeAmp * shakeAmp else 0f
         val shakeX = if (sqShake > 0.001f) (sin(shakeClock * 1.7f) + 0.5f * sin(shakeClock * 3.1f)) * sqShake * 0.42f else 0f
         val shakeZ = if (sqShake > 0.001f) (sin(shakeClock * 2.3f) + 0.5f * cos(shakeClock * 2.9f)) * sqShake * 0.42f else 0f
@@ -1131,15 +1334,36 @@ class FilamentArenaController(
         )
     }
 
-    private fun tintInstanceEmissive(inst: FilamentInstance, r: Float, g: Float, b: Float, boost: Float) {
-        val mats = inst.materialInstances
-        for (mi in mats) {
-            val m = mi.material
-            if (m.hasParameter("baseColorFactor")) {
+    private fun tintPoolSlotEmissive(pool: PooledModel, idx: Int, r: Float, g: Float, b: Float, boost: Float) {
+        val mats = pool.instanceMaterials[idx]
+        val baseFlags = pool.hasBaseColor[idx]
+        val emFlags = pool.hasEmissive[idx]
+        // Convert sRGB color to linear space before HDR emissive boost!
+        val lr = r.coerceIn(0f, 1f).pow(2.2f) * boost
+        val lg = g.coerceIn(0f, 1f).pow(2.2f) * boost
+        val lb = b.coerceIn(0f, 1f).pow(2.2f) * boost
+        tmpFloat3[0] = lr
+        tmpFloat3[1] = lg
+        tmpFloat3[2] = lb
+        for (i in mats.indices) {
+            val mi = mats[i]
+            if (baseFlags[i]) {
                 mi.setParameter("baseColorFactor", Colors.RgbaType.SRGB, r, g, b, 1f)
             }
-            if (m.hasParameter("emissiveFactor")) {
-                mi.setParameter("emissiveFactor", MaterialInstance.FloatElement.FLOAT3, floatArrayOf(r * boost, g * boost, b * boost), 0, 1)
+            if (emFlags[i]) {
+                mi.setParameter("emissiveFactor", MaterialInstance.FloatElement.FLOAT3, tmpFloat3, 0, 1)
+            }
+        }
+    }
+
+    private fun setInstanceShadows(pool: PooledModel, idx: Int, castShadows: Boolean, receiveShadows: Boolean) {
+        val rm = engine?.renderableManager ?: return
+        val entities = pool.instances[idx].entities
+        for (entity in entities) {
+            val ri = rm.getInstance(entity)
+            if (ri != 0) {
+                rm.setCastShadows(ri, castShadows)
+                rm.setReceiveShadows(ri, receiveShadows)
             }
         }
     }
@@ -1152,35 +1376,18 @@ class FilamentArenaController(
         else -> "volcano"
     }
 
-    private fun applyModelAnimation(
-        inst: FilamentInstance,
-        keywords: List<String>,
+    private fun applyCachedAnimation(
+        pool: PooledModel,
+        idx: Int,
+        clipSlot: Int,
         timeSec: Float,
         stopAtEnd: Boolean = false,
     ) {
-        val animator = inst.animator
-        val count = animator.animationCount
-        if (count <= 0) return
-        var chosen = -1
-        for (kw in keywords) {
-            for (i in 0 until count) {
-                val n = animator.getAnimationName(i)
-                if (n.equals(kw, ignoreCase = true) || n.endsWith("|$kw", ignoreCase = true)) {
-                    chosen = i
-                    break
-                }
-            }
-            if (chosen >= 0) break
-            for (i in 0 until count) {
-                if (animator.getAnimationName(i).contains(kw, ignoreCase = true)) {
-                    chosen = i
-                    break
-                }
-            }
-            if (chosen >= 0) break
-        }
-        if (chosen < 0) chosen = 0
-        val dur = animator.getAnimationDuration(chosen).coerceAtLeast(0.1f)
+        if (!pool.hasAnimations) return
+        val chosen = pool.clipIndices[clipSlot]
+        if (chosen < 0) return
+        val animator = pool.instances[idx].animator
+        val dur = pool.clipDurations[clipSlot]
         val t = if (stopAtEnd) min(timeSec, dur) else (timeSec % dur)
         animator.applyAnimation(chosen, t)
         animator.updateBoneMatrices()
@@ -1200,6 +1407,24 @@ class FilamentArenaController(
         castShadows: Boolean,
         receiveShadows: Boolean,
     ): FilamentInstance? {
+        val slot = placeModelSlot(modelKey, poolCap, x, y, z, yawRad, sx, sy, sz, tm, castShadows, receiveShadows)
+        return slot?.first?.instances?.get(slot.second)
+    }
+
+    private fun placeModelSlot(
+        modelKey: String,
+        poolCap: Int,
+        x: Float,
+        y: Float,
+        z: Float,
+        yawRad: Float,
+        sx: Float,
+        sy: Float,
+        sz: Float,
+        tm: TransformManager,
+        castShadows: Boolean,
+        receiveShadows: Boolean,
+    ): Pair<PooledModel, Int>? {
         val pool = getOrLoadPool(modelKey, poolCap, castShadows, receiveShadows) ?: return null
         if (pool.usedThisFrame >= pool.instances.size) return null
         val idx = pool.usedThisFrame++
@@ -1208,10 +1433,8 @@ class FilamentArenaController(
             scene?.addEntities(inst.entities)
             pool.inScene[idx] = true
         }
-        val root = inst.root
-        val ti = tm.getInstance(root)
+        val ti = tm.getInstance(inst.root)
         if (ti != 0) {
-            // Zero-allocation matrix assembly
             Matrix.setIdentityM(matTrans, 0)
             Matrix.translateM(matTrans, 0, x, y, z)
             Matrix.setRotateM(matRot, 0, (yawRad * 180.0 / PI).toFloat(), 0f, 1f, 0f)
@@ -1219,29 +1442,84 @@ class FilamentArenaController(
             Matrix.scaleM(matOut, 0, sx, sy, sz)
             tm.setTransform(ti, matOut)
         }
-        return inst
+        return pool to idx
+    }
+
+    private fun placeModelSlotOriented(
+        modelKey: String,
+        poolCap: Int,
+        x: Float,
+        y: Float,
+        z: Float,
+        yawRad: Float,
+        pitchRad: Float,
+        sx: Float,
+        sy: Float,
+        sz: Float,
+        tm: TransformManager,
+        castShadows: Boolean,
+        receiveShadows: Boolean,
+    ): Pair<PooledModel, Int>? {
+        val pool = getOrLoadPool(modelKey, poolCap, castShadows, receiveShadows) ?: return null
+        if (pool.usedThisFrame >= pool.instances.size) return null
+        val idx = pool.usedThisFrame++
+        val inst = pool.instances[idx]
+        if (!pool.inScene[idx]) {
+            scene?.addEntities(inst.entities)
+            pool.inScene[idx] = true
+        }
+        val ti = tm.getInstance(inst.root)
+        if (ti != 0) {
+            Matrix.setIdentityM(matOut, 0)
+            Matrix.translateM(matOut, 0, x, y, z)
+            Matrix.rotateM(matOut, 0, (yawRad * 180.0 / PI).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(matOut, 0, (pitchRad * 180.0 / PI).toFloat(), 1f, 0f, 0f)
+            Matrix.scaleM(matOut, 0, sx, sy, sz)
+            tm.setTransform(ti, matOut)
+        }
+        return pool to idx
     }
 
     private fun canonicalPoolCap(modelKey: String, requestedCap: Int): Int {
         // Prevent Hub showcase from ever capping shared combat pools to tiny sizes!
         val minCombatCap = when {
             modelKey.startsWith("arena_") -> 28
-            modelKey == "tree" || modelKey == "rock" || modelKey == "ruin" ||
+            modelKey == "tree" -> 48
+            modelKey == "rock" || modelKey == "ruin" ||
                 modelKey == "cactus" || modelKey == "ice_spire" || modelKey == "lava_vent" ||
                 modelKey == "forest" || modelKey == "city" || modelKey == "desert" ||
                 modelKey == "ice" || modelKey == "volcano" -> 36
             modelKey == "hero_ring" -> 2
             modelKey == "vfx_ring" -> 24
             modelKey == "vfx_beam" -> 28
+            modelKey == "boss_zone" || modelKey == "boss_zone_rect" || modelKey == "boss_zone_ring" -> 8
             modelKey == "crate" -> 32
             modelKey == "xp_crystal" -> 48
             modelKey == "fusion_cell" -> 16
+            modelKey == "buggy" || modelKey == "hovercraft" || modelKey == "tank" || modelKey == "mech" -> 6
             modelKey == "hub_pedestal" || modelKey.startsWith("ground_") -> 1
-            modelKey.startsWith("boss_") -> 2
+            modelKey.startsWith("boss_") -> 3
             modelKey.startsWith("enemy") -> 44
             else -> 2 // Heroes need 2 instances (Player + Route Echo hologram!)
         }
         return max(requestedCap, minCombatCap)
+    }
+
+    private fun resolveClipIndex(names: Array<String>, keywords: Array<String>): Int {
+        for (kw in keywords) {
+            for (i in names.indices) {
+                val n = names[i]
+                if (n.equals(kw, ignoreCase = true) || n.endsWith("|$kw", ignoreCase = true)) {
+                    return i
+                }
+            }
+            for (i in names.indices) {
+                if (names[i].contains(kw, ignoreCase = true)) {
+                    return i
+                }
+            }
+        }
+        return if (names.isNotEmpty()) 0 else -1
     }
 
     private fun getOrLoadPool(
@@ -1274,6 +1552,14 @@ class FilamentArenaController(
 
             val rm = eng.renderableManager
             val nonNull = instances.filterNotNull().toTypedArray()
+            val instMats = Array(nonNull.size) { i -> nonNull[i].materialInstances }
+            val hasBase = Array(nonNull.size) { i ->
+                BooleanArray(instMats[i].size) { j -> instMats[i][j].material.hasParameter("baseColorFactor") }
+            }
+            val hasEm = Array(nonNull.size) { i ->
+                BooleanArray(instMats[i].size) { j -> instMats[i][j].material.hasParameter("emissiveFactor") }
+            }
+
             for (inst in nonNull) {
                 for (entity in inst.entities) {
                     val ri = rm.getInstance(entity)
@@ -1283,7 +1569,41 @@ class FilamentArenaController(
                     }
                 }
             }
-            PooledModel(asset, nonNull, BooleanArray(nonNull.size), 0, castShadows, receiveShadows)
+
+            // Pre-resolve animation clip indices & durations ONCE at load time (zero hot-loop string lookups!)
+            val clipIndices = IntArray(CLIP_SLOT_COUNT) { -1 }
+            val clipDurations = FloatArray(CLIP_SLOT_COUNT) { 0.1f }
+            var hasAnims = false
+            if (nonNull.isNotEmpty()) {
+                val anim = nonNull[0].animator
+                val count = anim.animationCount
+                if (count > 0) {
+                    hasAnims = true
+                    val names = Array(count) { i -> anim.getAnimationName(i) }
+                    for (slot in 0 until CLIP_SLOT_COUNT) {
+                        val ci = resolveClipIndex(names, CLIP_KEYWORDS[slot])
+                        clipIndices[slot] = ci
+                        if (ci >= 0) {
+                            clipDurations[slot] = anim.getAnimationDuration(ci).coerceAtLeast(0.1f)
+                        }
+                    }
+                }
+            }
+
+            PooledModel(
+                asset = asset,
+                instances = nonNull,
+                inScene = BooleanArray(nonNull.size),
+                instanceMaterials = instMats,
+                hasBaseColor = hasBase,
+                hasEmissive = hasEm,
+                clipIndices = clipIndices,
+                clipDurations = clipDurations,
+                hasAnimations = hasAnims,
+                usedThisFrame = 0,
+                castShadows = castShadows,
+                receiveShadows = receiveShadows,
+            )
         }.onSuccess { pool ->
             if (pool != null) pools[modelKey] = pool else failedModels.add(modelKey)
         }.onFailure {
@@ -1311,10 +1631,13 @@ class FilamentArenaController(
         val lm = eng.lightManager
         scn?.removeEntity(sunLightEntity)
         scn?.removeEntity(rimLightEntity)
+        scn?.removeEntity(bounceLightEntity)
         if (lm.hasComponent(sunLightEntity)) lm.destroy(sunLightEntity)
         if (lm.hasComponent(rimLightEntity)) lm.destroy(rimLightEntity)
+        if (lm.hasComponent(bounceLightEntity)) lm.destroy(bounceLightEntity)
         EntityManager.get().destroy(sunLightEntity)
         EntityManager.get().destroy(rimLightEntity)
+        EntityManager.get().destroy(bounceLightEntity)
 
         skybox?.let { eng.destroySkybox(it) }; skybox = null
         indirectLight?.let { eng.destroyIndirectLight(it) }; indirectLight = null
@@ -1325,6 +1648,8 @@ class FilamentArenaController(
         materialProvider?.destroyMaterials()
         materialProvider?.destroy(); materialProvider = null
 
+        view?.scene = null
+        view?.camera = null
         swapChain?.let { eng.destroySwapChain(it) }; swapChain = null
         view?.let { eng.destroyView(it) }; view = null
         scene?.let { eng.destroyScene(it) }; scene = null
@@ -1335,6 +1660,7 @@ class FilamentArenaController(
             cameraEntity = 0
         }
         camera = null
+        eng.flushAndWait()
         eng.destroy()
         engine = null
     }
