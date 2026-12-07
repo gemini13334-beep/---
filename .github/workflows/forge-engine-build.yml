@@ -56,7 +56,9 @@ jobs:
             min_sdk=$(sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p" "../verified-apk/$(basename "$apk").txt")
             test -n "$min_sdk"
             test "$min_sdk" -le 31
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --min-sdk-version 31 --verbose --print-certs "$apk" > "../verified-apk/$(basename "$apk").signature.txt"
             cp "$apk" ../verified-apk/
+            (cd ../verified-apk && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
           done
       - uses: actions/upload-artifact@v4
         with:
