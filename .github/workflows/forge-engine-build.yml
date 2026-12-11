@@ -25,7 +25,8 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gettext
+          sudo apt-get install -y --no-install-recommends gettext=0.21-14ubuntu2
+          test "$(dpkg-query -W -f='${Version}' gettext)" = '0.21-14ubuntu2'
           msgfmt --version
           python -m pip install scons==4.8.1
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
