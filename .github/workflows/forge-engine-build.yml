@@ -24,6 +24,9 @@ jobs:
         run: bash forge-engine/bootstrap.sh
       - name: Install build tools
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext
+          msgfmt --version
           python -m pip install scons==4.8.1
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$(command -v sdkmanager || true)"
