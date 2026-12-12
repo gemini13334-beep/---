@@ -22,6 +22,16 @@ jobs:
           java-version: '17.0.21+2'
       - name: Fetch Godot sources
         run: bash forge-engine/bootstrap.sh
+      - name: Set up Gradle dependency cache
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+          cache: gradle
+          cache-dependency-path: |
+            forge-engine/upstream/platform/android/java/**/*.gradle*
+            forge-engine/upstream/platform/android/java/**/gradle-wrapper.properties
+            forge-engine/upstream/platform/android/java/**/gradle.properties
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -48,14 +58,14 @@ jobs:
         working-directory: forge-engine/upstream/platform/android/java
         run: |
           set -o pipefail
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4; do
             if bash gradlew generateGodotEditor --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/forge-gradle.log"; then
               exit 0
             fi
-            if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|Too Many Requests' "$RUNNER_TEMP/forge-gradle.log"; then
+            if [ "$attempt" -eq 4 ] || ! grep -Eq 'Received status code 429|Too Many Requests' "$RUNNER_TEMP/forge-gradle.log"; then
               exit 1
             fi
-            sleep "$((attempt * 120))"
+            sleep "$((attempt * 300))"
           done
           exit 1
       - name: Verify APK metadata
